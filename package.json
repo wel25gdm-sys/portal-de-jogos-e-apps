@@ -1,0 +1,1 @@
+{"description":"Endereço próprio do Portal de Jogos & Apps, criado por Daniel: capa e prévia de compartilhamento levando ao Portal.","engines":{"node":">=18"},"license":"UNLICENSED","main":"server.js","name":"portal-de-jogos-e-apps","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
