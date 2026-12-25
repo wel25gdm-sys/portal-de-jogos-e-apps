@@ -630,7 +630,7 @@ function sectionHtml(title, sub, list) {
   if (!list.length) return "";
   return `<section><div class="wrap"><h2 class="sec">${title}</h2>
     ${sub ? `<p class="sec-sub">${sub}</p>` : ""}
-    <div class="list">${list.map(rowCard).join("")}</div></div></section>`;
+    <div class="list">${list.map(storeRow).join("")}</div></div></section>`;
 }
 function popularCategories(items) {
   const byCat = new Map();
@@ -689,26 +689,36 @@ function pickDiscover(pool) {
   if (!state.discoverSeen.includes(chosen.id)) state.discoverSeen.push(chosen.id);
   return chosen;
 }
-function discoverySections(items, featured, sponsored) {
-  const used = new Set([...featured, ...sponsored].map((i) => i.id));
+function catalogSections(items) {
+  // Padrão loja: abaixo do carrossel, o catálogo inteiro tem espaço em
+  // lista. Recomendados traz todos os aprovados/ativos; Em alta e as
+  // seções por categoria só entram quando há itens/métricas reais
+  // suficientes, sem repetir os mesmos 2 jogos em vários blocos.
+  if (!items.length) return "";
+  const recomendados = items.slice().sort((a, b) =>
+    (b.featuredActive ? 1 : 0) - (a.featuredActive ? 1 : 0)
+    || trendTotal(b) - trendTotal(a)
+    || String(a.name).localeCompare(String(b.name), "pt-BR"));
   const byTrend = (a, b) => trendRecent(b) - trendRecent(a) || trendTotal(b) - trendTotal(a)
-    || (b.rating.count - a.rating.count);
-  const emAltaAll = items.filter((i) => trendTotal(i) > 0).sort(byTrend);
-  const emAlta = pickSection(emAltaAll, used, 5);
-  // Novidades: lançamentos recentes reais (publicados nos últimos 30 dias).
-  // Sem bloco de Radar na home: planos de destaque ficam no Enviar/criador/ADM.
-  const novidades = pickSection(items.filter((i) => i.isNew)
-    .sort((a, b) => String(b.publishedAt || "").localeCompare(String(a.publishedAt || ""))), used, 5);
-  const bemAvaliados = pickSection(items.filter((i) => i.rating && i.rating.count > 0)
-    .sort((a, b) => (b.rating.score || 0) - (a.rating.score || 0) || b.rating.count - a.rating.count), used, 5);
-  const anyRecent = emAltaAll.some((i) => trendRecent(i) > 0);
+    || ((b.rating || {}).count || 0) - ((a.rating || {}).count || 0);
+  const comMetricas = items.filter((i) => trendTotal(i) > 0).sort(byTrend);
+  const emAlta = items.length >= 4 && comMetricas.length >= 3 ? comMetricas.slice(0, 5) : [];
+  const anyRecent = comMetricas.some((i) => trendRecent(i) > 0);
+  const porCategoria = [];
+  if (items.length >= 4) {
+    const cats = [...new Set(items.map((i) => i.category))];
+    for (const c of cats) {
+      const list = items.filter((i) => i.category === c);
+      if (list.length >= 2) porCategoria.push(sectionHtml(catLabel(c), "", list.slice(0, 6)));
+    }
+  }
   return [
-    sectionHtml("Novidades", "Lançamentos recentes: publicados nos últimos 30 dias, do mais novo para o mais antigo.", novidades),
+    sectionHtml("Recomendados", "Todos os jogos e apps aprovados da loja, para você conhecer.", recomendados),
     sectionHtml("Em alta", anyRecent
       ? "Visualizações e cliques reais, com os últimos 7 dias pesando mais."
       : "Visualizações e cliques reais dos projetos.", emAlta),
-    sectionHtml("Mais bem avaliados", "Nota ponderada pela quantidade de avaliações: muitas notas boas valem mais que uma só.", bemAvaliados),
-    discoverSection(items),
+    ...porCategoria,
+    items.length >= 3 ? discoverSection(items) : "",
   ].join("");
 }
 // Etapa 11: nome do criador leva ao perfil público do desenvolvedor.
@@ -735,6 +745,21 @@ function rowCard(it) {
       <span>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</span></div>
     <button class="btn small play-btn" data-play="${it.id}">${actionLabel(it)}</button>
     ${badges(it)}
+  </div>`;
+}
+// Linha estilo loja (Vitrine/busca/categoria): ícone quadrado derivado da
+// capa inteira (contain, sem cortar), nome, descrição curta e selo discreto.
+// Tocar na linha abre a ficha.
+function storeRow(it) {
+  const desc = String(it.desc || "").replace(/\s+/g, " ").trim();
+  const seal = it.sponsored && it.featuredActive ? "Patrocinado"
+    : it.featuredActive ? "Destaque" : priceLabel(it);
+  return `<div class="store-row" data-open="${it.id}" role="button" aria-label="Abrir ${esc(it.name)}">
+    <img class="store-ic" src="${esc(thumbSrc(it))}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
+    <div class="store-tt"><b>${esc(it.name)}</b>
+      ${desc ? `<p>${esc(desc)}</p>` : ""}
+      <span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : "Sem avaliações"} · <em class="store-seal">${esc(seal)}</em></span>
+    </div>
   </div>`;
 }
 // Avisos do criador (sino só dentro da Área do criador). Os avisos antigos do
@@ -1106,7 +1131,7 @@ function renderPortal() {
       const list = state.category !== "Em alta" && state.category !== "Destaques" && !state.search
         ? items.filter((i) => i.category === state.category) : items;
       main = `<section><div class="wrap"><h2 class="sec">${state.search ? "Resultados da busca" : esc(catLabel(state.category))}</h2>
-        ${list.length ? `<div class="list">${list.map(rowCard).join("")}</div>`
+        ${list.length ? `<div class="list">${list.map(storeRow).join("")}</div>`
           : `<div class="empty">${state.search ? "Nada encontrado para essa busca." : "Ainda não há projetos nesta categoria."}</div>`}
       </div></section>`;
     } else {
@@ -1122,7 +1147,7 @@ function renderPortal() {
               <span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : (it.sponsored ? "Patrocinado" : "Destaque")}</span>
             </div>
           </div>`).join("")}</div></section>` : ""}
-      ${discoverySections(items, featured, sponsored)}
+      ${catalogSections(items)}
       ${!items.length ? `<section><div class="wrap"><div class="empty">Ainda não há ${state.filter === "apps" ? "aplicativos" : "itens"} por aqui.<br>Criadores podem enviar o seu na aba <b>Enviar</b>.</div></div></section>` : ""}
 `;
     }
@@ -1844,8 +1869,6 @@ function renderDetail(it) {
     <div class="back"><button id="detail-close" aria-label="Voltar">←</button><b>${esc(it.name)}</b>
       <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
     <div class="proj-wrap">
-      <h2 class="sec proj-sec" style="margin-top:18px">Mídia</h2>
-      ${media}
       <div class="proj-head">
         <img class="proj-icon ${it.cover ? "is-cover" : "has-icon"}" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
         <div class="proj-title">
@@ -1858,35 +1881,31 @@ function renderDetail(it) {
         <button class="btn" data-play="${it.id}">${actionLabel(it)} agora</button>
         <button class="btn ghost" id="share-btn">Compartilhar</button>
       </div>
-      <div class="proj-layout">
-        <div class="proj-main">
+      <h2 class="sec proj-sec">Mídia</h2>
+      ${media}
           <h2 class="sec proj-sec">Sobre ${it.type === "app" ? "o aplicativo" : "o jogo"}</h2>
-          <p class="desc">${esc(it.desc || "Sem descrição.")}</p>
-          ${renderReviewsSection(it)}
-          <div style="margin-top:26px;border-top:1px solid var(--line);padding-top:18px">
-            <button type="button" class="link-btn" id="report-toggle" style="color:var(--mut);font-size:13px">Reportar link quebrado</button>
-            <form id="report-form" class="hidden" style="margin-top:14px">
-              <div class="field"><label class="lb">O que aconteceu?</label>
-                <textarea class="in" name="reason" required maxlength="500" placeholder="Ex.: o link não abre, abre outra coisa..."></textarea></div>
-              <div class="field"><label class="lb">Seu contato <small>(opcional)</small></label><input class="in" name="contact" maxlength="200"></div>
-              <button class="btn small" type="submit">Enviar reporte</button>
-            </form>
-          </div>
-        </div>
-        <aside class="proj-side">
+        <p class="desc">${esc(it.desc || "Sem descrição.")}</p>
           <h2 class="sec proj-sec">Informações</h2>
-          <div class="meta proj-meta">
-            ${info("Desenvolvedor", creatorLink(it))}
-            ${info("Categoria", esc(catLabel(it.category)))}
-            ${info("Tipo", `${it.type === "app" ? "Aplicativo" : "Jogo"} · ${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}`)}
-            ${info("Preço", esc(priceLabel(it)))}
-            ${info("Versão", esc(it.version || "1.0.0"))}
-            ${info("Última atualização", lastUpdate ? esc(fmtDate(lastUpdate)) : "")}
-            ${info("Orientação", esc(it.orientation || ""))}
-            ${info("Requisitos", esc(it.requirements || ""))}
+        <div class="meta proj-meta">
+          ${info("Desenvolvedor", creatorLink(it))}
+          ${info("Categoria", esc(catLabel(it.category)))}
+          ${info("Tipo", `${it.type === "app" ? "Aplicativo" : "Jogo"} · ${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}`)}
+          ${info("Preço", esc(priceLabel(it)))}
+          ${info("Versão", esc(it.version || "1.0.0"))}
+          ${info("Última atualização", lastUpdate ? esc(fmtDate(lastUpdate)) : "")}
+          ${info("Orientação", esc(it.orientation || ""))}
+          ${info("Requisitos", esc(it.requirements || ""))}
+        </div>
+        ${renderReviewsSection(it)}
+          <div style="margin-top:26px;border-top:1px solid var(--line);padding-top:18px">
+          <button type="button" class="link-btn" id="report-toggle" style="color:var(--mut);font-size:13px">Reportar link quebrado</button>
+          <form id="report-form" class="hidden" style="margin-top:14px">
+            <div class="field"><label class="lb">O que aconteceu?</label>
+            <textarea class="in" name="reason" required maxlength="500" placeholder="Ex.: o link não abre, abre outra coisa..."></textarea></div>
+            <div class="field"><label class="lb">Seu contato <small>(opcional)</small></label><input class="in" name="contact" maxlength="200"></div>
+            <button class="btn small" type="submit">Enviar reporte</button>
+          </form>
           </div>
-        </aside>
-      </div>
     </div>
     ${state.lightbox ? `<div class="lightbox" id="lightbox" role="dialog" aria-label="Imagem ampliada">
       <button id="lightbox-close" aria-label="Fechar imagem">✕</button>

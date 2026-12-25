@@ -535,3 +535,14 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   ocultar; autor vê "aguardando aprovação"; antigas publicadas seguem
   aprovadas; criador é avisado só na aprovação). Cache app.js?v=41 /
   SW mundo-app-v41.
+- Vitrine/detalhes padrão loja (25/12): abaixo do carrossel de destaque,
+  seção Recomendados em lista estilo loja (ícone quadrado derivado da
+  capa inteira, nome, descrição curta, categoria/nota/selo discreto;
+  tocar abre a ficha) com todos os aprovados/ativos; Em alta só com
+  métricas reais e catálogo suficiente e seções por categoria só com
+  2+ itens, sem repetir os mesmos jogos em vários blocos. Busca e
+  lista por categoria usam a mesma linha. Ficha na ordem: cabeçalho,
+  botão principal, Mídia (carrossel sob demanda, capa poster), Sobre,
+  Informações compactas sem nota repetida, Avaliações e comentários
+  (pendente até aprovação) e Reportar discreto no rodapé.
+  Cache app.js?v=42 / SW mundo-app-v42.
