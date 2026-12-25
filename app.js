@@ -314,9 +314,9 @@ function uploadStore(scope) {
   return null;
 }
 const UPLOAD_LABELS = {
-  cover: ["Capa do projeto *", "Toque para escolher na galeria do celular. A imagem é otimizada automaticamente."],
+  cover: ["Capa do projeto *", "Da galeria do celular. Vira a miniatura dos cards, a primeira imagem da ficha e a capa do vídeo."],
   icon: ["Ícone quadrado (1:1)", "Opcional — miniatura ao lado do título. Sem ele, a miniatura usa a capa."],
-  gallery: ["Galeria de imagens *", "Selecione de 3 a 5 fotos da galeria para a ficha do jogo/app."],
+  gallery: ["Galeria de imagens (opcional)", "Até 5 fotos extras da galeria para a ficha. Sem fotos extras, o envio funciona igual."],
   proof: ["Comprovante do Pix (imagem)", "Print ou foto do comprovante, direto da galeria. Só a administração vê."],
   video: ["Vídeo curto de apresentação", "Opcional — MP4 ou MOV da galeria, até 60 segundos e 12 MB. Sem depender de YouTube."],
 };
@@ -333,7 +333,7 @@ function uploadWidgetHtml(scope, field) {
           <button type="button" class="btn small gray" data-upload-remove>Remover</button>
         </div>`
       : e ? `<div class="upload-preview is-video">
-          <video src="${esc(e.preview)}" controls preload="metadata" playsinline></video>
+          <video src="${esc(e.preview)}"${store && store.cover ? ` poster="${esc(store.cover.preview)}"` : ""} controls preload="metadata" playsinline></video>
           ${e.busy ? `<span class="upload-busy">Enviando vídeo…</span>` : ""}
         </div>
         <div class="upload-actions">
@@ -352,9 +352,7 @@ function uploadWidgetHtml(scope, field) {
     const galHead = scope === "form" ? head
       : `<label class="lb">Galeria de imagens <small>Até 5 imagens da galeria do celular. Toque numa para remover.</small></label>`;
     const galCount = scope !== "form" ? ""
-      : items.length >= 3 ? `<div class="gal-count ok">${items.length} de 5 fotos ✓</div>`
-      : state.editing ? `<div class="gal-count">${items.length} de 5 fotos · complete para 3 quando puder (não trava salvar)</div>`
-      : `<div class="gal-count">${items.length} de 5 fotos · faltam ${3 - items.length} para o mínimo de 3</div>`;
+      : `<div class="gal-count${items.length ? " ok" : ""}">${items.length} de 5 fotos · opcional, até 5</div>`;
     return `<div class="field upload-field" data-upload-widget="${scope}:gallery">${galHead}${galCount}
       <div class="upload-gallery">
         ${items.map((e, i) => `<div class="upload-thumb">
@@ -725,8 +723,8 @@ function creatorLink(it) {
 // escuro/suave) — texto e personagem nunca cortados.
 // Com ícone quadrado (1:1) enviado pelo criador, exibe quadrado limpo.
 // O banner grande horizontal continua usando a capa como sempre.
-function thumbSrc(it) { return (it && it.icon) || (it && it.cover) || "/icon-192.png"; }
-function thumbClass(it) { return it && it.icon ? "ic has-icon" : "ic is-cover"; }
+function thumbSrc(it) { return (it && it.cover) || (it && it.icon) || "/icon-192.png"; } // capa é a miniatura; ícone antigo só se não houver capa
+function thumbClass(it) { return it && it.cover ? "ic is-cover" : "ic has-icon"; }
 function thumbImg(it, attrs) {
   return `<img class="${thumbClass(it)}" src="${esc(thumbSrc(it))}" alt="" decoding="async" ${attrs || ""} onerror="this.src='/icon-192.png'">`;
 }
@@ -1674,10 +1672,9 @@ function renderProjectForm(it) {
       <div class="field"><label class="lb">Tipo de link</label>
         <select class="in" name="linkType"><option value="web"${sel("web", v.linkType)}>Web (abre no navegador)</option><option value="apk"${sel("apk", v.linkType)}>APK (baixar Android)</option><option value="externo"${sel("externo", v.linkType)}>Externo (loja/site)</option></select></div>
       </fieldset>
-      <details class="more-options"${it && (v.icon || v.requirements || (v.orientation && v.orientation !== "Em pé") || (v.version && v.version !== "1.0.0")) ? " open" : ""}>
+      <details class="more-options"${it && (v.requirements || (v.orientation && v.orientation !== "Em pé") || (v.version && v.version !== "1.0.0")) ? " open" : ""}>
         <summary>Mais opções (opcional)</summary>
         <div class="more-body">
-        ${uploadWidgetHtml("form", "icon")}
         <div class="compact-fields">
           <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" placeholder="1.0.0" value="${esc(v.version || "1.0.0")}"></div>
           <div class="field"><label class="lb">Orientação</label>
@@ -1844,7 +1841,7 @@ function renderDetail(it) {
     <div class="proj-wrap">
       ${media}
       <div class="proj-head">
-        <img class="proj-icon ${it.icon ? "has-icon" : "is-cover"}" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
+        <img class="proj-icon ${it.cover ? "is-cover" : "has-icon"}" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
         <div class="proj-title">
           <h1>${esc(it.name)}</h1>
           <p>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</p>
@@ -2660,13 +2657,7 @@ function bindPortal() {
         window.scrollTo(0, 0);
         return;
       }
-      const galCount = imgs.gallery.filter((e) => e.url).length;
-      if (!sf.dataset.editId && (galCount < 3 || galCount > 5)) {
-        $("#send-err").innerHTML = `<div class="err">Selecione de 3 a 5 fotos na Galeria de imagens (agora: ${galCount}).</div>`;
-        const gw = document.querySelector('[data-upload-widget="form:gallery"]');
-        if (gw) gw.scrollIntoView({ behavior: "smooth", block: "center" });
-        return;
-      }
+      // Galeria opcional (0 a 5): nunca bloqueia o envio.
       const payload = {
         type,
         name: fd.get("name"), creator: fd.get("creator"), category: fd.get("category"), version: fd.get("version"),
@@ -3057,7 +3048,7 @@ function statsRanking(title, list, format) {
     ${list && list.length ? list.map((r, idx) => `
       <button class="rank-row" data-analyze="${r.id}">
         <span class="rank-pos">${idx + 1}º</span>
-        <img class="${r.icon ? "has-icon" : "is-cover"}" src="${esc(thumbSrc(r))}" alt="" onerror="this.src='/icon-192.png'">
+        <img class="${r.cover ? "is-cover" : "has-icon"}" src="${esc(thumbSrc(r))}" alt="" onerror="this.src='/icon-192.png'">
         <span class="rank-name"><b>${esc(r.name)}</b><small>${r.type === "app" ? "Aplicativo" : "Jogo"}${r.paused ? " · pausado" : r.status !== "approved" ? " · fora da vitrine" : ""}</small></span>
         <span class="rank-val">${format(r)}</span>
       </button>`).join("")

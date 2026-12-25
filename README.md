@@ -514,3 +514,13 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   com preferência de avisos desligada; aprovar de novo quem já está
   publicado não duplica banner/push. Push automático mantido só para PWA
   instalado com permissão. Cache app.js?v=39 / SW mundo-app-v39.
+- Mídia simplificada do cadastro (25/12): a Capa do projeto (galeria,
+  obrigatória) é automaticamente a miniatura dos cards/listas/ranking,
+  a primeira imagem da ficha/carrossel e o poster do vídeo (prévia e
+  ficha). Campo Ícone quadrado 1:1 removido do formulário do criador
+  (principal e Mais opções); ícone antigo salvo fica como dado oculto e
+  só aparece se não houver capa; ADM mantém o refinamento opcional.
+  Galeria opcional de 0 a 5 fotos (contador "opcional, até 5"; 0/1/2
+  nunca bloqueiam, máximo 5 no cliente e no servidor). Mais opções só
+  com Versão, Orientação e Requisitos. Cache app.js?v=40 / SW
+  mundo-app-v40.
