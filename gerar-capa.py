@@ -12,7 +12,7 @@ import io
 import os
 import sys
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 SRC = sys.argv[1]
 OUT = os.path.dirname(os.path.abspath(__file__))
@@ -65,4 +65,26 @@ with open(os.path.join(OUT, "icons.js"), "w") as f:
     f.write(f'  icon192: "{b64(icon_src.resize((192, 192), Image.LANCZOS))}",\n')
     f.write(f'  icon512: "{b64(icon_src.resize((512, 512), Image.LANCZOS))}",\n')
     f.write("};\n")
-print("capa e icones gerados")
+# Logo LARGA do topo: globo + anel + MUNDO APP inteiros, sem o slogan
+# pequeno. Espremida num quadradinho pequeno ao lado do titulo, a logo
+# ficava cortada/ilegivel (reclamacao do Daniel em 24/12); no topo ela
+# entra larga (~172px no celular), nome perfeito e legivel.
+wide = im.crop((325, 0, 1315, 522))
+patch = Image.new("RGB", (120, 90))
+for y in range(90):
+    t = y / 89
+    c = tuple(round(a + (b - a) * t) for a, b in zip((190, 225, 250), (245, 250, 255)))
+    for x in range(120):
+        patch.putpixel((x, y), c)
+patch = patch.filter(ImageFilter.GaussianBlur(6))
+for box, poly in [((0, 432), [(0, 0), (95, 90), (0, 90)]),
+                  ((870, 432), [(120, 10), (120, 90), (45, 90)])]:
+    mask = Image.new("L", (120, 90), 0)
+    ImageDraw.Draw(mask).polygon(poly, fill=255)
+    wide.paste(patch, box, mask.filter(ImageFilter.GaussianBlur(8)))
+wide_small = wide.resize((720, round(720 * wide.height / wide.width)), Image.LANCZOS)
+with open(os.path.join(OUT, "logo.js"), "w") as f:
+    f.write("// Logo larga do MUNDO APP (globo + anel + nome inteiros, da imagem\n")
+    f.write("// de referencia oficial do Daniel), embutida em base64 (push so aceita texto).\n")
+    f.write(f'module.exports = "{b64(wide_small)}";\n')
+print("capa, icones e logo larga gerados")

@@ -10,6 +10,7 @@ const path = require("path");
 const crypto = require("crypto");
 const coverBase64 = require("./cover");
 const icons = require("./icons");
+const logoBase64 = require("./logo");
 
 const TITLE = "MUNDO APP";
 const DESC = "Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.";
@@ -31,6 +32,7 @@ function publicOrigin(req) {
 const cover = Buffer.from(coverBase64, "base64");
 const icon192 = Buffer.from(icons.icon192, "base64");
 const icon512 = Buffer.from(icons.icon512, "base64");
+const logoWide = Buffer.from(logoBase64, "base64");
 
 // ---------- Catálogo inicial real (permanente) ----------
 const SEED = [
@@ -221,6 +223,10 @@ const server = http.createServer(async (req, res) => {
       const buf = p.includes("192") ? icon192 : icon512;
       res.writeHead(200, { "Content-Type": "image/png", "Content-Length": buf.length, "Cache-Control": "public, max-age=86400" });
       return res.end(req.method === "HEAD" ? undefined : buf);
+    }
+    if (p === "/logo-mundo-app.png") {
+      res.writeHead(200, { "Content-Type": "image/png", "Content-Length": logoWide.length, "Cache-Control": "public, max-age=86400" });
+      return res.end(req.method === "HEAD" ? undefined : logoWide);
     }
     if (p === "/favicon.svg" || p === "/favicon.ico") return send(res, 200, faviconSvg, "image/svg+xml");
     if (p === "/manifest.webmanifest") return send(res, 200, manifest(false), "application/manifest+json");

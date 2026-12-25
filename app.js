@@ -166,8 +166,8 @@ function renderPortal() {
 
   app.innerHTML = `
   <header class="top"><div class="wrap">
-    <div class="brand"><img src="/icon-192.png" alt="">
-      <div><h1><span class="w-mundo">MUNDO</span> <span class="w-app">APP</span></h1><p><b>Descubra. Jogue. Explore.</b> · por Daniel</p></div>
+    <div class="brand"><h1><img src="/logo-mundo-app.png?v=4" alt="MUNDO APP"></h1>
+      <p><b>Descubra. Jogue. Explore.</b>por Daniel</p>
     </div>
     <div class="search">${ICONS.search}<input id="q" type="search" placeholder="Pesquisar jogos e apps" value="${esc(state.search)}" autocomplete="off"></div>
     <div class="seg">
@@ -593,7 +593,7 @@ function renderAdm() {
 function renderLock(status) {
   const setup = !status.hasPassword;
   $("#app").innerHTML = `<div class="lock">
-    <img class="logo" src="/icon-512.png" alt="">
+    <img class="logo" src="/logo-mundo-app.png?v=4" alt="MUNDO APP">
     <h1>ADM MUNDO APP</h1>
     <p class="sub">${setup
       ? "Primeiro acesso: crie a senha do seu painel. Ela fica guardada só aqui dentro, nunca no chat."
