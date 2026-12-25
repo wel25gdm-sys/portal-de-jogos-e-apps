@@ -757,11 +757,10 @@ function rowCard(it) {
     ${badges(it)}
   </div>`;
 }
-// Linha estilo loja (Vitrine/busca/categoria): miniatura quadrada, nome,
+// Linha estilo loja (Vitrine/busca/categoria): miniatura 4:3 sem
+// padding/moldura (object-cover ocupando o quadro inteiro), nome,
 // descrição curta e selo discreto. Tocar na linha abre a ficha.
-// Ícone quadrado próprio tem prioridade (object-cover, sem esticar); sem
-// ícone, a capa horizontal entra inteira sobre fundo suave para não cortar
-// letras nas bordas (ex.: Raposa Aventureira).
+// Ícone 1:1 próprio tem prioridade e vira quadro quadrado sem borda.
 function storeRow(it) {
   const desc = String(it.desc || "").replace(/\s+/g, " ").trim();
   const seal = it.sponsored && it.featuredActive ? "⭐ Patrocinado"
@@ -1132,11 +1131,25 @@ async function refreshPushState() {
   return state.pushOn;
 }
 
+// Prioridade do carrossel por vaga: campanha paga ativa (7/30 dias)
+// sempre ocupa primeiro; havendo qualquer anunciante pago ativo, os
+// editoriais/do dono não pagos saem do carrossel (ficam em Recomendados,
+// Explorar e Novos). Sem pagos, o editorial ocupa como sempre. Ao
+// expirar o pago, o editorial volta sozinho. Pagos ordenados pela
+// ativação (estável), respeitando o limite de vagas da loja.
+function carouselItems(items) {
+  const vagas = Math.max(1, Number(state.data && state.data.settings && state.data.settings.vagas) || 6);
+  const paid = items.filter((i) => i.sponsored && i.featuredActive).sort((a, b) =>
+    String(a.featuredActivatedAt || a.featuredUntil || "").localeCompare(String(b.featuredActivatedAt || b.featuredUntil || ""))
+    || String(a.featuredUntil || "").localeCompare(String(b.featuredUntil || ""))
+    || String(a.name).localeCompare(String(b.name), "pt-BR"));
+  if (paid.length) return paid.slice(0, vagas);
+  return items.filter((i) => i.featuredActive && !i.sponsored).slice(0, vagas);
+}
 function renderPortal() {
   const app = $("#app");
   const items = visibleItems();
-  const featured = items.filter((i) => i.featuredActive);
-  const sponsored = items.filter((i) => i.sponsored && i.featuredActive);
+  const featured = carouselItems(items);
   const cats = ["Em alta", "Destaques", ...state.data.categories];
 
   let main = "";

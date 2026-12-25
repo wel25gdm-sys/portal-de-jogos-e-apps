@@ -576,3 +576,15 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   / conferência", ativação só manual no ADM com data de início/fim e
   saída automática do carrossel ao expirar. Cache app.js?v=46 /
   SW mundo-app-v46.
+- Miniaturas 4:3 + prioridade do carrossel (25/12 noite, v47):
+  Recomendados sem padding/moldura ao redor da imagem — quadro
+  retângulo 4:3 (92x69) com object-cover ocupando o quadro inteiro,
+  sem sobra branca nem moldura dupla; ícone 1:1 próprio vira quadro
+  quadrado sem borda na mesma coluna. Carrossel de destaque com
+  prioridade por vaga: campanha paga ativa (7/30 dias) ocupa primeiro
+  e, havendo anunciante pago ativo, editoriais/do dono não pagos saem
+  do carrossel (ficam em Recomendados/Explorar/Novos), voltando ao
+  expirar o pago; pagos ordenados pela ativação, limite de vagas
+  respeitado, selo Patrocinado só pago. Selo Destaque na mesma
+  linha/posição em todos os cards. Cache app.js?v=47 /
+  SW mundo-app-v47.
