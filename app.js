@@ -424,7 +424,8 @@ function creatorLink(it) {
     : name;
 }
 // Miniatura ao lado do título: sem ícone próprio, paisagem compacta 16:10
-// com a capa preenchendo tudo (object-cover/center, sem espaços brancos).
+// maior, com a capa inteira (object-contain/center sobre fundo neutro
+// escuro/suave) — texto e personagem nunca cortados.
 // Com ícone quadrado (1:1) enviado pelo criador, exibe quadrado limpo.
 // O banner grande horizontal continua usando a capa como sempre.
 function thumbSrc(it) { return (it && it.icon) || (it && it.cover) || "/icon-192.png"; }
@@ -1281,7 +1282,7 @@ function renderProjectForm(it) {
       </fieldset>
       <fieldset class="form-sec"><legend>2 · Imagens, preço e link</legend>
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" placeholder="https://.../capa.jpg" value="${esc(v.cover || "")}"></div>
-      <div class="field"><label class="lb">Ícone quadrado (1:1) <small>(opcional — miniatura ao lado do título; sem ele, a miniatura usa a capa em paisagem)</small></label><input class="in" name="icon" inputmode="url" maxlength="500" placeholder="https://.../icone.png" value="${esc(v.icon || "")}"></div>
+      <div class="field"><label class="lb">Ícone quadrado (1:1) <small>(opcional — miniatura ao lado do título; sem ele, a miniatura usa a capa inteira)</small></label><input class="in" name="icon" inputmode="url" maxlength="500" placeholder="https://.../icone.png" value="${esc(v.icon || "")}"></div>
       <div class="field"><label class="lb">Preço</label>
         <div class="seg" style="margin:0">
           <button type="button" data-price="gratis" class="${priceType === "gratis" ? "on" : ""}">Grátis</button>

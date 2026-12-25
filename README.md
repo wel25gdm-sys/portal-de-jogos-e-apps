@@ -386,3 +386,11 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   criador envia ícone próprio. Tela de conta do criador redesenhada como card
   SaaS "Portal do Criador" (abas Entrar/Criar conta/Recuperar, ícones nos
   campos), sem mudar lógica de contas. Cache app.js?v=28 / SW mundo-app-v28.
+
+- Miniatura maior sem corte + slogan em uma linha (25/12): miniatura ao
+  lado do título sobe para 88px em 16:10 com `object-contain`/center
+  sobre fundo neutro escuro/suave (claro e escuro) quando não há ícone
+  1:1 próprio — texto e personagem nunca cortados; ícone quadrado segue
+  quadrado limpo. Banner grande intacto. Cabeçalho com slogan
+  "Descubra. Jogue. Explore. · por Daniel" em linha própria, sem quebrar
+  em duas linhas nem reticências. Cache app.js?v=29 / SW mundo-app-v29.
