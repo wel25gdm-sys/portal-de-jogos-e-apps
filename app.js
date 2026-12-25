@@ -264,9 +264,15 @@ function discoverySections(items, featured, sponsored) {
   const emAltaAll = items.filter((i) => trendTotal(i) > 0).sort(byTrend);
   // Para você escolhe primeiro (é a seção personalizada); as demais pegam o
   // que sobrou, sem repetir o mesmo projeto.
-  const paraVoce = state.favCats.length ? pickSection(
-    items.filter((i) => state.favCats.includes(i.category))
-      .sort((a, b) => ((b.rating.score || 0) - (a.rating.score || 0)) || byTrend(a, b)), used, 5) : [];
+  const paraVoceAll = state.favCats.length
+    ? items.filter((i) => state.favCats.includes(i.category))
+      .sort((a, b) => ((b.rating.score || 0) - (a.rating.score || 0)) || byTrend(a, b)) : [];
+  const paraVoce = pickSection(paraVoceAll, used, 5);
+  // Catálogo pequeno: se os favoritos já estão nos destaques acima, avisa em
+  // vez de a seção sumir sem explicação (sem repetir o mesmo projeto).
+  const paraVoceNote = state.favCats.length && !paraVoce.length && paraVoceAll.length
+    ? `<section><div class="wrap"><h2 class="sec">Para você</h2>
+       <p class="sec-sub">Os projetos das suas categorias favoritas já estão nos destaques acima. Conforme novos projetos forem aprovados, eles aparecem aqui.</p></div></section>` : "";
   const emAlta = pickSection(emAltaAll, used, 5);
   const lancamentos = pickSection(items.filter((i) => i.isNew)
     .sort((a, b) => String(b.publishedAt || "").localeCompare(String(a.publishedAt || ""))), used, 5);
@@ -275,8 +281,8 @@ function discoverySections(items, featured, sponsored) {
   const anyRecent = emAltaAll.some((i) => trendRecent(i) > 0);
   return [
     favoritesCard(),
-    sectionHtml("Para você", state.favCats.length
-      ? "Das suas categorias favoritas: " + state.favCats.join(", ") + "." : "", paraVoce),
+    paraVoce.length ? sectionHtml("Para você",
+      "Das suas categorias favoritas: " + state.favCats.join(", ") + ".", paraVoce) : paraVoceNote,
     sectionHtml("Em alta", anyRecent
       ? "Visualizações e cliques reais, com os últimos 7 dias pesando mais."
       : "Visualizações e cliques reais dos projetos.", emAlta),
