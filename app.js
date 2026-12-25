@@ -747,18 +747,22 @@ function rowCard(it) {
     ${badges(it)}
   </div>`;
 }
-// Linha estilo loja (Vitrine/busca/categoria): ícone quadrado derivado da
-// capa inteira (contain, sem cortar), nome, descrição curta e selo discreto.
-// Tocar na linha abre a ficha.
+// Linha estilo loja (Vitrine/busca/categoria): miniatura quadrada, nome,
+// descrição curta e selo discreto. Tocar na linha abre a ficha.
+// Ícone quadrado próprio tem prioridade (object-cover, sem esticar); sem
+// ícone, a capa horizontal entra inteira sobre fundo suave para não cortar
+// letras nas bordas (ex.: Raposa Aventureira).
 function storeRow(it) {
   const desc = String(it.desc || "").replace(/\s+/g, " ").trim();
   const seal = it.sponsored && it.featuredActive ? "Patrocinado"
     : it.featuredActive ? "Destaque" : priceLabel(it);
+  const hasIcon = !!(it && it.icon);
+  const src = hasIcon ? it.icon : thumbSrc(it);
   return `<div class="store-row" data-open="${it.id}" role="button" aria-label="Abrir ${esc(it.name)}">
-    <img class="store-ic" src="${esc(thumbSrc(it))}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
+    <img class="store-ic ${hasIcon ? "has-icon" : "is-cover"}" src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
     <div class="store-tt"><b>${esc(it.name)}</b>
       ${desc ? `<p>${esc(desc)}</p>` : ""}
-      <span class="store-meta"><span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : "Sem avaliações"} ·</span><em class="store-seal">${esc(seal)}</em></span>
+      <span class="store-meta"><span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : "sem nota"}</span><em class="store-seal">${esc(seal)}</em></span>
     </div>
   </div>`;
 }

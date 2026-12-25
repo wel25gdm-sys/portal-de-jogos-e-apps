@@ -8,6 +8,9 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
   (todas vivas e clicáveis, inclusive vazias), carrossel de destaques com
   imagem preenchendo 100% do card (arte 1200x630 inteira, ponta do próximo
   card visível), Novidades, Em alta, Mais bem avaliados e Descobrir algo novo.
+- Recomendados: miniatura quadrada prioriza ícone próprio (object-cover);
+  sem ícone, capa horizontal inteira sobre fundo suave (letras sem corte).
+  Selo Destaque em coluna fixa, mesma posição em todos os cards.
 - Menu discreto de três pontinhos (⋮) no topo direito: Compartilhar
   (nativo do celular), Copiar link, Instalar aplicativo (prompt nativo
   Android com 1 toque; iPhone com instrução Compartilhar → Adicionar à
