@@ -399,8 +399,14 @@ function featuredActive(it, now) {
 // Quando o usuário avalia logado no mesmo aparelho de uma avaliação antiga,
 // a antiga daquele aparelho é substituída (sem dupla contagem); em outro
 // aparelho não há como saber que era a mesma pessoa, então a antiga fica.
+// Avaliação de projeto: nova/editada entra "pending" e só aparece/conta
+// após aprovação da administração. Antigas sem status/"visible" já são
+// aprovadas e continuam publicadas.
+function reviewApproved(r) {
+  return !["pending", "rejected", "hidden"].includes(r.status);
+}
 function visibleReviews(id) {
-  return (data.reviews || []).filter((r) => r.itemId === id && r.status !== "hidden");
+  return (data.reviews || []).filter((r) => r.itemId === id && reviewApproved(r));
 }
 function ratingOf(id) {
   const legacy = Object.values(data.ratings[id] || {})
@@ -890,7 +896,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
   const ownerIds = new Set(items.map((i) => i.ownerId).filter((x) => x && x !== "admin"));
   const legacyRatings = Object.values(data.ratings || {})
     .reduce((a, byDevice) => a + Object.keys(byDevice || {}).length, 0);
-  const visibleReviews = (data.reviews || []).filter((r) => r.status !== "hidden");
+  const visibleReviews = (data.reviews || []).filter(reviewApproved);
   const totals = {
     usuarios: data.users.length,
     desenvolvedores: data.users.filter((u) => ownerIds.has(u.id)).length,
@@ -2105,7 +2111,7 @@ const server = http.createServer(async (req, res) => {
       // deste criador. Nome de quem avaliou aparece; e-mail/aparelho, nunca.
       const performanceProjects = projects.map((project) => {
         const comments = (data.reviews || [])
-          .filter((r) => r.itemId === project.id)
+          .filter((r) => r.itemId === project.id && reviewApproved(r))
           .slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
           .map((r) => ({
             id: r.id, itemId: r.itemId, itemName: project.name,
@@ -2272,8 +2278,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (!review.comment)
         return sendJson(res, 400, { error: "Esta avaliação não tem comentário para responder." });
-      if (review.status === "hidden")
-        return sendJson(res, 400, { error: "Este comentário está oculto pela moderação e não pode receber resposta agora." });
+      if (!reviewApproved(review))
+        return sendJson(res, 400, { error: "Este comentário ainda não está publicado (aguardando aprovação ou oculto) e não pode receber resposta agora." });
       const text = clean(b.text, 600);
       if (text.length < 2) return sendJson(res, 400, { error: "Escreva sua resposta ao comentário." });
       if (typeof b.text === "string" && b.text.length > 600)
@@ -2479,16 +2485,18 @@ const server = http.createServer(async (req, res) => {
       let review;
       if (existing) {
         const newComment = hasComment ? comment : existing.comment;
-        if (existing.status === "hidden" && newComment === (existing.comment || ""))
-          return sendJson(res, 400, { error: "Seu comentário foi ocultado pela moderação. Edite o texto para republicar." });
+        if ((existing.status === "hidden" || existing.status === "rejected") &&
+            newComment === (existing.comment || "") && existing.stars === stars)
+          return sendJson(res, 400, { error: "Sua avaliação não foi publicada. Edite a nota ou o texto para enviar de novo para aprovação." });
         const changed = existing.stars !== stars || newComment !== (existing.comment || "");
         existing.stars = stars;
         existing.comment = newComment;
         existing.userName = displayName;
         if (!existing.deviceHash) existing.deviceHash = deviceHash;
         if (changed) { existing.edited = true; existing.updatedAt = now.toISOString(); }
-        if (existing.status === "hidden" && changed) {
-          existing.status = "visible";
+        if (changed) {
+          // Editou: volta para Pendente até a administração aprovar.
+          existing.status = "pending";
           existing.reports = [];
         }
         review = existing;
@@ -2497,25 +2505,15 @@ const server = http.createServer(async (req, res) => {
           id: "rev-" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex"),
           itemId: item.id, userId: user ? user.id : null, deviceHash,
           userName: displayName,
-          stars, comment: comment || "", status: "visible", edited: false,
+          stars, comment: comment || "", status: "pending", edited: false,
           reports: [], moderation: null,
           createdAt: now.toISOString(), updatedAt: now.toISOString(),
         };
         data.reviews.push(review);
       }
       const isNewReview = !existing;
-      if (isNewReview && item.ownerId && item.ownerId !== "admin") {
-        createNotification(item.ownerId, { kind: "projeto", type: "nova_avaliacao",
-          title: "Nova avaliação no seu projeto ⭐",
-          message: `"${item.name}" recebeu ${stars} estrela(s)${comment ? " e um comentário" : ""} de ${displayName}. Veja em Desempenho e Avaliações.`,
-          item, target: { kind: "panel" }, dedupeKey: "nova-avaliacao:" + review.id });
-      }
       await save();
-      if (isNewReview)
-        pushCreator(item, "creator:review:" + review.id,
-          "Nova avaliação no seu projeto ⭐",
-          `"${item.name}" recebeu ${stars} estrela(s)${comment ? " e um comentário" : ""}. Toque para ver e responder.`);
-      return sendJson(res, 200, { ok: true, rating: ratingOf(item.id),
+      return sendJson(res, 200, { ok: true, pending: review.status === "pending", rating: ratingOf(item.id),
         myReview: { ...publicReview(review, user, deviceHash), status: review.status || "visible" } });
     }
 
@@ -2539,7 +2537,7 @@ const server = http.createServer(async (req, res) => {
       const deviceHash = deviceHashOf(b.device);
       if (!deviceHash)
         return sendJson(res, 400, { error: "Não consegui identificar este aparelho para registrar a denúncia. Recarregue a página e tente de novo." });
-      const review = (data.reviews || []).find((r) => r.id === b.reviewId && r.status !== "hidden");
+      const review = (data.reviews || []).find((r) => r.id === b.reviewId && reviewApproved(r));
       const reviewItem = review && allItems().find((i) => i.id === review.itemId &&
         i.status === "approved" && !i.paused);
       if (!review || !reviewItem) return sendJson(res, 404, { error: "Comentário não encontrado." });
@@ -2680,7 +2678,7 @@ const server = http.createServer(async (req, res) => {
           ((b.reports.length + ((b.reply && b.reply.reports.length) || 0)) -
            (a.reports.length + ((a.reply && a.reply.reports.length) || 0))) ||
           String(b.createdAt).localeCompare(String(a.createdAt)));
-        const visibleReviewsTotal = (data.reviews || []).filter((r) => r.status !== "hidden").length;
+        const visibleReviewsTotal = (data.reviews || []).filter(reviewApproved).length;
         const openReports = (data.reviews || []).reduce((a, r) =>
           a + (r.reports || []).length + ((r.reply && r.reply.reports && r.reply.reports.length) || 0), 0);
         const stats = {
@@ -2696,7 +2694,8 @@ const server = http.createServer(async (req, res) => {
           desenvolvedores: data.users.length,
           desenvolvedoresBloqueados: data.users.filter((u) => u.blocked).length,
           avaliacoes: ratingsTotal + visibleReviewsTotal,
-          comentarios: (data.reviews || []).filter((r) => r.comment && r.status !== "hidden").length,
+          comentarios: (data.reviews || []).filter((r) => r.comment && reviewApproved(r)).length,
+          avaliacoesPendentes: (data.reviews || []).filter((r) => r.status === "pending").length,
           comentariosOcultos: (data.reviews || []).filter((r) => r.status === "hidden").length,
           denunciasComentarios: openReports,
           reportesAbertos: data.reports.filter((r) => r.status === "aberto").length,
@@ -3050,7 +3049,28 @@ const server = http.createServer(async (req, res) => {
           await save();
           return sendJson(res, 200, { ok: true, rating: ratingOf(review.itemId) });
         }
-        if (b.action === "hide") {
+        if (b.action === "approve") {
+          const wasPending = review.status === "pending";
+          review.status = "visible";
+          review.reports = [];
+          review.moderation = { action: "approved", at: now.toISOString(), by: "administrador" };
+          if (wasPending && item.ownerId && item.ownerId !== "admin") {
+            createNotification(item.ownerId, { kind: "projeto", type: "nova_avaliacao",
+              title: "Nova avaliação no seu projeto ⭐",
+              message: `"${item.name}" recebeu ${review.stars} estrela(s)${review.comment ? " e um comentário" : ""} de ${review.userName || "um visitante"}. Veja em Desempenho e Avaliações.`,
+              item, target: { kind: "panel" }, dedupeKey: "nova-avaliacao:" + review.id + ":" + review.updatedAt });
+          }
+          await save();
+          if (wasPending) pushCreator(item, "creator:review:" + review.id + ":" + review.updatedAt,
+            "Nova avaliação no seu projeto ⭐",
+            `"${item.name}" recebeu ${review.stars} estrela(s)${review.comment ? " e um comentário" : ""}. Toque para ver e responder.`);
+          return sendJson(res, 200, { ok: true, rating: ratingOf(review.itemId) });
+        } else if (b.action === "reject") {
+          review.status = "rejected";
+          review.moderation = { action: "rejected", at: now.toISOString(), by: "administrador" };
+          notifyUser(review.userId, item, "avaliacao_recusada", "Avaliação não publicada",
+            `Sua avaliação de "${item.name}" não foi aprovada pela administração. Edite a nota ou o texto para enviar de novo.`);
+        } else if (b.action === "hide") {
           review.status = "hidden";
           review.moderation = { action: "hidden", at: now.toISOString(), by: "administrador" };
           notifyUser(review.userId, item, "comentario_oculto", "Comentário ocultado pela moderação",

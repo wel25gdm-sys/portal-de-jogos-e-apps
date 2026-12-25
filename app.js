@@ -1113,12 +1113,14 @@ function renderPortal() {
       main = `
       ${featured.length ? `<section><div class="wrap"><h2 class="sec">Jogos e apps em destaque</h2></div>
         <div class="carousel">${featured.map((it, idx) => `
-          <div class="feat">
-            <div class="banner" data-open="${it.id}">
-              <span class="tag ${it.sponsored ? "paid" : ""}">${it.sponsored ? "PATROCINADO" : (it.priceType === "pago" ? esc(priceLabel(it)) : (it.type === "app" ? "APP GRÁTIS" : "JOGO GRÁTIS NO CELULAR"))}</span>
+          <div class="feat" data-open="${it.id}" role="button" aria-label="Abrir ${esc(it.name)}">
+            <div class="banner">
               <img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" decoding="async" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} onerror="this.src='/capa.png'">
             </div>
-            ${rowCard(it)}
+            <div class="feat-info">
+              <b>${esc(it.name)}</b>
+              <span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : (it.sponsored ? "Patrocinado" : "Destaque")}</span>
+            </div>
           </div>`).join("")}</div></section>` : ""}
       ${discoverySections(items, featured, sponsored)}
       ${!items.length ? `<section><div class="wrap"><div class="empty">Ainda não há ${state.filter === "apps" ? "aplicativos" : "itens"} por aqui.<br>Criadores podem enviar o seu na aba <b>Enviar</b>.</div></div></section>` : ""}
@@ -1749,7 +1751,9 @@ function renderReviewsSection(it) {
     const my = rv.my;
     const stars = state.reviewStars || (my ? my.stars : 0);
     form = `<div class="review-box">
-      ${my && my.status === "hidden" ? `<div class="err" style="margin-bottom:12px">Seu comentário foi <b>ocultado pela moderação</b> e saiu da página e da média. Edite o texto abaixo para republicar, ou exclua sua avaliação.</div>` : ""}
+      ${my && my.status === "pending" ? `<div class="note" style="margin-bottom:12px">⏳ <b>Aguardando aprovação:</b> sua avaliação foi recebida e aparece aqui só depois que a administração aprovar. Ela ainda não conta na média.</div>` : ""}
+      ${my && my.status === "rejected" ? `<div class="err" style="margin-bottom:12px">Sua avaliação <b>não foi aprovada</b> pela administração. Edite a nota ou o texto abaixo para enviar de novo.</div>` : ""}
+      ${my && my.status === "hidden" ? `<div class="err" style="margin-bottom:12px">Seu comentário foi <b>ocultado pela moderação</b> e saiu da página e da média. Edite o texto abaixo para enviar de novo para aprovação, ou exclua sua avaliação.</div>` : ""}
       <b>${my ? "Sua avaliação" : "Avalie " + (it.type === "app" ? "o aplicativo" : "o jogo")}</b>
       <form id="review-form" style="margin-top:8px">
         ${state.user ? "" : `<div class="field"><label class="lb">Seu nome * <small>(aparece na avaliação — sem conta, sem senha)</small></label>
@@ -1764,7 +1768,8 @@ function renderReviewsSection(it) {
           <button class="btn" type="submit">${my ? "Salvar alterações" : "Enviar avaliação"}</button>
           ${my ? `<button class="btn danger" type="button" id="review-delete">Excluir minha avaliação</button>` : ""}
         </div>
-        ${my ? `<p style="color:var(--mut);font-size:13px;margin:10px 0 0">Você avaliou em ${fmtDateTime(my.createdAt)}${my.edited ? " · editado em " + fmtDateTime(my.updatedAt) : ""}. Avaliar de novo só atualiza esta avaliação.</p>` : ""}
+        <p style="color:var(--mut);font-size:13px;margin:10px 0 0">Sua avaliação entra <b>pendente</b> e só aparece após aprovação da administração.</p>
+        ${my ? `<p style="color:var(--mut);font-size:13px;margin:6px 0 0">Você avaliou em ${fmtDateTime(my.createdAt)}${my.edited ? " · editado em " + fmtDateTime(my.updatedAt) : ""}. Avaliar de novo só atualiza esta avaliação.</p>` : ""}
       </form>
     </div>`;
   }
@@ -1839,6 +1844,7 @@ function renderDetail(it) {
     <div class="back"><button id="detail-close" aria-label="Voltar">←</button><b>${esc(it.name)}</b>
       <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
     <div class="proj-wrap">
+      <h2 class="sec proj-sec" style="margin-top:18px">Mídia</h2>
       ${media}
       <div class="proj-head">
         <img class="proj-icon ${it.cover ? "is-cover" : "has-icon"}" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
@@ -1858,7 +1864,7 @@ function renderDetail(it) {
           <p class="desc">${esc(it.desc || "Sem descrição.")}</p>
           ${renderReviewsSection(it)}
           <div style="margin-top:26px;border-top:1px solid var(--line);padding-top:18px">
-            <button class="btn gray small" id="report-toggle">Reportar link quebrado</button>
+            <button type="button" class="link-btn" id="report-toggle" style="color:var(--mut);font-size:13px">Reportar link quebrado</button>
             <form id="report-form" class="hidden" style="margin-top:14px">
               <div class="field"><label class="lb">O que aconteceu?</label>
                 <textarea class="in" name="reason" required maxlength="500" placeholder="Ex.: o link não abre, abre outra coisa..."></textarea></div>
@@ -1878,7 +1884,6 @@ function renderDetail(it) {
             ${info("Última atualização", lastUpdate ? esc(fmtDate(lastUpdate)) : "")}
             ${info("Orientação", esc(it.orientation || ""))}
             ${info("Requisitos", esc(it.requirements || ""))}
-            ${info("Avaliação", it.rating && it.rating.count ? esc(ratingText(it)) : "Ainda sem avaliações")}
           </div>
         </aside>
       </div>
@@ -2867,11 +2872,13 @@ function admCard(it) {
 }
 function admReviewCard(r, showProject) {
   const hidden = r.status === "hidden";
+  const pending = r.status === "pending";
+  const rejected = r.status === "rejected";
   return `<div class="adm-card">
     <div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">
       <b style="flex:1;min-width:0">${esc(r.authorName)}</b>
       ${starsRow(r.stars)}
-      ${hidden ? '<span class="status rejected">Oculto</span>' : '<span class="status approved">Visível</span>'}
+      ${pending ? '<span class="status pending">Pendente · aguardando aprovação</span>' : rejected ? '<span class="status rejected">Recusada</span>' : hidden ? '<span class="status rejected">Oculto</span>' : '<span class="status approved">Visível</span>'}
       ${r.reports.length ? `<span class="status pending">${r.reports.length} denúncia${r.reports.length > 1 ? "s" : ""}</span>` : ""}
     </div>
     <div class="info">
@@ -2899,9 +2906,11 @@ function admReviewCard(r, showProject) {
       </div>
     </div>` : ""}
     <div class="adm-btns">
-      ${hidden
+      ${pending ? `<button class="btn small" data-review-mod="approve" data-review-id="${r.id}">Aprovar e publicar</button>
+      <button class="btn small danger" data-review-mod="reject" data-review-id="${r.id}">Recusar</button>` : ""}
+      ${hidden || rejected
         ? `<button class="btn small" data-review-mod="show" data-review-id="${r.id}">Reexibir comentário</button>`
-        : `<button class="btn small warn" data-review-mod="hide" data-review-id="${r.id}">Ocultar comentário</button>`}
+        : pending ? "" : `<button class="btn small warn" data-review-mod="hide" data-review-id="${r.id}">Ocultar comentário</button>`}
       ${r.reports.length && !hidden ? `<button class="btn small ghost" data-review-mod="dismissReports" data-review-id="${r.id}">Descartar denúncias</button>` : ""}
       <button class="btn small danger" data-review-mod="remove" data-review-id="${r.id}">Remover definitivamente</button>
     </div>
@@ -3222,7 +3231,7 @@ function renderAdm() {
   const pend = d.items.filter((i) => i.status === "pending").length;
   const corr = d.items.filter((i) => i.status === "changes_requested").length;
   const reps = d.reports.filter((r) => r.status === "aberto").length;
-  const den = (d.stats && d.stats.denunciasComentarios) || 0;
+  const den = ((d.stats && d.stats.denunciasComentarios) || 0) + ((d.stats && d.stats.avaliacoesPendentes) || 0);
   const appPend = (d.stats && d.stats.avaliacoesAppPendentes) || 0;
   let main = "";
   if (adm.analyzing) {
@@ -3244,9 +3253,11 @@ function renderAdm() {
       : `<div class="empty">Nenhum reporte. Quando alguém reportar um link quebrado, aparece aqui.</div>`;
   } else if (adm.tab === "comentarios") {
     const reviews = d.reviewsDetail || [];
-    const denunciados = reviews.filter((r) => (r.reports.length && r.status !== "hidden") || (r.reply && r.reply.reports && r.reply.reports.length && r.reply.status !== "hidden"));
-    main = `<div class="adm-card"><b>Moderação de comentários</b>
-      <div class="info">Comentários denunciados aparecem primeiro. <b>Ocultar</b> tira o comentário da página e da média (o autor pode corrigir o texto pelo mesmo aparelho para republicar). <b>Remover</b> apaga a avaliação de vez. Só você modera.</div></div>`
+    const pendentes = reviews.filter((r) => r.status === "pending");
+    const denunciados = reviews.filter((r) => (r.reports.length && r.status !== "hidden" && r.status !== "pending") || (r.reply && r.reply.reports && r.reply.reports.length && r.reply.status !== "hidden"));
+    main = `<div class="adm-card"><b>Avaliações e comentários dos projetos</b>
+      <div class="info">Avaliação nova entra <b>Pendente</b> e só aparece na ficha e na média depois que você <b>aprovar</b> aqui. <b>Recusar</b> não publica. <b>Ocultar</b> tira da página e da média. <b>Remover</b> apaga de vez. Só você modera.</div></div>`
+      + (pendentes.length ? `<h2 class="sec">⏳ Aguardando aprovação (${pendentes.length})</h2>` + pendentes.map((r) => admReviewCard(r, true)).join("") : "")
       + (denunciados.length ? `<h2 class="sec">Denunciados (${denunciados.length})</h2>` + denunciados.map((r) => admReviewCard(r, true)).join("") : "")
       + (reviews.length ? `<h2 class="sec">Todas as avaliações (${reviews.length})</h2>` + reviews.map((r) => admReviewCard(r, true)).join("")
         : `<div class="empty">Nenhuma avaliação ainda. Quando avaliarem os projetos (sem conta), os comentários aparecem aqui para moderação.</div>`);

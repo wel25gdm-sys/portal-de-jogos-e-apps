@@ -524,3 +524,14 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   nunca bloqueiam, máximo 5 no cliente e no servidor). Mais opções só
   com Versão, Orientação e Requisitos. Cache app.js?v=40 / SW
   mundo-app-v40.
+- Vitrine/detalhes (25/12): carrossel de destaque em cards limpos lado a
+  lado (banner 16:9 com arte inteira contain, título, categoria · nota/
+  selo discreto; sem bloco de selos nem botão duplicado; tocar abre a
+  ficha; espiada do próximo sem apertar). Ficha com seção "Mídia"
+  (carrossel capa+galeria+vídeo sob demanda, capa como poster), sem
+  nota repetida em Informações e Reportar link quebrado discreto no
+  rodapé. Avaliação de projeto nova/editada entra Pendente e só aparece
+  na lista/média após aprovação no ADM (Comentários: aprovar/recusar/
+  ocultar; autor vê "aguardando aprovação"; antigas publicadas seguem
+  aprovadas; criador é avisado só na aprovação). Cache app.js?v=41 /
+  SW mundo-app-v41.

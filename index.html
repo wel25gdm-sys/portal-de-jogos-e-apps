@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=40" as="script">
+<link rel="preload" href="/app.js?v=41" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -76,12 +76,13 @@
   h2.sec{font-size:19px;margin:0 0 12px}
   .carousel{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-left:12px;padding:2px 12px 10px;scrollbar-width:none;max-width:720px;margin:0 auto}
   .carousel::-webkit-scrollbar{display:none}
-  .feat{flex:0 0 min(calc(100% - 10px),540px);scroll-snap-align:start}
+  .feat{flex:0 0 min(86%,420px);scroll-snap-align:start;cursor:pointer;background:var(--bg);border:1px solid var(--line);border-radius:18px;overflow:hidden}
   .feat .rowcard{padding:12px 4px 4px}
-  .feat .banner{position:relative;width:100%;border-radius:18px;overflow:hidden;background:var(--soft);cursor:pointer}
+  .feat .banner{position:relative;width:100%;overflow:hidden;background:var(--thumb-bg,#22344d)}
   /* Capas oficiais são 1200x630: mesma proporção no banner mostra a arte
      inteira (texto do topo e da base) sem corte vertical nem lateral. */
-  .feat .banner img{width:100%;aspect-ratio:1200/630;height:auto;object-fit:cover;object-position:center;display:block;background:#0b1e4b}
+  .feat .banner img{width:100%;aspect-ratio:16/9;height:auto;object-fit:contain;object-position:center;display:block;background:var(--thumb-bg,#22344d)}
+  .feat-info{padding:10px 12px 12px}.feat-info b{display:block;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.feat-info span{display:block;margin-top:2px;color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .feat .tag{position:absolute;top:10px;left:10px;background:var(--green);color:#fff;font-size:11px;font-weight:800;letter-spacing:.4px;padding:5px 10px;border-radius:999px}
   .feat .tag.paid{background:var(--yellow);color:#4a3200}
   .rowcard{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;row-gap:4px;align-items:center;padding:12px 2px;max-width:100%}
@@ -635,6 +636,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=40"></script>
+<script src="/app.js?v=41"></script>
 </body>
 </html>
