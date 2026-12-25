@@ -15,6 +15,19 @@ const TITLE = "MUNDO APP";
 const DESC = "Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.";
 const ADMIN_EMAIL = "wel.25gdm@gmail.com";
 const DATA_FILE = path.join(__dirname, "data.json");
+// Endereços públicos oficiais: o atual e o curto. Atrás do endereço curto,
+// o proxy manda x-forwarded-host; só hosts desta lista viram OG/canonical,
+// para ninguém forjar a prévia com um host qualquer.
+const PUBLIC_HOSTS = ["portal-de-jogos-e-apps.onrender.com", "mundo-app.onrender.com"];
+function publicOrigin(req) {
+  const clean = (v) => String(v || "").split(",")[0].trim().toLowerCase().split(":")[0];
+  const forwarded = clean(req.headers["x-forwarded-host"]);
+  const host = clean(req.headers.host);
+  const chosen = PUBLIC_HOSTS.includes(forwarded) ? forwarded
+    : PUBLIC_HOSTS.includes(host) ? host
+    : PUBLIC_HOSTS[0];
+  return `https://${chosen}`;
+}
 const cover = Buffer.from(coverBase64, "base64");
 const icon192 = Buffer.from(icons.icon192, "base64");
 const icon512 = Buffer.from(icons.icon512, "base64");
@@ -429,7 +442,7 @@ const server = http.createServer(async (req, res) => {
     // ----- Páginas (MUNDO APP e ADM, mesmo app) -----
     if (p === "/" || p === "/adm" || p === "/index.html") {
       let html = indexHtml();
-      const origin = `https://${req.headers.host || "portal-de-jogos-e-apps.onrender.com"}`;
+      const origin = publicOrigin(req);
       html = html.replaceAll("__ORIGIN__", origin);
       return send(res, 200, html, "text/html; charset=utf-8");
     }
