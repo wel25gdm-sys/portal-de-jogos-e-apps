@@ -9,9 +9,11 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const zlib = require("zlib");
 const coverBase64 = require("./cover");
 const icons = require("./icons");
 const logoBase64 = require("./logo");
+const seedCovers = require("./seed-covers");
 let webpush = null;
 try { webpush = require("web-push"); } catch (e) { webpush = null; }
 
@@ -37,6 +39,17 @@ const cover = Buffer.from(coverBase64, "base64");
 const icon192 = Buffer.from(icons.icon192, "base64");
 const icon512 = Buffer.from(icons.icon512, "base64");
 const logoWide = Buffer.from(logoBase64, "base64");
+// Capas seed servidas pelo próprio MUNDO APP (cópias otimizadas das artes
+// verdadeiras): a vitrine não espera o servidor de cada jogo acordar.
+const seedCoverBuffers = {
+  "/capas/raposa-aventureira.jpg": Buffer.from(seedCovers.raposaAventureira, "base64"),
+  "/capas/coroa-de-ouro.jpg": Buffer.from(seedCovers.coroaDeOuro, "base64"),
+};
+const LOCAL_SEED_COVER = {
+  "https://jogo-raposinha.onrender.com/og-cover.jpg": "/capas/raposa-aventureira.jpg?v=1",
+  "https://coroa-de-ouro.onrender.com/assets/capa-oficial-v25.jpg": "/capas/coroa-de-ouro.jpg?v=1",
+};
+const localSeedCover = (v) => LOCAL_SEED_COVER[String(v || "")] || v;
 
 // ---------- Catálogo inicial real (permanente) ----------
 const SEED = [
@@ -48,9 +61,9 @@ const SEED = [
     ownerId: "admin",
     category: "Aventura",
     desc: "15 fases em 5 mundos, voo, chefões, medalhas, várias raposas jogáveis, modo online e Infinito. Direto no celular, sem baixar nada.",
-    cover: "https://jogo-raposinha.onrender.com/og-cover.jpg",
+    cover: "/capas/raposa-aventureira.jpg?v=1",
     icon: "", // ícone quadrado opcional (1:1); vazio = miniatura usa a capa inteira
-    gallery: ["https://jogo-raposinha.onrender.com/og-cover.jpg"],
+    gallery: ["/capas/raposa-aventureira.jpg?v=1"],
     priceType: "gratis",
     price: "",
     link: "https://jogo-raposinha.onrender.com/",
@@ -78,9 +91,9 @@ const SEED = [
     ownerId: "admin",
     category: "Quebra-cabeças",
     desc: "Combine gemas, faça combos explosivos, enfrente Guardiões chefão, use a Carta Real e reconstrua o reino. 120 fases para desafiar os amigos.",
-    cover: "https://coroa-de-ouro.onrender.com/assets/capa-oficial-v25.jpg",
+    cover: "/capas/coroa-de-ouro.jpg?v=1",
     icon: "",
-    gallery: ["https://coroa-de-ouro.onrender.com/assets/capa-oficial-v25.jpg"],
+    gallery: ["/capas/coroa-de-ouro.jpg?v=1"],
     priceType: "gratis",
     price: "",
     link: "https://coroa-de-ouro.onrender.com/",
@@ -356,6 +369,8 @@ function allItems() {
   const byId = new Map(SEED.map((i) => [i.id, { ...i }]));
   for (const it of data.items) {
     const merged = { ...(byId.get(it.id) || {}), ...it };
+    merged.cover = localSeedCover(merged.cover);
+    if (Array.isArray(merged.gallery)) merged.gallery = merged.gallery.map(localSeedCover);
     merged.category = normalizeCategory(merged.category);
     if (!merged.ownerId) merged.ownerId = "admin";
     if (!merged.version) merged.version = "1.0.0";
@@ -1232,12 +1247,33 @@ function setDevCookie(req, res, user) {
 const loginTries = new Map();
 
 // ---------- Utilidades HTTP ----------
-function send(res, code, body, type) {
-  const buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
-  res.writeHead(code, { "Content-Type": type || "text/plain; charset=utf-8", "Content-Length": buf.length, "Cache-Control": "no-store" });
-  res.end(buf);
+const etagOf = (buf) => '"' + crypto.createHash("sha1").update(buf).digest("hex").slice(0, 20) + '"';
+function send(res, code, body, type, opts) {
+  opts = opts || {};
+  let buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  const headers = { "Content-Type": type || "text/plain; charset=utf-8",
+    "Cache-Control": opts.cache || "no-store" };
+  const req = res.req;
+  if (opts.etag !== false && code === 200 && req && (req.method === "GET" || req.method === "HEAD")) {
+    headers.ETag = opts.etagValue || etagOf(buf);
+    if (String(req.headers["if-none-match"] || "").includes(headers.ETag)) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+  }
+  // Compressão gzip de texto/JSON/JS/HTML (app.js cai de ~208KB p/ ~50KB).
+  const compressible = /text\/|javascript|json|svg|manifest/.test(headers["Content-Type"]);
+  if (compressible && buf.length > 1024 && req &&
+      /\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) {
+    buf = opts.gzipped || zlib.gzipSync(buf, { level: 6 });
+    headers["Content-Encoding"] = "gzip";
+    headers.Vary = "Accept-Encoding";
+  }
+  headers["Content-Length"] = buf.length;
+  res.writeHead(code, headers);
+  res.end(req && req.method === "HEAD" ? undefined : buf);
 }
-function sendJson(res, code, obj) { send(res, code, JSON.stringify(obj), "application/json; charset=utf-8"); }
+function sendJson(res, code, obj, opts) { send(res, code, JSON.stringify(obj), "application/json; charset=utf-8", opts); }
 function readBody(req) {
   return new Promise((resolve) => {
     let raw = "";
@@ -1248,10 +1284,15 @@ function readBody(req) {
 }
 const clean = (v, max) => String(v == null ? "" : v).trim().slice(0, max || 500);
 const isUrl = (v) => /^https?:\/\/[^\s]+\.[^\s]+/i.test(v || "");
+const isCoverUrl = (v) => isUrl(v) || /^\/capas\/[a-z0-9-]+\.jpg(\?v=\d+)?$/.test(v || "");
 
-const indexHtml = () => fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-const appJs = () => fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
-const swJs = () => fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
+const STATIC = {};
+for (const name of ["index.html", "app.js", "sw.js"]) {
+  const buf = fs.readFileSync(path.join(__dirname, name));
+  STATIC[name] = { buf, text: buf.toString("utf8"),
+    gzipped: zlib.gzipSync(buf, { level: 6 }), etag: etagOf(buf) };
+}
+const indexHtml = () => STATIC["index.html"].text;
 
 const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0b5ed7"/><circle cx="50" cy="46" r="27" fill="#1293e8"/><path d="M30 38c6-8 16-11 24-7-3 6-10 7-14 12-4 4-11 2-10-5zM55 58c7-3 15 1 16 7-6 6-16 6-21 1 0-4 2-7 5-8z" fill="#7ed321"/><ellipse cx="50" cy="52" rx="42" ry="13" fill="none" stroke="#ffc400" stroke-width="6" transform="rotate(-14 50 52)"/></svg>`;
 
@@ -1290,31 +1331,43 @@ const server = http.createServer(async (req, res) => {
 
   try {
     // ----- Arquivos e identidade -----
-    if (p === "/capa.png") {
-      res.writeHead(200, { "Content-Type": "image/png", "Content-Length": cover.length, "Cache-Control": "public, max-age=86400" });
-      return res.end(req.method === "HEAD" ? undefined : cover);
+    const LONG_CACHE = "public, max-age=31536000, immutable";
+    const DAY_CACHE = "public, max-age=86400, stale-while-revalidate=604800";
+    if (p === "/capa.png")
+      return send(res, 200, cover, "image/png", { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
+    if (seedCoverBuffers[p])
+      return send(res, 200, seedCoverBuffers[p], "image/jpeg",
+        { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
+    if (p === "/icon-192.png" || p === "/icon-512.png")
+      return send(res, 200, p.includes("192") ? icon192 : icon512, "image/png", { cache: DAY_CACHE });
+    if (p === "/logo-mundo-app.png")
+      return send(res, 200, logoWide, "image/png",
+        { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
+    if (p === "/favicon.svg" || p === "/favicon.ico")
+      return send(res, 200, faviconSvg, "image/svg+xml", { cache: DAY_CACHE });
+    if (p === "/manifest.webmanifest")
+      return send(res, 200, manifest(false), "application/manifest+json", { cache: "public, max-age=3600" });
+    if (p === "/manifest-adm.webmanifest")
+      return send(res, 200, manifest(true), "application/manifest+json", { cache: "public, max-age=3600" });
+    if (p === "/app.js") {
+      const st = STATIC["app.js"];
+      return send(res, 200, st.buf, "text/javascript; charset=utf-8",
+        { cache: url.searchParams.has("v") ? LONG_CACHE : "public, max-age=300",
+          gzipped: st.gzipped, etagValue: st.etag });
     }
-    if (p === "/icon-192.png" || p === "/icon-512.png") {
-      const buf = p.includes("192") ? icon192 : icon512;
-      res.writeHead(200, { "Content-Type": "image/png", "Content-Length": buf.length, "Cache-Control": "public, max-age=86400" });
-      return res.end(req.method === "HEAD" ? undefined : buf);
+    if (p === "/sw.js") {
+      const st = STATIC["sw.js"];
+      return send(res, 200, st.buf, "text/javascript; charset=utf-8",
+        { cache: "no-cache", gzipped: st.gzipped, etagValue: st.etag });
     }
-    if (p === "/logo-mundo-app.png") {
-      res.writeHead(200, { "Content-Type": "image/png", "Content-Length": logoWide.length, "Cache-Control": "public, max-age=86400" });
-      return res.end(req.method === "HEAD" ? undefined : logoWide);
-    }
-    if (p === "/favicon.svg" || p === "/favicon.ico") return send(res, 200, faviconSvg, "image/svg+xml");
-    if (p === "/manifest.webmanifest") return send(res, 200, manifest(false), "application/manifest+json");
-    if (p === "/manifest-adm.webmanifest") return send(res, 200, manifest(true), "application/manifest+json");
-    if (p === "/app.js") return send(res, 200, appJs(), "text/javascript; charset=utf-8");
-    if (p === "/sw.js") return send(res, 200, swJs(), "text/javascript; charset=utf-8");
     if (p === "/health") return send(res, 200, "ok");
 
     // ----- API pública -----
     if (p === "/api/catalog/version" && req.method === "GET") {
       // Etapa 8: versão leve do catálogo para a vitrine perceber projeto novo
       // aprovado sem baixar o catálogo inteiro a cada poucos segundos.
-      return sendJson(res, 200, { version: catalogVersion(now) });
+      return sendJson(res, 200, { version: catalogVersion(now) },
+        { cache: "public, max-age=10, stale-while-revalidate=30" });
     }
     if (p === "/api/catalog" && req.method === "GET") {
       checkFeaturedExpiry(false).catch(() => {});
@@ -1334,7 +1387,7 @@ const server = http.createServer(async (req, res) => {
           vagas: data.settings.vagas,
         },
         radar: { vagas: data.settings.vagas, ocupadas, livres: Math.max(0, data.settings.vagas - ocupadas) },
-      });
+      }, { cache: "public, max-age=15, stale-while-revalidate=60" });
     }
 
 
@@ -1713,7 +1766,7 @@ const server = http.createServer(async (req, res) => {
       name: clean(b.name, 80), creator: user ? user.name : clean(b.creator, 60),
       category: normalizeCategory(b.category),
       desc: clean(b.desc, 1200), cover: clean(b.cover, 500), icon: clean(b.icon, 500),
-      gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isUrl).slice(0, 6) : [],
+      gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isCoverUrl).slice(0, 6) : [],
       priceType: b.priceType === "pago" ? "pago" : "gratis",
       price: clean(b.price, 30), link: clean(b.link, 500),
       linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
@@ -1726,7 +1779,7 @@ const server = http.createServer(async (req, res) => {
     const projectError = (f, user) => {
       if (!user && (!f.creator || !f.contact))
         return "Informe seu nome de criador e um contato (WhatsApp ou e-mail). É por ele que o Daniel fala com você sobre a aprovação e o Pix do destaque.";
-      if (!f.name || !isUrl(f.link) || !isUrl(f.cover))
+      if (!f.name || !isUrl(f.link) || !isCoverUrl(f.cover))
         return "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://).";
       if (f.icon && !httpsUrlOrEmpty(f.icon))
         return "O ícone quadrado precisa ser um link de imagem https:// válido, ou deixe o campo vazio.";
@@ -2462,7 +2515,7 @@ const server = http.createServer(async (req, res) => {
             name: clean(b.name, 80), creator: clean(b.creator, 60) || it.creator,
             category: normalizeCategory(b.category),
             desc: clean(b.desc, 1200), cover: clean(b.cover, 500), icon: clean(b.icon, 500),
-            gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isUrl).slice(0, 6) : [],
+            gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isCoverUrl).slice(0, 6) : [],
             priceType: b.priceType === "pago" ? "pago" : "gratis",
             price: clean(b.price, 30), link: clean(b.link, 500),
             linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
@@ -2472,7 +2525,7 @@ const server = http.createServer(async (req, res) => {
             video: clean(b.video, 500),
             contact: clean(b.contact, 200), pixProof: clean(b.pixProof, 500),
           };
-          if (!f.name || !isUrl(f.link) || !isUrl(f.cover))
+          if (!f.name || !isUrl(f.link) || !isCoverUrl(f.cover))
             return sendJson(res, 400, { error: "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://)." });
           if (f.icon && !httpsUrlOrEmpty(f.icon))
             return sendJson(res, 400, { error: "O ícone quadrado precisa ser um link de imagem https:// válido, ou deixe o campo vazio." });
@@ -2815,7 +2868,7 @@ const server = http.createServer(async (req, res) => {
         title: proj.name + " — MUNDO APP",
         desc: String(proj.desc || DESC).replace(/\s+/g, " ").trim().slice(0, 200) || DESC,
         pageUrl: origin + "/projeto/" + encodeURIComponent(proj.id),
-        image: isUrl(proj.cover) ? proj.cover : (origin + "/capa.png"),
+        image: isUrl(proj.cover) ? proj.cover : (origin + (proj.cover || "/capa.png")),
       } : devMeta;
       if (meta) {
         const escAttr = (v) => String(v == null ? "" : v).replace(/[&<>"]/g,
@@ -2834,7 +2887,7 @@ const server = http.createServer(async (req, res) => {
           .replace(/(<meta name="twitter:image" content=")[^"]*(")/, `$1${escAttr(image)}$2`)
           .replace("</head>", `<link rel="canonical" href="${escAttr(pageUrl)}">\n</head>`);
       }
-      return send(res, 200, html, "text/html; charset=utf-8");
+      return send(res, 200, html, "text/html; charset=utf-8", { cache: "no-cache" });
     }
     return send(res, 404, "Página não encontrada.");
   } catch (e) {

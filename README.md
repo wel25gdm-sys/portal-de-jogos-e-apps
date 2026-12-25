@@ -430,3 +430,14 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   sessionVersion (cookie antigo/copiado não reutiliza), push volta a
   visitante e cada painel exige login separado. Cache app.js?v=33 /
   SW mundo-app-v33.
+
+- Velocidade (25/12): estáticos em memória com gzip + ETag/304; app.js
+  versionado e capas locais com cache longo/immutable; HTML no-cache
+  (revalida, nunca serve versão velha); catálogo público com cache curto
+  (15s + stale-while-revalidate) e APIs privadas seguem no-store. Capas
+  da Raposa e da Coroa servidas pelo próprio MUNDO APP (/capas/*.jpg,
+  cópias otimizadas 800px das artes verdadeiras) sem depender do servidor
+  de cada jogo acordar; preload do app.js/logo/capas; service worker
+  cache-first no estático versionado e rede-primeiro no HTML; vitrine
+  pinta antes de conta/avisos/push; imagens lazy/decoding. Proxy do
+  endereço curto com keep-alive. Cache app.js?v=34 / SW mundo-app-v34.

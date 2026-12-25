@@ -1,8 +1,8 @@
 // MUNDO APP — service worker.
 // Rede primeiro (vitrine sempre atualizada); cache só como reserva offline.
 // Push: visitante instalado só novidades públicas; criador logado só os próprios projetos (separação no servidor).
-const CACHE = "mundo-app-v33";
-const SHELL = ["/", "/app.js?v=33", "/logo-mundo-app.png?v=4", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg"];
+const CACHE = "mundo-app-v34";
+const SHELL = ["/", "/app.js?v=34", "/logo-mundo-app.png?v=4", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg", "/capas/raposa-aventureira.jpg?v=1", "/capas/coroa-de-ouro.jpg?v=1"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -13,10 +13,29 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname === "/adm") return;
+  const sameOrigin = url.origin === self.location.origin;
+  // Estático versionado (?v=) e capas locais: cache primeiro, abre na hora.
+  // A versão nova troca o nome do cache e o HTML (no-cache) aponta para ela,
+  // então nunca fica preso numa versão velha depois de atualizar.
+  const versionedStatic = sameOrigin && (url.searchParams.has("v") ||
+    url.pathname.startsWith("/capas/") || url.pathname === "/icon-192.png" ||
+    url.pathname === "/icon-512.png" || url.pathname === "/favicon.svg");
+  if (versionedStatic) {
+    e.respondWith(caches.match(e.request).then((hit) => hit ||
+      fetch(e.request).then((r) => {
+        const copy = r.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+        return r;
+      })));
+    return;
+  }
+  // HTML e resto: rede primeiro (vitrine sempre atualizada), cache é reserva.
   e.respondWith(
     fetch(e.request).then((r) => {
-      const copy = r.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+      if (sameOrigin) {
+        const copy = r.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+      }
       return r;
     }).catch(() => caches.match(e.request).then((m) => m || caches.match("/")))
   );

@@ -431,7 +431,7 @@ function creatorLink(it) {
 function thumbSrc(it) { return (it && it.icon) || (it && it.cover) || "/icon-192.png"; }
 function thumbClass(it) { return it && it.icon ? "ic has-icon" : "ic is-cover"; }
 function thumbImg(it, attrs) {
-  return `<img class="${thumbClass(it)}" src="${esc(thumbSrc(it))}" alt="" ${attrs || ""} onerror="this.src='/icon-192.png'">`;
+  return `<img class="${thumbClass(it)}" src="${esc(thumbSrc(it))}" alt="" decoding="async" ${attrs || ""} onerror="this.src='/icon-192.png'">`;
 }
 function rowCard(it) {
   return `<div class="rowcard">
@@ -817,11 +817,11 @@ function renderPortal() {
     } else {
       main = `
       ${featured.length ? `<section><div class="wrap"><h2 class="sec">Jogos e apps em destaque</h2></div>
-        <div class="carousel">${featured.map((it) => `
+        <div class="carousel">${featured.map((it, idx) => `
           <div class="feat">
             <div class="banner" data-open="${it.id}">
               <span class="tag ${it.sponsored ? "paid" : ""}">${it.sponsored ? "PATROCINADO" : (it.priceType === "pago" ? esc(priceLabel(it)) : (it.type === "app" ? "APP GRÁTIS" : "JOGO GRÁTIS NO CELULAR"))}</span>
-              <img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" onerror="this.src='/capa.png'">
+              <img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" decoding="async" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} onerror="this.src='/capa.png'">
             </div>
             ${rowCard(it)}
           </div>`).join("")}</div></section>` : ""}
@@ -836,7 +836,7 @@ function renderPortal() {
     main = `${popularCatsSection(state.data.items)}
       <section><div class="wrap"><h2 class="sec">Tudo no MUNDO APP</h2>
       ${items.length ? `<div class="grid">${items.map((it) => `
-        <div class="gcard" data-open="${it.id}"><img src="${esc(it.cover)}" alt="" loading="lazy" onerror="this.src='/capa.png'">
+        <div class="gcard" data-open="${it.id}"><img src="${esc(it.cover)}" alt="" loading="lazy" decoding="async" onerror="this.src='/capa.png'">
         <b>${esc(it.name)}</b><span>${creatorLink(it)} · ${ratingText(it)}</span>${badges(it)}</div>`).join("")}</div>`
         : `<div class="empty">Nada por aqui ainda.</div>`}
       </div></section>`;
@@ -1474,7 +1474,7 @@ function renderDetail(it) {
     <div class="back"><button id="detail-close" aria-label="Voltar">←</button><b>${esc(it.name)}</b>
       <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
     <div class="proj-wrap">
-      <div class="proj-hero"><img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" onerror="this.src='/capa.png'"></div>
+      <div class="proj-hero"><img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" decoding="async" fetchpriority="high" onerror="this.src='/capa.png'"></div>
       <div class="proj-head">
         <img class="proj-icon ${it.icon ? "has-icon" : "is-cover"}" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
         <div class="proj-title">
@@ -2312,21 +2312,26 @@ async function bootPortal() {
   $("#app").innerHTML = `<div class="wrap" style="padding-top:60px;text-align:center;color:var(--mut)">Carregando o MUNDO APP...</div>`;
   try {
     await loadCatalog();
-    try {
-      const me = await api("/api/auth/me");
-      state.user = me.user;
-      if (state.user && state.user.notificationPreferences) state.notifPrefs = state.user.notificationPreferences;
-      if (state.user && typeof state.user.unreadNotifications === "number") state.unread = state.user.unreadNotifications;
-      if (state.user) { await loadMyProjects(); await loadNotifications().catch(() => {}); }
-      if (isStandalone()) syncPushSubscription().then(() => refreshPushState()).catch(() => {});
-      refreshPushState().catch(() => {});
-    } catch (e) { state.user = null; }
+    // Vitrine pinta primeiro; conta/avisos/push carregam depois, sem
+    // travar a abertura para visitante nem para criador.
     const itemId = routeProjectId();
     const devSlug = routeDevSlug();
     renderPortal();
     startCatalogWatch();
     if (devSlug) openDevProfile(devSlug, false);
     else if (itemId) openProject(itemId, false);
+    (async () => {
+      try {
+        const me = await api("/api/auth/me");
+        state.user = me.user;
+        if (state.user && state.user.notificationPreferences) state.notifPrefs = state.user.notificationPreferences;
+        if (state.user && typeof state.user.unreadNotifications === "number") state.unread = state.user.unreadNotifications;
+        if (state.user) { await loadMyProjects(); await loadNotifications().catch(() => {}); }
+        if (isStandalone()) syncPushSubscription().then(() => refreshPushState()).catch(() => {});
+        refreshPushState().catch(() => {});
+        if (state.user && !state.detail && !state.devProfile) rerenderKeepScroll();
+      } catch (e) { state.user = null; }
+    })();
   } catch (e) {
     $("#app").innerHTML = `<div class="wrap" style="padding-top:60px"><div class="err">Não consegui carregar o MUNDO APP agora. Confira sua internet e <a href="/">toque para tentar de novo</a>.</div></div>`;
   }
