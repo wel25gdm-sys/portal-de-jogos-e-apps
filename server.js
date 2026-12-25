@@ -163,7 +163,7 @@ function defaultData() {
     uploads: {}, // imagens enviadas da galeria (capa/ícone/galeria/comprovante), no banco permanente
     adminProfile: null, // etapa 11: perfil público do Daniel (editável no ADM)
     reports: [],
-    settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
+    settings: { price7: "", price30: "", pixKey: "", pixInstruction: "", vagas: 6 },
     admin: { passHash: null, salt: null, sessionVersion: 0 },
     secret: crypto.randomBytes(32).toString("hex"),
   };
@@ -227,7 +227,7 @@ function normalizeData(raw) {
   if (!out.uploads || typeof out.uploads !== "object" || Array.isArray(out.uploads)) out.uploads = {};
   for (const [id, up] of Object.entries(out.uploads)) {
     if (!up || typeof up !== "object" || typeof up.data !== "string" ||
-        !["image/jpeg", "image/png", "image/webp"].includes(up.mime)) delete out.uploads[id];
+        !["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime"].includes(up.mime)) delete out.uploads[id];
   }
   if (!Array.isArray(out.announcements)) out.announcements = [];
   out.announcements = out.announcements.filter((a) => a && typeof a === "object" && a.id);
@@ -611,6 +611,7 @@ function publicItem(it, now) {
     featuredUntil: it.featuredUntil || null, tested: !!it.tested,
     createdAt: it.createdAt, updatedAt: it.updatedAt || null,
     version: it.version || "1.0.0", video: embed ? it.video : "",
+    videoUpload: /^\/vid\/[a-z0-9-]{8,60}\.(mp4|mov)$/.test(it.videoUpload || "") ? it.videoUpload : "",
     devSlug: dev.slug, devName: dev.name,
     videoEmbed: embed || "", lastUpdate: lastUpdateOf(it), publishedAt,
     isNew: !!publishedAt && (now - new Date(publishedAt)) >= 0 && (now - new Date(publishedAt)) <= 30 * 86400000,
@@ -1312,7 +1313,7 @@ const isCoverUrl = (v) => isUrl(v) || /^\/capas\/[a-z0-9-]+\.jpg(\?v=\d+)?$/.tes
 const UPLOAD_MAX_BYTES = 900 * 1024;
 const UPLOAD_OWNER_MAX_BYTES = 30 * 1024 * 1024;
 function uploadIdOf(ref) {
-  const m = String(ref || "").match(/^\/img\/([a-z0-9-]{8,60})\.(jpg|png|webp)$/);
+  const m = String(ref || "").match(/^\/(?:img|vid)\/([a-z0-9-]{8,60})\.(jpg|png|webp|mp4|mov)$/);
   return m ? m[1] : "";
 }
 function imageKindOf(buf) {
@@ -1394,6 +1395,70 @@ function uploadedImageIsPublic(id) {
   if (!ref || ref.kind !== "project") return false;
   return allItems().some((it) => it.status === "approved" && !it.paused &&
     [it.cover, it.icon, ...(it.gallery || [])].some((r) => uploadIdOf(r) === id));
+}
+
+// ---------- Vídeo curto enviado da galeria (MP4/MOV) ----------
+// Sem depender de YouTube: o criador escolhe o vídeo no celular e ele fica
+// no banco permanente, servido em /vid/<id> com range (seek). Limites do
+// plano grátis: até 60 segundos e 12 MB; pendente só o dono/administração.
+const VIDEO_MAX_BYTES = 12 * 1024 * 1024;
+const VIDEO_MAX_SECONDS = 60;
+function videoUploadIdOf(ref) {
+  const m = String(ref || "").match(/^\/vid\/([a-z0-9-]{8,60})\.(mp4|mov)$/);
+  return m ? m[1] : "";
+}
+function videoDurationSeconds(buf) {
+  // Lê o mvhd (timescale/duration) sem biblioteca externa; se não achar,
+  // a duração já foi conferida no aparelho e o tamanho continua valendo.
+  const idx = buf.indexOf(Buffer.from("mvhd"));
+  if (idx < 0 || idx + 32 > buf.length) return null;
+  const version = buf[idx + 4];
+  try {
+    if (version === 1) {
+      const timescale = buf.readUInt32BE(idx + 24);
+      const duration = Number(buf.readBigUInt64BE(idx + 28));
+      return timescale ? duration / timescale : null;
+    }
+    const timescale = buf.readUInt32BE(idx + 16);
+    const duration = buf.readUInt32BE(idx + 20);
+    return timescale ? duration / timescale : null;
+  } catch (e) { return null; }
+}
+function parseUploadedVideo(dataUrl) {
+  const m = String(dataUrl || "").match(/^data:(video\/(?:mp4|quicktime));base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!m) return { error: "Escolha um vídeo MP4 ou MOV da galeria do celular." };
+  let buf;
+  try { buf = Buffer.from(m[2].replace(/\s/g, ""), "base64"); } catch (e) { buf = Buffer.alloc(0); }
+  if (!buf.length) return { error: "Não consegui ler esse vídeo. Tente outro da galeria." };
+  if (buf.length > VIDEO_MAX_BYTES)
+    return { error: "Esse vídeo passou de 12 MB. Grave ou escolha um vídeo mais curto (até 60 segundos) ou em qualidade menor." };
+  if (buf.length < 16 || buf.subarray(4, 8).toString("ascii") !== "ftyp")
+    return { error: "Esse arquivo não é um vídeo MP4 ou MOV válido. Escolha um vídeo da galeria." };
+  const brand = buf.subarray(8, 12).toString("ascii");
+  const isMov = brand.startsWith("qt");
+  const isMp4 = ["isom", "iso2", "iso5", "iso6", "avc1", "mp41", "mp42", "M4V ", "M4VP", "dash", "MSNV", "3gp"].some((b) => brand.startsWith(b.trim()));
+  if (!isMov && !isMp4)
+    return { error: "Esse arquivo não é um vídeo MP4 ou MOV válido. Escolha um vídeo da galeria." };
+  const seconds = videoDurationSeconds(buf);
+  if (seconds && seconds > VIDEO_MAX_SECONDS + 2)
+    return { error: "Esse vídeo passa de 60 segundos. Escolha um vídeo mais curto para a apresentação." };
+  const mime = isMov ? "video/quicktime" : "video/mp4";
+  return { buf, mime, ext: isMov ? "mov" : "mp4", seconds: seconds ? Math.round(seconds) : null };
+}
+function videoRefAllowed(ref, user, admin, current) {
+  const id = videoUploadIdOf(ref);
+  if (!id) return !ref;
+  const up = (data.uploads || {})[id];
+  if (!up || up.kind !== "video") return false;
+  if (admin) return true;
+  if (user && up.ownerId === user.id) return true;
+  return !!(current && current.videoUpload === ref);
+}
+function uploadedVideoIsPublic(id) {
+  const ref = (data.uploads || {})[id];
+  if (!ref || ref.kind !== "video") return false;
+  return allItems().some((it) => it.status === "approved" && !it.paused &&
+    videoUploadIdOf(it.videoUpload) === id);
 }
 
 const STATIC = {};
@@ -1514,6 +1579,67 @@ const server = http.createServer(async (req, res) => {
       tries.push(Date.now()); loginTries.set(key, tries);
       await save();
       return sendJson(res, 200, { ok: true, url: `/img/${id}.${parsed.ext}`, bytes: parsed.buf.length });
+    }
+
+    // Vídeo da galeria: público só com projeto aprovado e ativo; antes
+    // disso só o dono ou a administração. Range para o seek não travar.
+    const vidRoute = p.match(/^\/vid\/([a-z0-9-]{8,60})\.(mp4|mov)$/);
+    if (vidRoute && (req.method === "GET" || req.method === "HEAD")) {
+      const up = (data.uploads || {})[vidRoute[1]];
+      if (!up || up.kind !== "video") return send(res, 404, "Vídeo não encontrado.");
+      const user = currentDeveloper(req);
+      const isPublic = uploadedVideoIsPublic(vidRoute[1]);
+      const allowed = isPublic || isAdmin(req) || (user && up.ownerId === user.id);
+      if (!allowed) return send(res, 404, "Vídeo não encontrado.");
+      const buf = Buffer.from(up.data, "base64");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Content-Type", up.mime);
+      res.setHeader("Cache-Control", isPublic ? LONG_CACHE : "private, no-store");
+      const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ""));
+      if (range && (range[1] || range[2])) {
+        let start = range[1] ? parseInt(range[1], 10) : 0;
+        let end = range[2] ? parseInt(range[2], 10) : buf.length - 1;
+        if (!range[1]) { start = Math.max(0, buf.length - parseInt(range[2], 10)); end = buf.length - 1; }
+        if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= buf.length) {
+          res.setHeader("Content-Range", `bytes */${buf.length}`);
+          res.writeHead(416); return res.end();
+        }
+        end = Math.min(end, buf.length - 1);
+        res.setHeader("Content-Range", `bytes ${start}-${end}/${buf.length}`);
+        res.setHeader("Content-Length", end - start + 1);
+        res.writeHead(206);
+        return res.end(req.method === "HEAD" ? undefined : buf.subarray(start, end + 1));
+      }
+      res.setHeader("Content-Length", buf.length);
+      res.writeHead(200);
+      return res.end(req.method === "HEAD" ? undefined : buf);
+    }
+    if (p === "/api/upload-video" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      const admin = isAdmin(req);
+      if (!user && !admin)
+        return sendJson(res, 401, { error: "Entre na sua conta de criador para enviar o vídeo." });
+      const b = await readBody(req, 17_500_000);
+      if (b._tooLarge)
+        return sendJson(res, 413, { error: "Esse vídeo passou de 12 MB. Escolha um vídeo mais curto (até 60 segundos) ou em qualidade menor." });
+      const ownerId = user ? user.id : "admin";
+      const key = "upload-video:" + ownerId;
+      const tries = (loginTries.get(key) || []).filter((t) => Date.now() - t < 60 * 60 * 1000);
+      if (tries.length >= 20)
+        return sendJson(res, 429, { error: "Muitos vídeos enviados seguidos. Aguarde um pouco e tente de novo." });
+      const parsed = parseUploadedVideo(b.dataUrl);
+      if (parsed.error) return sendJson(res, 400, { error: parsed.error });
+      if (uploadOwnerBytes(ownerId) + parsed.buf.length > UPLOAD_OWNER_MAX_BYTES)
+        return sendJson(res, 413, { error: "Você atingiu o limite de arquivos guardados nesta conta (30 MB). Remova vídeos/imagens de projetos antigos ou fale com a administração." });
+      const id = "vid-" + Date.now().toString(36) + crypto.randomBytes(6).toString("hex");
+      data.uploads[id] = {
+        id, ownerId, kind: "video", mime: parsed.mime, bytes: parsed.buf.length,
+        seconds: parsed.seconds, data: parsed.buf.toString("base64"), createdAt: now.toISOString(),
+      };
+      tries.push(Date.now()); loginTries.set(key, tries);
+      await save();
+      return sendJson(res, 200, { ok: true, url: `/vid/${id}.${parsed.ext}`, bytes: parsed.buf.length, seconds: parsed.seconds });
     }
 
     // ----- API pública -----
@@ -1929,7 +2055,7 @@ const server = http.createServer(async (req, res) => {
       linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
       orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
       version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || "1.0.0",
-      video: clean(b.video, 500),
+      video: clean(b.video, 500), videoUpload: clean(b.videoUpload, 200),
       contact: clean(b.contact, 200) || (user ? user.email : ""),
     });
     const projectError = (f, user, current, admin) => {
@@ -1943,6 +2069,8 @@ const server = http.createServer(async (req, res) => {
         return "O ícone quadrado precisa ser uma imagem enviada da galeria, ou deixe sem ícone.";
       if (f.gallery.some((g) => !imageRefAllowed(g, user, admin, current)))
         return "Uma imagem da galeria não é válida. Remova e envie de novo pela galeria do celular.";
+      if (f.videoUpload && !videoRefAllowed(f.videoUpload, user, admin, current))
+        return "O vídeo precisa ser enviado da galeria do celular (MP4 ou MOV, até 60 segundos). Envie de novo ou remova o vídeo.";
       if (f.video && !videoEmbed(f.video)) return VIDEO_ERROR;
       return null;
     };
@@ -2012,7 +2140,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { user: publicUser(user), projects, dashboard, performance, notifications,
         profile: profileOf(user),
         settings: { price7: data.settings.price7, price30: data.settings.price30,
-          pixKey: data.settings.pixKey, vagas: data.settings.vagas },
+          pixKey: data.settings.pixKey, pixInstruction: data.settings.pixInstruction || "", vagas: data.settings.vagas },
         unread: unreadCountOf(user.id) });
     }
     if ((p === "/api/dev/project/update" || p === "/api/dev/project/delete") && req.method === "POST") {
@@ -2031,10 +2159,10 @@ const server = http.createServer(async (req, res) => {
           data.items[idx] = { ...current, status: "rejected", paused: true,
             featured: false, sponsored: false, featuredUntil: null };
         else data.items.splice(idx, 1);
-        for (const ref of [current.cover, current.icon, current.pixProofImage, ...(current.gallery || [])]) {
+        for (const ref of [current.cover, current.icon, current.pixProofImage, current.videoUpload, ...(current.gallery || [])]) {
           const uid = uploadIdOf(ref);
           if (uid && !allItems().some((x) => x.id !== current.id &&
-              [x.cover, x.icon, x.pixProofImage, ...(x.gallery || [])].some((r) => uploadIdOf(r) === uid)))
+              [x.cover, x.icon, x.pixProofImage, x.videoUpload, ...(x.gallery || [])].some((r) => uploadIdOf(r) === uid)))
             delete data.uploads[uid];
         }
         delete data.itemStats[current.id]; delete data.ratings[current.id]; dropItemStatEvents(current.id);
@@ -2700,6 +2828,7 @@ const server = http.createServer(async (req, res) => {
             plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
             version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || it.version || "1.0.0",
             video: clean(b.video, 500),
+            videoUpload: b.videoUpload == null ? (it.videoUpload || "") : clean(b.videoUpload, 200),
             contact: clean(b.contact, 200),
             pixProof: b.pixProof == null ? (it.pixProof || "") : clean(b.pixProof, 500),
             pixProofImage: b.pixProofImage == null ? (it.pixProofImage || "") : clean(b.pixProofImage, 500),
@@ -2713,6 +2842,8 @@ const server = http.createServer(async (req, res) => {
           if (f.gallery.some((g) => !imageRefAllowed(g, null, true, current)))
             return sendJson(res, 400, { error: "Uma imagem da galeria não é válida. Remova e envie de novo." });
           if (f.priceType === "pago" && !f.price) return sendJson(res, 400, { error: "Informe o preço ou marque como Grátis." });
+          if (f.videoUpload && !videoRefAllowed(f.videoUpload, null, true, current))
+            return sendJson(res, 400, { error: "O vídeo enviado não é válido. Remova ou envie de novo pela galeria." });
           if (f.video && !videoEmbed(f.video)) return sendJson(res, 400, { error: VIDEO_ERROR });
           if (!f.gallery.length) f.gallery = [f.cover];
           if (current.status === "approved" && !current.paused &&
@@ -2736,10 +2867,10 @@ const server = http.createServer(async (req, res) => {
         } else if (action === "delete") {
           notifyOwner(it, "excluido", "Projeto removido", `A administração removeu "${it.name}" do MUNDO APP.`);
           data.items = data.items.filter((i) => i.id !== it.id);
-          for (const ref of [it.cover, it.icon, it.pixProofImage, ...(it.gallery || [])]) {
+          for (const ref of [it.cover, it.icon, it.pixProofImage, it.videoUpload, ...(it.gallery || [])]) {
             const uid = uploadIdOf(ref);
             if (uid && !allItems().some((x) => x.id !== it.id &&
-                [x.cover, x.icon, x.pixProofImage, ...(x.gallery || [])].some((r) => uploadIdOf(r) === uid)))
+                [x.cover, x.icon, x.pixProofImage, x.videoUpload, ...(x.gallery || [])].some((r) => uploadIdOf(r) === uid)))
               delete data.uploads[uid];
           }
           delete data.itemStats[it.id]; delete data.ratings[it.id]; dropItemStatEvents(it.id);
@@ -2873,6 +3004,7 @@ const server = http.createServer(async (req, res) => {
         data.settings.price7 = clean(b.price7, 30);
         data.settings.price30 = clean(b.price30, 30);
         data.settings.pixKey = clean(b.pixKey, 200);
+        data.settings.pixInstruction = clean(b.pixInstruction, 500);
         const vagas = Math.round(Number(b.vagas));
         if (vagas >= 1 && vagas <= 50) data.settings.vagas = vagas;
         await save();

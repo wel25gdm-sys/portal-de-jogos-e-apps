@@ -472,3 +472,18 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   só para conferência manual no ADM — destaque nunca ativa sozinho, só após
   confirmação manual do Pix, com status visível ao criador. Cache
   app.js?v=36 / SW mundo-app-v36.
+- Refinamento Área do criador (25/12): barra de abas fixa (sticky) com
+  rolagem horizontal suave, rótulos inteiros, aba ativa rolada para a vista
+  e posição preservada entre renders (sem pular ao início). Impulsione sem
+  contradição: sem campanha paga ativa o plano atual é "Base (grátis)"
+  (pedido aguardando conferência não vira plano pago); ADM Ajustes ganhou
+  campos rotulados de chave PIX e instrução de conferência manual, exibidos
+  com copiar no Impulsione (aviso honesto se não configurado). Cadastro/
+  edição: Capa do projeto (galeria) principal, Ícone 1:1 dentro de Mais
+  opções, Versão/Orientação/Requisitos compactos e Vídeo curto por upload
+  da galeria (MP4/MOV, até 60s e 12 MB, validação de tipo/duração no
+  servidor, rota /vid/<id> com range/seek, pendente só dono/ADM, aprovado
+  com cache longo; vídeo antigo por link continua e pode ser substituído/
+  removido). Ficha pública com carrossel capa+vídeo+galeria sob demanda
+  (swipe, indicadores, vídeo só carrega ao tocar, poster=capa, sem
+  autoplay com som). Cache app.js?v=37 / SW mundo-app-v37.

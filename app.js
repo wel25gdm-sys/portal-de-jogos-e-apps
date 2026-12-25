@@ -213,7 +213,7 @@ function trackEvent(it, kind) {
 
 /* ================= PORTAL PÚBLICO ================= */
 const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, creatorTab: "projetos", performance: null, featuredFor: null, replyFor: null,
-  menuOpen: false, modal: null, appReviews: null, appReviewStars: 0, pushOn: null, formImages: null, proofImages: {} };
+  menuOpen: false, modal: null, appReviews: null, appReviewStars: 0, pushOn: null, formImages: null, proofImages: {}, creatorTabsScroll: 0, mediaIndex: 0 };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -297,6 +297,8 @@ function ensureFormImages(it) {
       cover: imgEntry(it && it.cover),
       icon: imgEntry(it && it.icon),
       gallery: ((it && it.gallery) || []).filter(Boolean).slice(0, 6).map(imgEntry),
+      video: it && it.videoUpload ? { url: it.videoUpload, preview: it.videoUpload }
+        : it && it.video ? { url: "", legacy: it.video, preview: "" } : null,
     };
   }
   return state.formImages;
@@ -316,11 +318,35 @@ const UPLOAD_LABELS = {
   icon: ["Ícone quadrado (1:1)", "Opcional — miniatura ao lado do título. Sem ele, a miniatura usa a capa."],
   gallery: ["Galeria", "Até 6 imagens da galeria do celular. Toque numa para remover."],
   proof: ["Comprovante do Pix (imagem)", "Print ou foto do comprovante, direto da galeria. Só a administração vê."],
+  video: ["Vídeo curto de apresentação", "Opcional — MP4 ou MOV da galeria, até 60 segundos e 12 MB. Sem depender de YouTube."],
 };
 function uploadWidgetHtml(scope, field) {
   const store = uploadStore(scope);
   const [label, help] = UPLOAD_LABELS[field];
   const head = `<label class="lb">${label} <small>${help}</small></label>`;
+  if (field === "video") {
+    const e = store ? store.video : null;
+    return `<div class="field upload-field" data-upload-widget="${scope}:video">${head}
+      ${e && e.legacy ? `<div class="note" style="margin-bottom:10px">Vídeo atual por link: <b style="word-break:break-all">${esc(e.legacy)}</b><br>Ele continua na ficha. Para trocar, envie um vídeo da galeria; para tirar, toque em Remover.</div>
+        <div class="upload-actions">
+          <button type="button" class="btn small ghost" data-upload-pick>Enviar vídeo da galeria</button>
+          <button type="button" class="btn small gray" data-upload-remove>Remover</button>
+        </div>`
+      : e ? `<div class="upload-preview is-video">
+          <video src="${esc(e.preview)}" controls preload="metadata" playsinline></video>
+          ${e.busy ? `<span class="upload-busy">Enviando vídeo…</span>` : ""}
+        </div>
+        <div class="upload-actions">
+          <button type="button" class="btn small ghost" data-upload-pick>Trocar vídeo</button>
+          <button type="button" class="btn small gray" data-upload-remove>Remover</button>
+        </div>`
+      : `<button type="button" class="upload-drop" data-upload-pick>
+          <span class="upload-drop-ic" aria-hidden="true">🎬</span>
+          <b>Escolher vídeo da galeria</b><small>MP4 ou MOV · até 60 segundos · até 12 MB</small>
+        </button>`}
+      <input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" hidden data-upload-input>
+      <div class="upload-err"></div></div>`;
+  }
   if (field === "gallery") {
     const items = (store && store.gallery) || [];
     return `<div class="field upload-field" data-upload-widget="${scope}:gallery">${head}
@@ -419,6 +445,25 @@ async function uploadImageFile(file, field, kind) {
     body: JSON.stringify({ kind: kind || "project", dataUrl }) });
   return { url: r.url, preview: dataUrl };
 }
+async function uploadVideoFile(file) {
+  if (!file || !/^(video\/(mp4|quicktime)|.*\.(mp4|mov))$/i.test(file.type || file.name || ""))
+    throw new Error("Escolha um vídeo MP4 ou MOV da galeria do celular.");
+  if (file.size > 12 * 1024 * 1024)
+    throw new Error("Esse vídeo passou de 12 MB. Escolha um vídeo mais curto (até 60 segundos) ou em qualidade menor.");
+  const seconds = await new Promise((resolve) => {
+    const v = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    v.preload = "metadata";
+    v.onloadedmetadata = () => { const d = v.duration; URL.revokeObjectURL(url); resolve(d); };
+    v.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+    v.src = url;
+  });
+  if (seconds && seconds > 62)
+    throw new Error("Esse vídeo passa de 60 segundos. Escolha um vídeo mais curto para a apresentação.");
+  const dataUrl = await blobToDataUrl(file);
+  const r = await api("/api/upload-video", { method: "POST", body: JSON.stringify({ dataUrl }) });
+  return { url: r.url, preview: URL.createObjectURL(file) };
+}
 function bindOneUploadWidget(widget) {
   if (!widget || widget.dataset.bound) return;
   widget.dataset.bound = "1";
@@ -465,7 +510,8 @@ function bindOneUploadWidget(widget) {
         store[field] = { url: "", preview: URL.createObjectURL(files[0]), busy: true };
         refreshUploadWidget(widget);
         try {
-          const up = await uploadImageFile(files[0], field, field === "proof" ? "proof" : "project");
+          const up = field === "video" ? await uploadVideoFile(files[0])
+            : await uploadImageFile(files[0], field, field === "proof" ? "proof" : "project");
           store[field] = { ...up, busy: false };
         } catch (err) {
           store[field] = before;
@@ -488,7 +534,7 @@ function bindImageUploads(root) {
 }
 function uploadsBusy(store) {
   if (!store) return false;
-  return [store.cover, store.icon, store.proof, ...(store.gallery || [])]
+  return [store.cover, store.icon, store.proof, store.video, ...(store.gallery || [])]
     .some((e) => e && e.busy);
 }
 
@@ -1139,27 +1185,39 @@ function creatorTabsHtml() {
     ["avisos", `Avisos${state.unread ? ` (${state.unread})` : ""}`],
   ];
   return `<div class="creator-tabs" role="tablist" aria-label="Painel do criador">${tabs.map(([k, label]) =>
-    `<button type="button" data-creator-tab="${k}" class="${state.creatorTab === k ? "on" : ""}">${label}</button>`).join("")}</div>`;
+    `<button type="button" role="tab" aria-selected="${state.creatorTab === k}" data-creator-tab="${k}" class="${state.creatorTab === k ? "on" : ""}">${label}</button>`).join("")}</div>`;
 }
 function featuredStatusText(it) {
   if (it.featuredActive && it.sponsored)
     return `✅ Destaque pago ativo${it.featuredUntil ? " até " + fmtDate(it.featuredUntil) : ""}.`;
-  if (it.featuredActive && !it.sponsored) return "⭐ Destaque editorial ativo (escolhido pela administração).";
+  if (it.featuredRequest && it.featuredRequest.status === "aguardando_confirmacao_pix")
+    return `⏳ Pedido de Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias aguardando conferência manual do Pix pela administração. O destaque nunca ativa sozinho.`;
+  if (it.featuredActive && !it.sponsored) return "⭐ Destaque editorial ativo (escolhido pela administração), sem campanha paga.";
   if ((it.plan === "d7" || it.plan === "d30") && it.pixConfirmed)
     return "Pix confirmado pela administração — aguardando entrar no carrossel.";
   if (it.plan === "d7" || it.plan === "d30")
     return "⏳ Pedido enviado — aguardando conferência manual do Pix pela administração. O destaque nunca ativa sozinho.";
-  return "Sem pedido de destaque pago.";
+  return "Sem campanha paga ativa.";
+}
+function currentPlanText(it) {
+  // Plano atual só é pago com campanha ativa de verdade; pedido aguardando
+  // conferência continua Base (grátis), sem contradição na tela.
+  if (it.featuredActive && it.sponsored)
+    return `Destaque ${it.plan === "d30" ? "30" : "7"} dias${it.featuredUntil ? " (até " + fmtDate(it.featuredUntil) + ")" : ""}`;
+  return "Base (grátis)";
 }
 function renderCreatorPlans() {
   const s = state.data.settings;
   const approved = state.myProjects.filter((i) => i.status === "approved" && !i.paused);
-  const pixBox = s.pixKey
+  const pixBox = (s.pixKey || s.pixInstruction)
     ? `<div class="boost-pix">
-        <div><small>Chave Pix para pagar o destaque</small><b>${esc(s.pixKey)}</b></div>
-        <button type="button" class="btn small" data-copy-text="${esc(s.pixKey)}">Copiar chave Pix</button>
+        <div><small>Pagamento do destaque · conferência manual da administração</small>
+        ${s.pixKey ? `<b>${esc(s.pixKey)}</b>` : `<b>Chave Pix a confirmar com a administração</b>`}
+        ${s.pixInstruction ? `<p style="margin:6px 0 0;line-height:1.5">${esc(s.pixInstruction)}</p>` : ""}</div>
+        ${s.pixKey ? `<button type="button" class="btn small" data-copy-text="${esc(s.pixKey)}">Copiar chave Pix</button>` : ""}
+        ${s.pixInstruction ? `<button type="button" class="btn small ghost" data-copy-text="${esc(s.pixInstruction)}">Copiar instrução</button>` : ""}
       </div>`
-    : `<div class="note" style="margin-bottom:16px">A chave Pix ainda não foi cadastrada pela administração. Envie o pedido com seu contato que a administração confirma o valor e a chave com você — sem cobrança automática e sem ativar destaque sozinho.</div>`;
+    : `<div class="note" style="margin-bottom:16px"><b>Pagamento ainda não configurado pela administração.</b> A chave Pix e a instrução de conferência manual aparecem aqui assim que a administração cadastrar em Ajustes. Você já pode enviar o pedido com seu contato — sem cobrança automática e sem ativar destaque sozinho.</div>`;
   return `<div data-creator-section="planos" class="${state.creatorTab === "planos" ? "" : "hidden"}">
     <div class="boost-banner">
       <span class="boost-badge">Divulgação paga · Pix manual</span>
@@ -1182,7 +1240,7 @@ function renderCreatorPlans() {
           <div class="tt"><b>${esc(it.name)}</b><span>${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
           ${statusBadge(it)}
         </div>
-        <div class="info"><span>Plano atual:</span> ${it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base (grátis)"}<br>${featuredStatusText(it)}</div>
+        <div class="info"><span>Plano atual:</span> ${currentPlanText(it)}<br>${featuredStatusText(it)}</div>
         <div class="adm-btns">
           <button class="btn small" data-featured-open="${it.id}">${state.featuredFor === it.id ? "Fechar pedido" : "🚀 Impulsionar este projeto"}</button>
         </div>
@@ -1216,7 +1274,7 @@ function renderCreatorPlans() {
       <h2 class="sec">Projetos ainda não publicados</h2>
       ${state.myProjects.filter((i) => i.status !== "approved" || i.paused).map((it) => `
         <div class="adm-card"><b>${esc(it.name)}</b> ${statusBadge(it)}
-          <div class="info"><span>Plano:</span> ${it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base (grátis)"}<br>${featuredStatusText(it)}<br>Impulsionar libera quando o projeto estiver aprovado e na vitrine.</div>
+          <div class="info"><span>Plano atual:</span> ${currentPlanText(it)}<br>${featuredStatusText(it)}<br>Impulsionar libera quando o projeto estiver aprovado e na vitrine.</div>
         </div>`).join("")}` : ""}
   </div>`;
 }
@@ -1563,23 +1621,25 @@ function renderProjectForm(it) {
         <select class="in" name="category">${state.data.categories.map((c) => `<option value="${esc(c)}"${sel(c, v.category)}>${esc(catLabel(c))}</option>`).join("")}</select></div>
       <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200" placeholder="Conte o que é, como joga/usa, o que tem de legal...">${esc(v.desc || "")}</textarea></div>
       </fieldset>
-      <fieldset class="form-sec"><legend>2 · Imagens e link</legend>
+      <fieldset class="form-sec"><legend>2 · Capa e link</legend>
       ${uploadWidgetHtml("form", "cover")}
-      ${uploadWidgetHtml("form", "icon")}
       <div class="field"><label class="lb">Link do jogo/app *</label><input class="in" name="link" required inputmode="url" placeholder="https://..." value="${esc(v.link || "")}"></div>
       <div class="note" style="margin-bottom:16px">⚠️ O botão <b>Jogar/Baixar</b> abre esse endereço <b>fora do MUNDO APP</b> (link externo), e o visitante é avisado antes de sair. Confira se o link abre o seu jogo/app de verdade.</div>
       <div class="field"><label class="lb">Tipo de link</label>
         <select class="in" name="linkType"><option value="web"${sel("web", v.linkType)}>Web (abre no navegador)</option><option value="apk"${sel("apk", v.linkType)}>APK (baixar Android)</option><option value="externo"${sel("externo", v.linkType)}>Externo (loja/site)</option></select></div>
       </fieldset>
-      <details class="more-options"${it && ((v.gallery || []).length > 1 || v.video || v.requirements || (v.orientation && v.orientation !== "Em pé") || (v.version && v.version !== "1.0.0")) ? " open" : ""}>
+      <details class="more-options"${it && (v.icon || (v.gallery || []).length > 1 || v.video || v.videoUpload || v.requirements || (v.orientation && v.orientation !== "Em pé") || (v.version && v.version !== "1.0.0")) ? " open" : ""}>
         <summary>Mais opções (opcional)</summary>
         <div class="more-body">
+        ${uploadWidgetHtml("form", "icon")}
         ${uploadWidgetHtml("form", "gallery")}
-        <div class="field"><label class="lb">Vídeo de apresentação <small>(link do YouTube, Vimeo ou .mp4)</small></label><input class="in" name="video" inputmode="url" maxlength="500" placeholder="https://www.youtube.com/watch?v=..." value="${esc(v.video || "")}"></div>
-        <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" placeholder="Ex.: 1.0.0" value="${esc(v.version || "1.0.0")}"></div>
-        <div class="field"><label class="lb">Orientação</label>
-          <select class="in" name="orientation"><option${sel("Em pé", v.orientation)}>Em pé</option><option${sel("Deitado", v.orientation)}>Deitado</option><option${sel("Deitado ou em pé", v.orientation)}>Deitado ou em pé</option></select></div>
-        <div class="field"><label class="lb">Requisitos</label><input class="in" name="requirements" maxlength="200" placeholder="Ex.: Android 8+, internet" value="${esc(v.requirements || "")}"></div>
+        ${uploadWidgetHtml("form", "video")}
+        <div class="compact-fields">
+          <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" placeholder="1.0.0" value="${esc(v.version || "1.0.0")}"></div>
+          <div class="field"><label class="lb">Orientação</label>
+            <select class="in" name="orientation"><option${sel("Em pé", v.orientation)}>Em pé</option><option${sel("Deitado", v.orientation)}>Deitado</option><option${sel("Deitado ou em pé", v.orientation)}>Deitado ou em pé</option></select></div>
+          <div class="field compact-wide"><label class="lb">Requisitos</label><input class="in" name="requirements" maxlength="200" placeholder="Ex.: Android 8+, internet" value="${esc(v.requirements || "")}"></div>
+        </div>
         </div>
       </details>
       <fieldset class="form-sec"><legend>3 · Contato</legend>
@@ -1711,19 +1771,34 @@ function renderReviewsSection(it) {
     ${rv && rv.hasMore ? `<button class="btn ghost" id="reviews-more" style="width:100%;padding:14px;margin-top:12px">Ver mais avaliações</button>` : ""}`;
 }
 function renderDetail(it) {
-  const gal = (it.gallery && it.gallery.length) ? it.gallery : [it.cover];
+  const gal = [...new Set([it.cover, ...((it.gallery || []).filter(Boolean))])];
   const lastUpdate = it.lastUpdate || it.updatedAt || it.createdAt;
   const info = (label, value) => value ? `<div><small>${label}</small><b>${value}</b></div>` : "";
-  const video = it.videoEmbed ? `<h2 class="sec proj-sec">Vídeo de apresentação</h2>
-    <div class="proj-video">${/\.mp4($|\?)/i.test(it.videoEmbed)
-      ? `<video src="${esc(it.videoEmbed)}" controls preload="metadata" playsinline></video>`
-      : `<iframe src="${esc(it.videoEmbed)}" title="Vídeo de apresentação de ${esc(it.name)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`}
-    </div>` : "";
+  // Carrossel de mídia sob demanda: capa, vídeo (só carrega ao tocar) e
+  // galeria. Nada de autoplay com som; poster é a capa do projeto.
+  const videoSlide = it.videoUpload
+    ? `<div class="media-slide is-video"><video data-lazy-src="${esc(it.videoUpload)}" poster="${esc(it.cover)}" controls preload="none" playsinline></video>
+        <button type="button" class="media-play" aria-label="Assistir ao vídeo de apresentação">▶<span>Vídeo de apresentação</span></button></div>`
+    : it.videoEmbed
+      ? (/\.mp4($|\?)/i.test(it.videoEmbed)
+        ? `<div class="media-slide is-video"><video data-lazy-src="${esc(it.videoEmbed)}" poster="${esc(it.cover)}" controls preload="none" playsinline></video>
+            <button type="button" class="media-play" aria-label="Assistir ao vídeo de apresentação">▶<span>Vídeo de apresentação</span></button></div>`
+        : `<div class="media-slide is-video"><iframe data-lazy-src="${esc(it.videoEmbed)}" title="Vídeo de apresentação de ${esc(it.name)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+            <button type="button" class="media-play" aria-label="Assistir ao vídeo de apresentação">▶<span>Vídeo de apresentação</span></button></div>`)
+      : "";
+  const mediaSlides = [
+    `<div class="media-slide"><img src="${esc(gal[0])}" alt="Capa de ${esc(it.name)}" decoding="async" fetchpriority="high" data-lightbox="${esc(gal[0])}" onerror="this.src='/capa.png'"></div>`,
+    ...(videoSlide ? [videoSlide] : []),
+    ...gal.slice(1).map((g) => `<div class="media-slide"><img src="${esc(g)}" alt="Imagem de ${esc(it.name)}" loading="lazy" decoding="async" data-lightbox="${esc(g)}" onerror="this.src='/capa.png'"></div>`),
+  ];
+  const media = `<div class="media-carousel" id="media-carousel" aria-label="Imagens e vídeo de ${esc(it.name)}">${mediaSlides.join("")}</div>
+    ${mediaSlides.length > 1 ? `<div class="media-dots" id="media-dots">${mediaSlides.map((_, i) => `<span class="${i === 0 ? "on" : ""}"></span>`).join("")}</div>
+    <p class="gal-hint">Deslize para ver capa${videoSlide ? ", vídeo" : ""} e imagens. Toque numa imagem para ampliar.</p>` : ""}`;
   return `<div class="detail" id="detail">
     <div class="back"><button id="detail-close" aria-label="Voltar">←</button><b>${esc(it.name)}</b>
       <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
     <div class="proj-wrap">
-      <div class="proj-hero"><img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" decoding="async" fetchpriority="high" onerror="this.src='/capa.png'"></div>
+      ${media}
       <div class="proj-head">
         <img class="proj-icon ${it.icon ? "has-icon" : "is-cover"}" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
         <div class="proj-title">
@@ -1738,11 +1813,6 @@ function renderDetail(it) {
       </div>
       <div class="proj-layout">
         <div class="proj-main">
-          ${video}
-          <h2 class="sec proj-sec">Imagens</h2>
-          <div class="gal proj-gal">${gal.map((g) =>
-            `<img src="${esc(g)}" alt="Imagem de ${esc(it.name)}" loading="lazy" data-lightbox="${esc(g)}" onerror="this.src='/capa.png'">`).join("")}</div>
-          <p class="gal-hint">Toque numa imagem para ampliar. Deslize para ver as outras.</p>
           <h2 class="sec proj-sec">Sobre ${it.type === "app" ? "o aplicativo" : "o jogo"}</h2>
           <p class="desc">${esc(it.desc || "Sem descrição.")}</p>
           ${renderReviewsSection(it)}
@@ -2015,6 +2085,17 @@ function bindPortal() {
     state.submittedClaim = null; state.creatorTab = "projetos"; state.view = "conta";
     await loadMyProjects().catch(() => {}); window.scrollTo(0, 0); renderPortal();
   };
+  const creatorTabs = document.querySelector(".creator-tabs");
+  if (creatorTabs) {
+    creatorTabs.scrollLeft = state.creatorTabsScroll || 0;
+    creatorTabs.onscroll = () => { state.creatorTabsScroll = creatorTabs.scrollLeft; };
+    const activeTab = creatorTabs.querySelector("button.on");
+    if (activeTab) {
+      const target = Math.max(0, activeTab.offsetLeft - (creatorTabs.clientWidth - activeTab.offsetWidth) / 2);
+      if (Math.abs(creatorTabs.scrollLeft - target) > 4)
+        creatorTabs.scrollTo({ left: target, behavior: "smooth" });
+    }
+  }
   document.querySelectorAll("[data-creator-tab]").forEach((b) => b.onclick = async () => {
     const tab = b.dataset.creatorTab;
     if (tab === "cadastrar") { openCreatorForm(null); return; }
@@ -2377,6 +2458,26 @@ function bindPortal() {
   });
   const lb = $("#lightbox");
   if (lb) lb.onclick = () => { state.lightbox = null; renderPortal(); };
+  const mediaCarousel = $("#media-carousel");
+  if (mediaCarousel) {
+    const dots = document.querySelectorAll("#media-dots span");
+    mediaCarousel.onscroll = () => {
+      const idx = Math.round(mediaCarousel.scrollLeft / Math.max(1, mediaCarousel.clientWidth));
+      dots.forEach((d, i) => d.classList.toggle("on", i === idx));
+      mediaCarousel.querySelectorAll("video").forEach((v) => {
+        const slide = v.closest(".media-slide");
+        if (slide && Math.abs(slide.offsetLeft - mediaCarousel.scrollLeft) > mediaCarousel.clientWidth * 0.6 && !v.paused) v.pause();
+      });
+    };
+    mediaCarousel.querySelectorAll(".media-play").forEach((btn) => btn.onclick = () => {
+      const slide = btn.closest(".media-slide");
+      const mediaEl = slide && slide.querySelector("[data-lazy-src]");
+      if (!mediaEl) return;
+      if (!mediaEl.src) mediaEl.src = mediaEl.dataset.lazySrc;
+      btn.classList.add("hidden");
+      if (mediaEl.tagName === "VIDEO") mediaEl.play().catch(() => {});
+    });
+  }
   const share = $("#share-btn");
   if (share) share.onclick = async () => {
     const it = state.detail;
@@ -2489,7 +2590,7 @@ function bindPortal() {
       const fd = new FormData(sf);
       const imgs = ensureFormImages(state.editing);
       if (uploadsBusy(imgs)) {
-        $("#send-err").innerHTML = `<div class="err">Aguarde a imagem terminar de enviar e toque de novo.</div>`;
+        $("#send-err").innerHTML = `<div class="err">Aguarde a imagem/vídeo terminar de enviar e toque de novo.</div>`;
         return;
       }
       if (!imgs.cover || !imgs.cover.url) {
@@ -2501,7 +2602,9 @@ function bindPortal() {
         type,
         name: fd.get("name"), creator: fd.get("creator"), category: fd.get("category"), version: fd.get("version"),
         desc: fd.get("desc"), cover: imgs.cover.url,
-        icon: imgs.icon ? imgs.icon.url : "", video: fd.get("video"),
+        icon: imgs.icon ? imgs.icon.url : "",
+        video: imgs.video && imgs.video.legacy ? imgs.video.legacy : "",
+        videoUpload: imgs.video && imgs.video.url ? imgs.video.url : "",
         gallery: imgs.gallery.map((e) => e.url).filter(Boolean),
         link: fd.get("link"), linkType: fd.get("linkType"),
         orientation: fd.get("orientation"), requirements: fd.get("requirements"),
@@ -2800,7 +2903,7 @@ function admAnalysis(it) {
       ${it.plan !== "base" && !it.pixConfirmed ? `<button class="btn small ghost" data-act="confirmPix" data-id="${it.id}">Confirmar Pix recebido</button>` : ""}
     </div>
     <div class="info"><span>Link do projeto:</span> <a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.link)}</a></div>
-    ${it.video ? `<div class="info"><span>Vídeo de apresentação:</span> <a href="${esc(it.video)}" target="_blank" rel="noopener">${esc(it.video)}</a></div>` : ""}
+    ${it.videoUpload ? `<div class="info"><span>Vídeo de apresentação (galeria):</span> <a href="${esc(it.videoUpload)}" target="_blank" rel="noopener">abrir vídeo enviado</a></div>` : it.video ? `<div class="info"><span>Vídeo de apresentação:</span> <a href="${esc(it.video)}" target="_blank" rel="noopener">${esc(it.video)}</a></div>` : ""}
     ${it.decision && it.decision.reason
       ? `<div class="decision-box ${it.decision.type === "rejected" ? "rejected" : it.decision.type === "approved" ? "approved" : ""}"><b>Última decisão (${fmtDateTime(it.decision.at)}):</b><br>${esc(it.decision.reason)}</div>` : ""}
     <div class="hist">
@@ -3168,8 +3271,10 @@ function renderAdm() {
           <input class="in" name="price7" value="${esc(s.price7)}" inputmode="decimal" placeholder="Ex.: 19,90"></div>
         <div class="field"><label class="lb">Destaque 30 dias (R$)</label>
           <input class="in" name="price30" value="${esc(s.price30)}" inputmode="decimal" placeholder="Ex.: 49,90"></div>
-        <div class="field"><label class="lb">Sua chave Pix</label>
-          <input class="in" name="pixKey" value="${esc(s.pixKey)}" placeholder="Chave que o criador usa para pagar o destaque"></div>
+        <div class="field"><label class="lb">Chave PIX para o criador pagar o destaque</label>
+          <input class="in" name="pixKey" value="${esc(s.pixKey)}" placeholder="Chave que aparece em Impulsione seu projeto"></div>
+        <div class="field"><label class="lb">Instrução de conferência manual</label>
+          <textarea class="in" name="pixInstruction" maxlength="500" placeholder="Ex.: Pague, envie o comprovante em Impulsione e aguarde a conferência. O destaque só ativa depois da confirmação.">${esc(s.pixInstruction || "")}</textarea></div>
         <div class="field"><label class="lb">Vagas do Radar de Destaque</label>
           <input class="in" name="vagas" type="number" min="1" max="50" value="${s.vagas}"></div>
         <button class="btn" type="submit" style="width:100%;padding:14px">Salvar ajustes</button>
@@ -3449,7 +3554,7 @@ function renderAdm() {
     const fd = new FormData(sf);
     try {
       await api("/api/admin/settings", { method: "POST", body: JSON.stringify({
-        price7: fd.get("price7"), price30: fd.get("price30"), pixKey: fd.get("pixKey"), vagas: fd.get("vagas"),
+        price7: fd.get("price7"), price30: fd.get("price30"), pixKey: fd.get("pixKey"), pixInstruction: fd.get("pixInstruction"), vagas: fd.get("vagas"),
       }) });
       toast("Ajustes salvos!");
       await loadAdm();
