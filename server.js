@@ -135,18 +135,41 @@ async function initStorage() {
   if (!DATABASE_URL) return "data.json";
   const { Pool } = require("pg");
   const localDb = /@(localhost|127\.0\.0\.1)(:|\/)/.test(DATABASE_URL) || /sslmode=disable/.test(DATABASE_URL);
+  // A Neon entrega a URL com parâmetros do libpq (channel_binding, sslmode)
+  // que o driver pg não entende e podem derrubar a conexão; o SSL já é
+  // configurado explicitamente abaixo, então removemos esses parâmetros.
+  let connectionString = DATABASE_URL.trim().replace(/^["']|["']$/g, "");
+  try {
+    const u = new URL(connectionString);
+    u.searchParams.delete("channel_binding");
+    u.searchParams.delete("sslmode");
+    connectionString = u.toString();
+  } catch (e) { /* mantém como veio; o erro de conexão aparece no log */ }
   dbPool = new Pool({
-    connectionString: DATABASE_URL,
+    connectionString,
     max: 3,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 15000,
     ssl: localDb ? false : { rejectUnauthorized: false },
   });
-  await dbPool.query(`CREATE TABLE IF NOT EXISTS mundo_app_state (
-    id SMALLINT PRIMARY KEY CHECK (id = 1),
-    data JSONB NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-  )`);
+  // Neon Free acorda sob demanda: tenta algumas vezes antes de desistir.
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      await dbPool.query(`CREATE TABLE IF NOT EXISTS mundo_app_state (
+        id SMALLINT PRIMARY KEY CHECK (id = 1),
+        data JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
+      lastErr = null;
+      break;
+    } catch (e) {
+      lastErr = e;
+      console.error(`Banco permanente, tentativa ${attempt}/5 falhou:`, e.code || "", e.message);
+      if (attempt < 5) await new Promise((r) => setTimeout(r, attempt * 3000));
+    }
+  }
+  if (lastErr) throw lastErr;
   const found = await dbPool.query("SELECT data FROM mundo_app_state WHERE id = 1");
   if (found.rows.length) {
     data = normalizeData(found.rows[0].data);
