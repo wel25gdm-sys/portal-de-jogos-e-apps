@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=34" as="script">
+<link rel="preload" href="/app.js?v=35" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -536,11 +536,17 @@
   html[data-theme="dark"] .auth-tabs{background:#23272f}
   html[data-theme="dark"] .auth-tabs button.on{background:#3a4150;color:#cfe5ff}
   html[data-theme="dark"] .auth-input .in{background:#23272f}
+  /* Cabeçalho de navegação do formulário do criador */
+  .form-nav{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 16px}
+  .form-nav .btn{padding:11px 14px;font-size:14px}
+  .form-nav-back{flex:1 1 100%;text-align:left}
+  .form-nav #form-my-projects{flex:1 1 auto}
+  html[data-theme="dark"] .form-nav .btn.ghost{background:#2a2f39;color:#cfe5ff;border-color:#3d4452}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=34"></script>
+<script src="/app.js?v=35"></script>
 </body>
 </html>

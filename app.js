@@ -283,8 +283,40 @@ function closeDevProfile(push) {
   renderPortal();
   window.scrollTo(0, state.savedScroll || 0);
 }
-window.addEventListener("popstate", () => {
+// Navegação do formulário do criador: abrir empilha um estado próprio para
+// o botão Voltar do celular fechar o cadastro e voltar ao painel, sem sair
+// do app nem ficar preso no envio.
+function openCreatorForm(editing) {
+  state.editing = editing || null;
+  state.submittedClaim = null;
+  state.view = "enviar";
+  history.pushState({ mundo: "creator-form" }, "", "/");
+  window.scrollTo(0, 0);
+  renderPortal();
+}
+function closeCreatorForm(tab) {
+  state.editing = null;
+  state.submittedClaim = null;
+  state.creatorTab = tab || "projetos";
+  state.view = "conta";
+  window.scrollTo(0, 0);
+  renderPortal();
+}
+function backFromCreatorForm(tab) {
+  state.creatorTab = tab || "projetos";
+  if (history.state && history.state.mundo === "creator-form") history.back();
+  else closeCreatorForm(tab);
+}
+window.addEventListener("popstate", (e) => {
   if (IS_ADM || !state.data) return;
+  if (e.state && e.state.mundo === "creator-form") {
+    if (state.user) { state.view = "enviar"; renderPortal(); }
+    return;
+  }
+  if (state.view === "enviar" && state.user && !state.submittedClaim) {
+    closeCreatorForm(state.creatorTab === "cadastrar" ? "projetos" : state.creatorTab);
+    return;
+  }
   const slug = routeDevSlug();
   if (slug) { openDevProfile(slug, false); return; }
   const id = routeProjectId();
@@ -1128,7 +1160,7 @@ function renderConta() {
             ${it.featuredActive && !it.sponsored ? `<br><span>Destaque:</span> Editorial (escolhido pelo Daniel)` : ""}
           </div>
           ${it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
-            ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que o Daniel pediu para corrigir"}:</b><br>${esc(it.decision.reason)}<br><span style="font-size:12.5px">${fmtDateTime(it.decision.at)}</span></div>`
+            ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que a administração pediu para corrigir"}:</b><br>${esc(it.decision.reason)}<br><span style="font-size:12.5px">${fmtDateTime(it.decision.at)}</span></div>`
             : it.decision && it.decision.reason && it.status === "approved"
               ? `<div class="decision-box approved"><b>Observação do Daniel na aprovação:</b><br>${esc(it.decision.reason)}</div>` : ""}
           <div class="adm-btns">
@@ -1269,18 +1301,23 @@ function renderProjectForm(it) {
   const sel = (a, b) => a === b ? " selected" : "";
   const type = v.type || "jogo", priceType = v.priceType || "gratis", plan = v.plan || "base";
   return `<section><div class="wrap">
+    ${state.user ? `<nav class="form-nav" aria-label="Navegação do Portal do Criador">
+      <button type="button" class="btn small ghost form-nav-back" id="form-back-panel">← Voltar ao painel do criador</button>
+      <button type="button" class="btn small ghost" id="form-my-projects">Meus projetos</button>
+      <button type="button" class="btn small gray" id="form-logout">Sair</button>
+    </nav>` : ""}
     <h2 class="sec">${it ? "Editar projeto" : "Cadastrar Jogo ou App"}</h2>
     <p style="color:var(--mut);line-height:1.55;margin-top:0">${it
       ? (it.status === "approved"
-        ? "Ao salvar, o projeto <b>volta para Pendente</b> e sai da vitrine até o Daniel aprovar de novo."
+        ? "Ao salvar, o projeto <b>volta para Pendente</b> e sai da vitrine até a aprovação da administração."
         : it.status === "changes_requested" || it.status === "rejected"
-          ? "Corrija o que o Daniel apontou abaixo e toque em <b>Corrigir e reenviar</b>: o projeto volta para <b>Pendente</b> e passa por nova análise."
-          : "Salve as correções. O projeto continua aguardando a análise do Daniel.")
+          ? "Corrija o que a administração apontou abaixo e toque em <b>Corrigir e reenviar</b>: o projeto volta para <b>Pendente</b> e passa por nova análise."
+          : "Salve as correções. O projeto continua aguardando a análise da administração.")
       : state.user
-        ? "Preencha o essencial e envie — extras ficam em <b>Mais opções</b>. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação manual do Daniel."
-        : "Preencha o essencial e envie — extras ficam em <b>Mais opções</b>. Seu item entra como <b>Pendente</b>, passa pela análise do administrador e aparece na tela inicial depois da aprovação."} Contato e comprovante ficam só no painel dele, nunca públicos.</p>
+        ? "Preencha o essencial e envie — extras ficam em <b>Mais opções</b>. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação da administração."
+        : "Preencha o essencial e envie — extras ficam em <b>Mais opções</b>. Seu item entra como <b>Pendente</b>, passa pela análise da administração e aparece na tela inicial depois da aprovação."} Contato e comprovante ficam só com a administração, nunca públicos.</p>
     ${it && it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
-      ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}" style="margin-bottom:16px"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que o Daniel pediu para corrigir"}:</b><br>${esc(it.decision.reason)}</div>` : ""}
+      ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}" style="margin-bottom:16px"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que a administração pediu para corrigir"}:</b><br>${esc(it.decision.reason)}</div>` : ""}
     <div id="send-err"></div>
     <form id="send-form" data-edit-id="${it ? esc(it.id) : ""}" data-type="${type}" data-price="${priceType}" data-plan="${plan}">
       <div class="hp-field" aria-hidden="true"><label>Não preencha<input name="website" tabindex="-1" autocomplete="off"></label></div>
@@ -1331,12 +1368,13 @@ function renderProjectForm(it) {
         </div></div>
       <div class="field ${plan === "base" ? "hidden" : ""}" id="pix-box">
         <div class="note">${s.pixKey
-          ? `Destaque pago é no <b>Pix</b>, sem cobrança automática: faça o Pix para a chave <b>${esc(s.pixKey)}</b> e cole abaixo o link/ID do comprovante. O destaque só entra depois que o Daniel <b>confirmar manualmente</b> o recebimento.`
-          : "Destaque pago é no <b>Pix</b>, sem cobrança automática: o Daniel confirma o valor e a chave Pix com você pelo contato abaixo. O destaque só entra depois da <b>confirmação manual</b> do pagamento."}</div>
+          ? `Destaque pago é no <b>Pix</b>, sem cobrança automática: faça o Pix para a chave <b>${esc(s.pixKey)}</b> e cole abaixo o link/ID do comprovante. O destaque só entra depois que a administração <b>confirmar manualmente</b> o recebimento.`
+          : "Destaque pago é no <b>Pix</b>, sem cobrança automática: a administração confirma o valor e a chave Pix com você pelo contato abaixo. O destaque só entra depois da <b>confirmação manual</b> do pagamento."}</div>
       </div>
-      <div class="field"><label class="lb">Seu contato ${state.user ? "" : "*"} <small>(WhatsApp ou e-mail — só o Daniel vê${state.user ? "" : "; é por ele que ele fala com você sobre aprovação e Pix"})</small></label><input class="in" name="contact" maxlength="200" ${state.user ? "" : "required"} value="${esc(v.contact || (state.user ? state.user.email : ""))}"></div>
-      <div class="field"><label class="lb">Comprovante/link do Pix <small>(se escolheu destaque — só o Daniel vê)</small></label><input class="in" name="pixProof" maxlength="500" value="${esc(v.pixProof || "")}"></div>
+      <div class="field"><label class="lb">Seu contato ${state.user ? "" : "*"} <small>(WhatsApp ou e-mail — só a administração vê${state.user ? "" : "; é por ele que a administração fala com você sobre aprovação e Pix"})</small></label><input class="in" name="contact" maxlength="200" ${state.user ? "" : "required"} value="${esc(v.contact || (state.user ? state.user.email : ""))}"></div>
+      <div class="field"><label class="lb">Comprovante/link do Pix <small>(se escolheu destaque — só a administração vê)</small></label><input class="in" name="pixProof" maxlength="500" value="${esc(v.pixProof || "")}"></div>
       </fieldset>
+      <div class="note" style="margin-bottom:14px">⏳ ${it ? "Ao salvar, o projeto fica como <b>Pendente</b> até a revisão da administração." : "Ao enviar, seu projeto entra como <b>Pendente</b> até a revisão da administração."}</div>
       <button class="btn" style="width:100%;padding:16px;font-size:16.5px" type="submit">${it ? (it.status === "changes_requested" || it.status === "rejected" ? "Corrigir e reenviar para análise" : "Salvar alterações") : "Enviar para aprovação"}</button>
       ${it ? `<button class="btn gray" type="button" id="cancel-edit" style="width:100%;padding:14px;margin-top:10px">Cancelar e voltar para minha área</button>` : ""}
     </form>
@@ -1768,10 +1806,7 @@ function bindPortal() {
   };
   document.querySelectorAll("[data-creator-tab]").forEach((b) => b.onclick = async () => {
     const tab = b.dataset.creatorTab;
-    if (tab === "cadastrar") {
-      state.editing = null; state.submittedClaim = null; state.view = "enviar";
-      window.scrollTo(0, 0); renderPortal(); return;
-    }
+    if (tab === "cadastrar") { openCreatorForm(null); return; }
     state.creatorTab = tab;
     if (tab === "desempenho" || tab === "planos" || tab === "projetos") {
       try { await loadMyProjects(); } catch (e) {}
@@ -1883,7 +1918,7 @@ function bindPortal() {
     catch (e) { toast(code); }
   };
   const sendAnother = $("#send-another");
-  if (sendAnother) sendAnother.onclick = () => { state.submittedClaim = null; window.scrollTo(0, 0); renderPortal(); };
+  if (sendAnother) sendAnother.onclick = () => openCreatorForm(null);
   const claimForm = $("#claim-form");
   if (claimForm) claimForm.onsubmit = async (e) => {
     e.preventDefault();
@@ -1899,23 +1934,34 @@ function bindPortal() {
     }
   };
   const newProj = $("#new-project");
-  if (newProj) newProj.onclick = () => { state.editing = null; state.view = "enviar"; window.scrollTo(0, 0); renderPortal(); };
-  const logoutDev = $("#logout-dev");
-  if (logoutDev) logoutDev.onclick = async () => {
+  if (newProj) newProj.onclick = () => openCreatorForm(null);
+  const logoutCreator = async (toLogin) => {
     // Antes de sair, o aparelho volta a visitante no push (sem vazar aviso).
     const sub = await currentPushSubscription().catch(() => null);
     if (sub) await api("/api/push/unbind", { method: "POST",
       body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
-    state.user = null; state.myProjects = []; state.dashboard = null; state.performance = null; state.notifications = []; state.unread = 0; state.creatorTab = "projetos"; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.view = "enviar";
+    state.user = null; state.myProjects = []; state.dashboard = null; state.performance = null; state.notifications = []; state.unread = 0; state.creatorTab = "projetos"; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.submittedClaim = null;
     state.myProfile = null; state.profileFormOpen = false;
     if (state.data && state.data.settings) delete state.data.settings.pixKey;
+    // Sessão encerrada no servidor: o Voltar do celular não reabre o formulário.
+    history.replaceState({ mundo: "creator-gate" }, "", "/");
+    if (toLogin) { state.authMode = "login"; state.view = "conta"; }
+    else state.view = "enviar";
+    window.scrollTo(0, 0);
     toast("Você saiu da sua conta.");
     renderPortal();
   };
+  const logoutDev = $("#logout-dev");
+  if (logoutDev) logoutDev.onclick = () => logoutCreator(false);
+  const formBackPanel = $("#form-back-panel");
+  if (formBackPanel) formBackPanel.onclick = () => backFromCreatorForm("projetos");
+  const formMyProjects = $("#form-my-projects");
+  if (formMyProjects) formMyProjects.onclick = () => backFromCreatorForm("projetos");
+  const formLogout = $("#form-logout");
+  if (formLogout) formLogout.onclick = () => logoutCreator(true);
   document.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => {
-    state.editing = state.myProjects.find((i) => i.id === b.dataset.edit) || null;
-    state.view = "enviar"; window.scrollTo(0, 0); renderPortal();
+    openCreatorForm(state.myProjects.find((i) => i.id === b.dataset.edit) || null);
   });
   document.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
     const it = state.myProjects.find((i) => i.id === b.dataset.del);
@@ -1928,7 +1974,7 @@ function bindPortal() {
     } catch (e) { toast(e.message); }
   });
   const cancelEdit = $("#cancel-edit");
-  if (cancelEdit) cancelEdit.onclick = () => { state.editing = null; state.view = "conta"; renderPortal(); };
+  if (cancelEdit) cancelEdit.onclick = () => backFromCreatorForm("projetos");
   document.querySelectorAll("[data-history]").forEach((b) => b.onclick = () => {
     state.historyFor = state.historyFor === b.dataset.history ? null : b.dataset.history;
     renderPortal();
@@ -2006,7 +2052,9 @@ function bindPortal() {
   document.querySelectorAll("[data-filter]").forEach((b) => b.onclick = () => { state.filter = b.dataset.filter; renderPortal(); });
   document.querySelectorAll("[data-chip]").forEach((b) => b.onclick = () => { state.category = b.dataset.chip; renderPortal(); });
   document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => {
-    state.view = b.dataset.view; state.menuOpen = false; state.modal = null; state.detail = null; state.detailUnavailable = false; state.devProfile = null; state.devUnavailable = false;
+    state.menuOpen = false; state.modal = null; state.detail = null; state.detailUnavailable = false; state.devProfile = null; state.devUnavailable = false;
+    if (b.dataset.view === "enviar" && state.user && !state.submittedClaim) { openCreatorForm(null); return; }
+    state.view = b.dataset.view;
     if (location.pathname !== "/") history.pushState({}, "", "/");
     if (state.view === "enviar") state.editing = null;
     window.scrollTo(0, 0); renderPortal();
@@ -2239,16 +2287,19 @@ function bindPortal() {
           // Código privado de acompanhamento (e associação, sem conta):
           // mostrado uma única vez, logo após o envio.
           state.submittedClaim = { code: r.claimCode, name: payload.name };
+          history.replaceState({ mundo: "creator-panel" }, "", "/");
           if (!state.user) state.pendingClaimCode = r.claimCode;
           window.scrollTo(0, 0); renderPortal();
           return;
         }
         await loadMyProjects().catch(() => {});
         await loadCatalog().catch(() => {});
+        history.replaceState({ mundo: "creator-panel" }, "", "/");
+        state.creatorTab = "projetos";
         state.view = "conta";
         toast(editId
-          ? (r.resubmitted ? "Corrigido e reenviado! O projeto voltou para Pendente, aguardando nova análise do Daniel."
-            : r.backToPending ? "Alterações salvas! O projeto voltou para aprovação do Daniel." : "Alterações salvas!")
+          ? (r.resubmitted ? "Corrigido e reenviado! O projeto voltou para Pendente, aguardando nova análise da administração."
+            : r.backToPending ? "Alterações salvas! O projeto voltou para aprovação da administração." : "Alterações salvas!")
           : "Enviado! Seu projeto entrou como Pendente, aguardando aprovação.");
         window.scrollTo(0, 0);
         renderPortal();

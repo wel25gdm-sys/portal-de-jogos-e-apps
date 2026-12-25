@@ -46,6 +46,11 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
   avaliações, reportes, desenvolvedores (bloquear, código de recuperação,
   excluir conta mantendo ou excluindo os projetos), preços/Pix/vagas,
   backup/restaurar, trocar senha e botão Instalar painel ADM.
+- Formulário Cadastrar Jogo ou App com cabeçalho de navegação (Voltar ao
+  painel do criador, Meus projetos, Sair com sessão encerrada no servidor)
+  e botão Voltar do celular fechando o cadastro para o painel (history).
+  Textos de privacidade/aprovação do formulário falam em "administração";
+  aviso de projeto Pendente até a revisão acima do botão de enviar.
 - Olhinho mostrar/ocultar em todos os campos de senha (ADM e contas).
 - Catálogo inicial (Raposa Aventureira e Coroa de Ouro) permanente no código.
 - Contas/envios/avaliações/reportes/ajustes/senha ADM (só hash) e segredo de
