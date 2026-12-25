@@ -105,7 +105,8 @@ function defaultData() {
   return {
     items: [], // envios e edições (itens com id do seed substituem o seed)
     users: [], // contas de desenvolvedores (senha e código só como hash)
-    ratings: {}, // itemId -> { deviceId: estrelas }
+    ratings: {}, // legado etapa 1-5: itemId -> { deviceId: estrelas } (sem conta)
+    reviews: [], // etapa 6: avaliações com conta (estrelas + comentário + moderação)
     itemStats: {}, // itemId -> { views, clicks, seen } (contagem real, etapa 2)
     notifications: [], // avisos dentro do painel do desenvolvedor
     reports: [],
@@ -123,6 +124,7 @@ function normalizeData(raw) {
   if (!Array.isArray(out.items)) out.items = [];
   if (!Array.isArray(out.reports)) out.reports = [];
   if (!out.ratings || typeof out.ratings !== "object" || Array.isArray(out.ratings)) out.ratings = {};
+  if (!Array.isArray(out.reviews)) out.reviews = [];
   if (!out.itemStats || typeof out.itemStats !== "object" || Array.isArray(out.itemStats)) out.itemStats = {};
   if (!Array.isArray(out.notifications)) out.notifications = [];
   if (!out.secret) out.secret = base.secret;
@@ -244,11 +246,42 @@ function featuredActive(it, now) {
   if (it.sponsored) return it.featuredUntil && new Date(it.featuredUntil) > now;
   return !!it.featured;
 }
+// Etapa 6: avaliações e comentários. A média/total soma as avaliações
+// antigas por aparelho (legado, sem comentário) com as avaliações com conta
+// visíveis. Comentário ocultado/removido pela moderação sai da conta.
+// Quando o usuário avalia logado no mesmo aparelho de uma avaliação antiga,
+// a antiga daquele aparelho é substituída (sem dupla contagem); em outro
+// aparelho não há como saber que era a mesma pessoa, então a antiga fica.
+function visibleReviews(id) {
+  return (data.reviews || []).filter((r) => r.itemId === id && r.status !== "hidden");
+}
 function ratingOf(id) {
-  const r = data.ratings[id] || {};
-  const vals = Object.values(r);
-  if (!vals.length) return { avg: null, count: 0 };
-  return { avg: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, count: vals.length };
+  const legacy = Object.values(data.ratings[id] || {})
+    .map(Number).filter((v) => v >= 1 && v <= 5);
+  const vals = legacy.concat(visibleReviews(id).map((r) => r.stars));
+  const dist = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  for (const v of vals) if (dist[v] != null) dist[v]++;
+  if (!vals.length) return { avg: null, count: 0, dist };
+  return { avg: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, count: vals.length, dist };
+}
+function publicReview(r, user) {
+  return {
+    id: r.id, itemId: r.itemId, name: r.userName || "Usuário do MUNDO APP",
+    stars: r.stars, comment: r.comment || "",
+    createdAt: r.createdAt, updatedAt: r.updatedAt || r.createdAt,
+    edited: !!r.edited,
+    mine: !!(user && r.userId === user.id),
+    reportedByMe: !!(user && (r.reports || []).some((x) => x.userId === user.id)),
+  };
+}
+function notifyUser(userId, item, type, title, message) {
+  if (!userId || !data.users.some((u) => u.id === userId)) return;
+  data.notifications.push({
+    id: "ntf-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
+    userId, itemId: item ? item.id : "", itemName: item ? item.name : "", type, title, message,
+    read: false, createdAt: new Date().toISOString(),
+  });
+  if (data.notifications.length > 2000) data.notifications = data.notifications.slice(-2000);
 }
 // Etapa 5: vídeo de apresentação opcional. Só aceitamos link https de
 // YouTube, Vimeo ou arquivo .mp4 direto — nunca código embutido arbitrário.
@@ -474,11 +507,38 @@ const server = http.createServer(async (req, res) => {
 
 
     // Página individual pública (etapa 5): só projeto aprovado e não pausado.
-    if (p.startsWith("/api/project/") && req.method === "GET") {
+    if (p.startsWith("/api/project/") && req.method === "GET" && !p.endsWith("/reviews")) {
       const id = decodeURIComponent(p.slice("/api/project/".length));
       const item = publicProject(id, now);
       if (!item) return sendJson(res, 404, { error: "Projeto não disponível." });
       return sendJson(res, 200, { item });
+    }
+
+    // Avaliações e comentários (etapa 6): leitura pública só de projeto
+    // aprovado/não pausado; comentários ocultados não aparecem para ninguém
+    // além do autor (aviso) e do ADM (moderação).
+    if (p.startsWith("/api/project/") && p.endsWith("/reviews") && req.method === "GET") {
+      const id = decodeURIComponent(p.slice("/api/project/".length, -"/reviews".length));
+      const item = allItems().find((i) => i.id === id && i.status === "approved" && !i.paused);
+      if (!item) return sendJson(res, 404, { error: "Projeto não disponível." });
+      const user = currentDeveloper(req);
+      const all = visibleReviews(id).slice()
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const offset = Math.max(0, Math.round(Number(url.searchParams.get("offset")) || 0));
+      const limit = Math.min(50, Math.max(1, Math.round(Number(url.searchParams.get("limit")) || 10)));
+      const mine = user ? (data.reviews || []).find((r) => r.itemId === id && r.userId === user.id) : null;
+      const admin = isAdmin(req);
+      const isOwner = !!(user && item.ownerId === user.id);
+      return sendJson(res, 200, {
+        rating: ratingOf(id),
+        commentsTotal: all.filter((r) => r.comment).length,
+        reviews: all.slice(offset, offset + limit).map((r) => publicReview(r, user)),
+        total: all.length, offset, limit,
+        hasMore: offset + limit < all.length,
+        myReview: mine ? { ...publicReview(mine, user), status: mine.status || "visible" } : null,
+        canReview: !!(user && !isOwner && !admin),
+        reviewBlock: !user ? "login" : admin ? "admin" : isOwner ? "owner" : "",
+      });
     }
 
     // ----- Contas de desenvolvedor -----
@@ -621,6 +681,7 @@ const server = http.createServer(async (req, res) => {
       if (p.endsWith("delete")) {
         data.items.splice(idx, 1);
         delete data.itemStats[current.id]; delete data.ratings[current.id];
+        data.reviews = (data.reviews || []).filter((r) => r.itemId !== current.id);
         data.notifications = data.notifications.filter((n) => n.itemId !== current.id);
         await save();
         return sendJson(res, 200, { ok: true });
@@ -694,15 +755,103 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, counted: true, stats: statsOf(item.id) });
     }
 
-    if (p === "/api/rate" && req.method === "POST") {
+    // Avaliar/comentar (etapa 6): exige conta; 1 avaliação por usuário por
+    // projeto (avaliar de novo edita a mesma). O dono do projeto e o ADM não
+    // avaliam, para a nota ser verdadeira. /api/rate é o caminho antigo das
+    // estrelas e agora cai na mesma regra (sem comentário novo, mantém o seu).
+    if ((p === "/api/review" || p === "/api/rate") && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para avaliar." });
+      if (isAdmin(req)) return sendJson(res, 403, { error: "O administrador não avalia projetos, para a nota ser verdadeira." });
       const b = await readBody(req);
       const stars = Math.round(Number(b.stars));
-      const device = clean(b.device, 80);
       const item = allItems().find((i) => i.id === b.id && i.status === "approved" && !i.paused);
-      if (!item || !device || stars < 1 || stars > 5) return sendJson(res, 400, { error: "Avaliação inválida." });
-      data.ratings[item.id] = data.ratings[item.id] || {};
-      data.ratings[item.id][device] = stars; await save();
-      return sendJson(res, 200, { ok: true, rating: ratingOf(item.id) });
+      if (!item) return sendJson(res, 404, { error: "Projeto não disponível para avaliação." });
+      if (item.ownerId === user.id)
+        return sendJson(res, 403, { error: "Você não pode avaliar o seu próprio projeto, para a nota ser verdadeira." });
+      if (stars < 1 || stars > 5) return sendJson(res, 400, { error: "Escolha de 1 a 5 estrelas." });
+      if (typeof b.comment === "string" && b.comment.length > 600)
+        return sendJson(res, 400, { error: "O comentário pode ter no máximo 600 caracteres." });
+      const hasComment = typeof b.comment === "string";
+      const comment = hasComment ? clean(b.comment, 600) : null;
+      if (!Array.isArray(data.reviews)) data.reviews = [];
+      const existing = data.reviews.find((r) => r.itemId === item.id && r.userId === user.id);
+      // Anti-spam simples: no máximo 10 avaliações novas por hora por conta.
+      if (!existing) {
+        const lastHour = data.reviews.filter((r) => r.userId === user.id &&
+          Date.now() - new Date(r.createdAt).getTime() < 60 * 60 * 1000).length;
+        if (lastHour >= 10) return sendJson(res, 429, { error: "Você avaliou muitos projetos seguidos. Aguarde um pouco." });
+      }
+      // Mesmo aparelho de uma avaliação antiga sem conta: ela é substituída
+      // pela avaliação com conta, para não contar duas vezes.
+      const device = clean(b.device, 80);
+      if (device && data.ratings[item.id] && data.ratings[item.id][device] != null) {
+        delete data.ratings[item.id][device];
+        if (!Object.keys(data.ratings[item.id]).length) delete data.ratings[item.id];
+      }
+      let review;
+      if (existing) {
+        const newComment = hasComment ? comment : existing.comment;
+        if (existing.status === "hidden" && newComment === (existing.comment || ""))
+          return sendJson(res, 400, { error: "Seu comentário foi ocultado pela moderação. Edite o texto para republicar." });
+        const changed = existing.stars !== stars || newComment !== (existing.comment || "");
+        existing.stars = stars;
+        existing.comment = newComment;
+        existing.userName = user.name;
+        if (changed) { existing.edited = true; existing.updatedAt = now.toISOString(); }
+        if (existing.status === "hidden" && changed) {
+          // Texto corrigido volta a aparecer; denúncias antigas são limpas
+          // (o histórico da moderação fica registrado no campo moderation).
+          existing.status = "visible";
+          existing.reports = [];
+        }
+        review = existing;
+      } else {
+        review = {
+          id: "rev-" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex"),
+          itemId: item.id, userId: user.id, userName: user.name,
+          stars, comment: comment || "", status: "visible", edited: false,
+          reports: [], moderation: null,
+          createdAt: now.toISOString(), updatedAt: now.toISOString(),
+        };
+        data.reviews.push(review);
+      }
+      await save();
+      return sendJson(res, 200, { ok: true, rating: ratingOf(item.id),
+        myReview: { ...publicReview(review, user), status: review.status || "visible" } });
+    }
+
+    if (p === "/api/review/delete" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para excluir sua avaliação." });
+      const b = await readBody(req);
+      const idx = (data.reviews || []).findIndex((r) => r.id === b.reviewId);
+      if (idx < 0) return sendJson(res, 404, { error: "Avaliação não encontrada." });
+      if (data.reviews[idx].userId !== user.id)
+        return sendJson(res, 403, { error: "Você só pode excluir a sua própria avaliação." });
+      const itemId = data.reviews[idx].itemId;
+      data.reviews.splice(idx, 1);
+      await save();
+      return sendJson(res, 200, { ok: true, rating: ratingOf(itemId) });
+    }
+
+    if (p === "/api/review/report" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para denunciar um comentário." });
+      const b = await readBody(req);
+      const review = (data.reviews || []).find((r) => r.id === b.reviewId && r.status !== "hidden");
+      if (!review) return sendJson(res, 404, { error: "Comentário não encontrado." });
+      if (review.userId === user.id)
+        return sendJson(res, 400, { error: "Você não pode denunciar o seu próprio comentário. Edite ou exclua sua avaliação." });
+      const reasons = ["Ofensivo ou xingamento", "Spam ou propaganda", "Informação falsa", "Conteúdo impróprio", "Outro motivo"];
+      const reason = reasons.includes(b.reason) ? b.reason : clean(b.reason, 200);
+      if (!reason) return sendJson(res, 400, { error: "Escolha o motivo da denúncia." });
+      if (!Array.isArray(review.reports)) review.reports = [];
+      if (review.reports.some((x) => x.userId === user.id))
+        return sendJson(res, 400, { error: "Você já denunciou este comentário. O Daniel vai analisar." });
+      review.reports.push({ userId: user.id, userName: user.name, reason, createdAt: now.toISOString() });
+      await save();
+      return sendJson(res, 200, { ok: true });
     }
 
     if (p === "/api/report" && req.method === "POST") {
@@ -775,6 +924,25 @@ const server = http.createServer(async (req, res) => {
           ratingsTotal += entries.length;
           ratingsDetail[itemId] = entries;
         }
+        // Etapa 6: moderação de comentários no ADM existente. Lista todas as
+        // avaliações com conta (denunciadas primeiro), sem expor senha/hash.
+        const itemNameOf = (id) => { const i = items.find((x) => x.id === id); return i ? i.name : id; };
+        const reviewsDetail = (data.reviews || []).map((r) => {
+          const author = data.users.find((u) => u.id === r.userId);
+          return {
+            id: r.id, itemId: r.itemId, itemName: itemNameOf(r.itemId),
+            authorName: r.userName || (author ? author.name : "Usuário"),
+            authorEmail: author ? author.email : "",
+            stars: r.stars, comment: r.comment || "", status: r.status || "visible",
+            edited: !!r.edited, createdAt: r.createdAt, updatedAt: r.updatedAt || r.createdAt,
+            reports: (r.reports || []).map((x) => ({ userName: x.userName || "", reason: x.reason, createdAt: x.createdAt })),
+            moderation: r.moderation || null,
+          };
+        }).sort((a, b) =>
+          (b.reports.length - a.reports.length) ||
+          String(b.createdAt).localeCompare(String(a.createdAt)));
+        const visibleReviewsTotal = (data.reviews || []).filter((r) => r.status !== "hidden").length;
+        const openReports = (data.reviews || []).reduce((a, r) => a + (r.reports || []).length, 0);
         const stats = {
           total: items.length,
           pendentes: items.filter((i) => i.status === "pending").length,
@@ -787,12 +955,15 @@ const server = http.createServer(async (req, res) => {
           apps: items.filter((i) => i.type === "app").length,
           desenvolvedores: data.users.length,
           desenvolvedoresBloqueados: data.users.filter((u) => u.blocked).length,
-          avaliacoes: ratingsTotal,
+          avaliacoes: ratingsTotal + visibleReviewsTotal,
+          comentarios: (data.reviews || []).filter((r) => r.comment && r.status !== "hidden").length,
+          comentariosOcultos: (data.reviews || []).filter((r) => r.status === "hidden").length,
+          denunciasComentarios: openReports,
           reportesAbertos: data.reports.filter((r) => r.status === "aberto").length,
           reportesTotal: data.reports.length,
         };
         return sendJson(res, 200, {
-          items, reports: data.reports, settings: data.settings, developers, stats, ratingsDetail,
+          items, reports: data.reports, settings: data.settings, developers, stats, ratingsDetail, reviewsDetail,
           categories: CATEGORIES,
           radar: { vagas: data.settings.vagas, ocupadas, livres: Math.max(0, data.settings.vagas - ocupadas) },
         });
@@ -871,6 +1042,7 @@ const server = http.createServer(async (req, res) => {
           Object.assign(it, f, { updatedAt: now.toISOString() });
         } else if (action === "clearRatings") {
           delete data.ratings[it.id];
+          data.reviews = (data.reviews || []).filter((r) => r.itemId !== it.id);
           await save(); return sendJson(res, 200, { ok: true });
         } else if (action === "deleteRating") {
           if (data.ratings[it.id]) {
@@ -881,7 +1053,8 @@ const server = http.createServer(async (req, res) => {
         } else if (action === "delete") {
           notifyOwner(it, "excluido", "Projeto removido", `O Daniel removeu "${it.name}" do MUNDO APP.`);
           data.items = data.items.filter((i) => i.id !== it.id);
-          delete data.itemStats[it.id];
+          delete data.itemStats[it.id]; delete data.ratings[it.id];
+          data.reviews = (data.reviews || []).filter((r) => r.itemId !== it.id);
           if (SEED.some((s) => s.id === it.id))
             data.items.push({ ...it, status: "rejected", paused: true, featured: false, sponsored: false });
           await save(); return sendJson(res, 200, { ok: true });
@@ -927,11 +1100,14 @@ const server = http.createServer(async (req, res) => {
           const mine = data.items.filter((i) => i.ownerId === user.id);
           if (b.mode === "deleteProjects") {
             data.items = data.items.filter((i) => i.ownerId !== user.id);
-            for (const it of mine) delete data.ratings[it.id];
+            for (const it of mine) { delete data.ratings[it.id]; data.reviews = (data.reviews || []).filter((r) => r.itemId !== it.id); }
           } else {
             for (const it of mine) it.ownerId = "admin";
           }
           data.notifications = data.notifications.filter((n) => n.userId !== user.id);
+          // Conta excluída: avaliações dela e denúncias feitas por ela saem junto.
+          data.reviews = (data.reviews || []).filter((r) => r.userId !== user.id);
+          for (const r of data.reviews) r.reports = (r.reports || []).filter((x) => x.userId !== user.id);
           if (b.mode === "deleteProjects") for (const it of mine) delete data.itemStats[it.id];
           data.users = data.users.filter((u) => u.id !== user.id);
           await save();
@@ -955,6 +1131,38 @@ const server = http.createServer(async (req, res) => {
         if (vagas >= 1 && vagas <= 50) data.settings.vagas = vagas;
         await save();
         return sendJson(res, 200, { ok: true, settings: data.settings });
+      }
+
+      // Moderação de comentários (etapa 6): só a sessão ADM chega aqui.
+      if (p === "/api/admin/review" && req.method === "POST") {
+        const b = await readBody(req);
+        const idx = (data.reviews || []).findIndex((r) => r.id === b.reviewId);
+        if (idx < 0) return sendJson(res, 404, { error: "Comentário não encontrado." });
+        const review = data.reviews[idx];
+        const item = allItems().find((i) => i.id === review.itemId) || { id: review.itemId, name: review.itemId };
+        if (b.action === "hide") {
+          review.status = "hidden";
+          review.moderation = { action: "hidden", at: now.toISOString(), by: "administrador" };
+          notifyUser(review.userId, item, "comentario_oculto", "Comentário ocultado pela moderação",
+            `Sua avaliação de "${item.name}" foi ocultada pelo Daniel e saiu da página e da média. Edite o texto da sua avaliação para republicar, ou exclua a avaliação.`);
+        } else if (b.action === "show") {
+          review.status = "visible";
+          review.reports = [];
+          review.moderation = { action: "shown", at: now.toISOString(), by: "administrador" };
+          notifyUser(review.userId, item, "comentario_reexibido", "Comentário liberado",
+            `Sua avaliação de "${item.name}" foi liberada pela moderação e voltou para a página.`);
+        } else if (b.action === "dismissReports") {
+          review.reports = [];
+          review.moderation = { action: "reports_dismissed", at: now.toISOString(), by: "administrador" };
+        } else if (b.action === "remove") {
+          data.reviews.splice(idx, 1);
+          notifyUser(review.userId, item, "comentario_removido", "Avaliação removida pela moderação",
+            `Sua avaliação de "${item.name}" foi removida pelo Daniel. Você pode avaliar de novo com um comentário respeitoso.`);
+          await save();
+          return sendJson(res, 200, { ok: true, rating: ratingOf(review.itemId) });
+        } else return sendJson(res, 400, { error: "Ação desconhecida." });
+        await save();
+        return sendJson(res, 200, { ok: true, rating: ratingOf(review.itemId) });
       }
 
       if (p === "/api/admin/report" && req.method === "POST") {

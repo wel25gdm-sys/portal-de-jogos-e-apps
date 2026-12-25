@@ -226,6 +226,32 @@
   .hist-item{font-size:14px;line-height:1.55;padding:8px 0;border-bottom:1px solid var(--line)}
   .hist-item:last-child{border-bottom:0}
   .hist-item span{display:block;color:var(--mut);font-size:12.5px;font-weight:700}
+
+  /* Avaliações e comentários (etapa 6) */
+  .rating-summary{display:flex;gap:20px;align-items:center;background:var(--soft);border-radius:18px;padding:18px;margin-bottom:16px;flex-wrap:wrap}
+  .rating-big{text-align:center;min-width:118px}
+  .rating-big b{display:block;font-size:42px;line-height:1;color:var(--blue-d)}
+  .rating-big span{display:block;margin:6px 0 4px}
+  .rating-big small{color:var(--mut);font-size:13px;font-weight:600}
+  .stars-row{color:var(--amber);font-size:16px;letter-spacing:1px;white-space:nowrap}
+  .stars-row .off{color:#cbd5e1}
+  .dist{flex:1;min-width:190px;display:grid;gap:5px}
+  .dist-row{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;color:var(--mut)}
+  .dist-row span:first-child{width:32px;flex:none}
+  .dist-row span:last-child{width:26px;text-align:right;flex:none}
+  .dist-bar{flex:1;height:9px;background:#dbeafe;border-radius:999px;overflow:hidden}
+  .dist-bar i{display:block;height:100%;background:var(--amber);border-radius:999px}
+  .review-box{border:1.5px solid var(--line);border-radius:18px;padding:18px;margin-bottom:18px}
+  .review-box .stars button{font-size:40px;padding:4px}
+  .comments{display:grid;gap:12px}
+  .comment{border:1px solid var(--line);border-radius:16px;padding:15px 16px}
+  .comment-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .comment-head b{font-size:15.5px}
+  .comment p{margin:9px 0 0;line-height:1.6;font-size:15px;white-space:pre-wrap;word-break:break-word}
+  .comment p.no-comment{color:var(--mut);font-style:italic}
+  .comment-meta{margin-top:10px;color:var(--mut);font-size:13px}
+  .link-btn{border:0;background:transparent;color:var(--red);font-weight:700;font-size:13px;padding:4px 2px}
+  .report-review-form{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
   .hidden{display:none!important}
   @media(min-width:720px){.feat{flex-basis:560px}}
 </style>
@@ -233,6 +259,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=10"></script>
+<script src="/app.js?v=11"></script>
 </body>
 </html>

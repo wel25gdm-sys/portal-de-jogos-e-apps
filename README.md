@@ -76,3 +76,18 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   Cards da vitrine/carrossel/Explorar abrem a página do projeto certo;
   voltar retorna à vitrine. Pendente, recusado, em correção, pausado ou
   excluído não tem página pública ("Projeto não disponível").
+- Avaliações e comentários (etapa 6): avaliação de 1 a 5 estrelas com
+  comentário opcional (até 600 caracteres), vinculada à conta gratuita —
+  uma por usuário por projeto, avaliar de novo edita a mesma; visitante vê
+  tudo e entra/cria conta sem sair da página. Média, total e distribuição
+  por estrelas automáticos na página e nos cards, recalculando ao criar,
+  editar, excluir, ocultar ou remover. Comentários recentes primeiro, com
+  nome, estrelas, data e "editado"; só o autor edita/exclui a própria
+  avaliação. Denúncia de comentário (1 por usuário, com motivo) cai na
+  aba Comentários do ADM existente: ocultar (sai da página e da média, o
+  autor é avisado e só republica editando o texto), reexibir, descartar
+  denúncias ou remover definitivamente — só a sessão do administrador
+  modera. Dono do projeto e ADM não avaliam, para a nota ser verdadeira.
+  Avaliações antigas por aparelho continuam contando; avaliando logado no
+  mesmo aparelho, a antiga é substituída (sem dupla contagem). Tudo no
+  mesmo banco Neon, incluído no backup.

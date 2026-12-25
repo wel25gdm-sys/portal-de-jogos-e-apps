@@ -105,7 +105,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, historyFor: null, editing: null, recoveryCode: null };
+const state = { view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -120,7 +120,8 @@ function openProject(id, push) {
   state.detail = it || null;
   state.detailUnavailable = !it;
   state.lightbox = null;
-  if (it) { trackEvent(it, "view"); document.title = it.name + " — MUNDO APP"; }
+  state.reviews = null; state.reviewsFor = it ? it.id : null; state.reviewStars = 0; state.reportFor = null;
+  if (it) { trackEvent(it, "view"); document.title = it.name + " — MUNDO APP"; loadReviews(it.id); }
   if (push !== false && location.pathname !== projectPath(id))
     history.pushState({ projeto: id }, "", projectPath(id));
   renderPortal();
@@ -476,8 +477,125 @@ function renderUnavailable() {
     </div>
   </div>`;
 }
+// Etapa 6: avaliações e comentários na página individual.
+async function loadReviews(id, append) {
+  try {
+    const offset = append && state.reviews ? state.reviews.list.length : 0;
+    const r = await api(`/api/project/${encodeURIComponent(id)}/reviews?limit=10&offset=${offset}`);
+    if (state.reviewsFor !== id || !state.detail || state.detail.id !== id) return;
+    state.reviews = {
+      rating: r.rating, commentsTotal: r.commentsTotal, total: r.total, hasMore: r.hasMore,
+      list: append && state.reviews ? state.reviews.list.concat(r.reviews) : r.reviews,
+      my: r.myReview, canReview: r.canReview, block: r.reviewBlock,
+    };
+    if (r.myReview && !state.reviewStars) state.reviewStars = r.myReview.stars;
+    if (state.detail) state.detail.rating = r.rating;
+    rerenderDetail();
+  } catch (e) { /* avaliações falhando não quebram a página */ }
+}
+function rerenderDetail() {
+  const d = $("#detail");
+  const top = d ? d.scrollTop : 0;
+  renderPortal();
+  const nd = $("#detail");
+  if (nd && top) nd.scrollTop = top;
+}
+function starsRow(n) {
+  return `<span class="stars-row" aria-label="${n} de 5 estrelas">${"★".repeat(n)}<span class="off">${"☆".repeat(5 - n)}</span></span>`;
+}
+function renderReviewsSection(it) {
+  const rv = state.reviews;
+  const rating = (rv && rv.rating) || it.rating || { avg: null, count: 0, dist: {} };
+  const dist = rating.dist || {};
+  const bars = [5, 4, 3, 2, 1].map((n) => {
+    const c = dist[n] || 0;
+    const pct = rating.count ? Math.round((c / rating.count) * 100) : 0;
+    return `<div class="dist-row"><span>${n} ★</span><div class="dist-bar"><i style="width:${pct}%"></i></div><span>${c}</span></div>`;
+  }).join("");
+  let form = "";
+  if (!rv) {
+    form = `<div class="empty">Carregando avaliações...</div>`;
+  } else if (rv.block === "owner") {
+    form = `<div class="note">Este projeto é seu. O dono não avalia o próprio projeto, para a nota ser verdadeira.</div>`;
+  } else if (rv.block === "admin") {
+    form = `<div class="note">Você está como administrador. O ADM não avalia projetos, para a nota ser verdadeira.</div>`;
+  } else if (!state.user) {
+    const mode = state.detailAuthMode;
+    form = `<div class="review-box">
+      <b>Entre para avaliar e comentar</b>
+      <p style="color:var(--mut);font-size:14px;line-height:1.55;margin:6px 0 12px">A conta é gratuita e você continua nesta página. Cada conta tem uma avaliação por projeto, que pode editar quando quiser.</p>
+      <div class="seg" style="margin:0 0 14px">
+        <button type="button" data-detail-authmode="login" class="${mode === "login" ? "on" : ""}">Entrar</button>
+        <button type="button" data-detail-authmode="register" class="${mode === "register" ? "on" : ""}">Criar conta grátis</button>
+      </div>
+      <div id="detail-auth-err"></div>
+      <form id="detail-auth-form" data-mode="${mode}">
+        ${mode === "register" ? `<div class="field"><label class="lb">Seu nome *</label><input class="in" name="name" required maxlength="60" autocomplete="name" placeholder="Nome que aparece no comentário"></div>` : ""}
+        <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
+        ${passField(mode === "register" ? "Crie uma senha *" : "Senha *", "password", `required autocomplete="${mode === "register" ? "new-password" : "current-password"}"${mode === "register" ? ' placeholder="Pelo menos 6 caracteres"' : ""}`)}
+        ${mode === "register" ? passField("Repita a senha *", "password2", 'required autocomplete="new-password"') : ""}
+        <button class="btn" type="submit" style="width:100%;padding:14px">${mode === "register" ? "Criar conta e avaliar" : "Entrar e avaliar"}</button>
+      </form>
+    </div>`;
+  } else {
+    const my = rv.my;
+    const stars = state.reviewStars || (my ? my.stars : 0);
+    form = `<div class="review-box">
+      ${my && my.status === "hidden" ? `<div class="err" style="margin-bottom:12px">Seu comentário foi <b>ocultado pela moderação</b> e saiu da página e da média. Edite o texto abaixo para republicar, ou exclua sua avaliação.</div>` : ""}
+      <b>${my ? "Sua avaliação" : "Avalie " + (it.type === "app" ? "o aplicativo" : "o jogo")}</b>
+      <form id="review-form" style="margin-top:8px">
+        <div class="stars" id="review-stars">${[1, 2, 3, 4, 5].map((n) =>
+          `<button type="button" data-review-star="${n}" class="${n <= stars ? "on" : ""}" aria-label="${n} estrelas">★</button>`).join("")}
+          <span style="color:var(--mut);font-size:14px" id="review-stars-label">${stars ? stars + " de 5" : "Toque nas estrelas"}</span></div>
+        <div class="field"><label class="lb">Comentário <small>(opcional, até 600 caracteres)</small></label>
+          <textarea class="in" name="comment" maxlength="600" placeholder="Conte o que achou: o que é legal, o que pode melhorar...">${esc(my ? my.comment : "")}</textarea></div>
+        <div id="review-err"></div>
+        <div class="adm-btns">
+          <button class="btn" type="submit">${my ? "Salvar alterações" : "Enviar avaliação"}</button>
+          ${my ? `<button class="btn danger" type="button" id="review-delete">Excluir minha avaliação</button>` : ""}
+        </div>
+        ${my ? `<p style="color:var(--mut);font-size:13px;margin:10px 0 0">Você avaliou em ${fmtDateTime(my.createdAt)}${my.edited ? " · editado em " + fmtDateTime(my.updatedAt) : ""}. Avaliar de novo só atualiza esta avaliação.</p>` : ""}
+      </form>
+    </div>`;
+  }
+  const list = rv && rv.list.length ? rv.list.map((r) => `
+    <article class="comment">
+      <div class="comment-head"><b>${esc(r.name)}</b>${r.mine ? ' <span class="status approved">Você</span>' : ""}${starsRow(r.stars)}</div>
+      ${r.comment ? `<p>${esc(r.comment)}</p>` : `<p class="no-comment">Avaliou sem comentário.</p>`}
+      <div class="comment-meta">${fmtDateTime(r.createdAt)}${r.edited ? " · editado" : ""}
+        ${!r.mine && state.user ? (r.reportedByMe
+          ? ` · <span>Denúncia enviada ✓</span>`
+          : ` · <button type="button" class="link-btn" data-report-review="${r.id}">Denunciar</button>`) : ""}
+      </div>
+      ${state.reportFor === r.id ? `<form class="report-review-form" data-review-id="${r.id}">
+        <div class="field"><label class="lb">Motivo da denúncia</label>
+          <select class="in" name="reason">
+            <option>Ofensivo ou xingamento</option><option>Spam ou propaganda</option>
+            <option>Informação falsa</option><option>Conteúdo impróprio</option><option>Outro motivo</option>
+          </select></div>
+        <div class="adm-btns">
+          <button class="btn small danger" type="submit">Enviar denúncia ao Daniel</button>
+          <button class="btn small gray" type="button" data-report-cancel>Cancelar</button>
+        </div>
+      </form>` : ""}
+    </article>`).join("")
+    : `<div class="empty">${rv ? "Ainda não há avaliações com conta aqui. Seja o primeiro a avaliar!" : "Carregando comentários..."}</div>`;
+  return `<h2 class="sec proj-sec">Avaliações e comentários</h2>
+    ${state.recoveryCode ? `<div class="note" style="margin-bottom:14px"><b>Guarde seu código de recuperação:</b>
+      <div class="code-box" style="margin:10px 0">${esc(state.recoveryCode)}</div>
+      Ele aparece só agora. Anote ou tire um print — é com ele que você cria uma senha nova se esquecer.
+      <div class="adm-btns"><button class="btn small" type="button" id="detail-code-saved">Já guardei o código</button></div></div>` : ""}
+    <div class="rating-summary">
+      <div class="rating-big"><b>${rating.count ? String(rating.avg).replace(".", ",") : "—"}</b>
+        <span>${rating.count ? starsRow(Math.round(rating.avg)) : "Ainda sem avaliações"}</span>
+        <small>${rating.count} ${rating.count === 1 ? "avaliação" : "avaliações"}${rv ? ` · ${rv.commentsTotal} ${rv.commentsTotal === 1 ? "comentário" : "comentários"}` : ""}</small></div>
+      <div class="dist">${bars}</div>
+    </div>
+    ${form}
+    <div class="comments">${list}</div>
+    ${rv && rv.hasMore ? `<button class="btn ghost" id="reviews-more" style="width:100%;padding:14px;margin-top:12px">Ver mais avaliações</button>` : ""}`;
+}
 function renderDetail(it) {
-  const myStars = Number(localStorage.getItem("portal_stars_" + it.id) || 0);
   const gal = (it.gallery && it.gallery.length) ? it.gallery : [it.cover];
   const lastUpdate = it.lastUpdate || it.updatedAt || it.createdAt;
   const info = (label, value) => value ? `<div><small>${label}</small><b>${value}</b></div>` : "";
@@ -512,10 +630,7 @@ function renderDetail(it) {
           <p class="gal-hint">Toque numa imagem para ampliar. Deslize para ver as outras.</p>
           <h2 class="sec proj-sec">Sobre ${it.type === "app" ? "o aplicativo" : "o jogo"}</h2>
           <p class="desc">${esc(it.desc || "Sem descrição.")}</p>
-          <h2 class="sec proj-sec">Avalie ${it.type === "app" ? "o aplicativo" : "o jogo"}</h2>
-          <div class="stars" id="stars">${[1, 2, 3, 4, 5].map((n) =>
-            `<button data-star="${n}" class="${n <= myStars ? "on" : ""}" aria-label="${n} estrelas">★</button>`).join("")}
-            <span style="color:var(--mut);font-size:14px">${myStars ? "Sua avaliação: " + myStars : "Toque nas estrelas"}</span></div>
+          ${renderReviewsSection(it)}
           <div style="margin-top:26px;border-top:1px solid var(--line);padding-top:18px">
             <button class="btn gray small" id="report-toggle">Reportar link quebrado</button>
             <form id="report-form" class="hidden" style="margin-top:14px">
@@ -660,16 +775,99 @@ function bindPortal() {
     try { await navigator.clipboard.writeText(text + "\n" + link); toast("Link copiado! É só colar onde quiser."); }
     catch (e) { toast(link); }
   };
-  document.querySelectorAll("[data-star]").forEach((b) => b.onclick = async () => {
-    const it = state.detail;
-    try {
-      const r = await api("/api/rate", { method: "POST", body: JSON.stringify({ id: it.id, stars: Number(b.dataset.star), device: deviceId() }) });
-      localStorage.setItem("portal_stars_" + it.id, b.dataset.star);
-      it.rating = r.rating;
-      toast("Obrigado pela avaliação!");
-      renderPortal();
-    } catch (e) { toast(e.message); }
+  const detailCodeSaved = $("#detail-code-saved");
+  if (detailCodeSaved) detailCodeSaved.onclick = () => { state.recoveryCode = null; rerenderDetail(); };
+  document.querySelectorAll("[data-detail-authmode]").forEach((b) => b.onclick = () => {
+    state.detailAuthMode = b.dataset.detailAuthmode; rerenderDetail();
   });
+  const detailAuth = $("#detail-auth-form");
+  if (detailAuth) detailAuth.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(detailAuth), mode = detailAuth.dataset.mode;
+    if (mode === "register" && fd.get("password") !== fd.get("password2")) {
+      $("#detail-auth-err").innerHTML = `<div class="err">As senhas não são iguais. Confira e tente de novo.</div>`;
+      return;
+    }
+    try {
+      const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify({
+        name: fd.get("name"), email: fd.get("email"), password: fd.get("password") }) });
+      state.user = r.user;
+      await loadMyProjects().catch(() => {});
+      if (r.recoveryCode) {
+        state.recoveryCode = r.recoveryCode;
+        toast("Conta criada! Guarde seu código de recuperação em Minha área.");
+      } else toast("Bem-vindo de volta! Agora é só avaliar.");
+      if (state.detail) await loadReviews(state.detail.id);
+      rerenderDetail();
+    } catch (err) {
+      $("#detail-auth-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
+    }
+  };
+  document.querySelectorAll("[data-review-star]").forEach((b) => b.onclick = () => {
+    state.reviewStars = Number(b.dataset.reviewStar);
+    document.querySelectorAll("[data-review-star]").forEach((x) =>
+      x.classList.toggle("on", Number(x.dataset.reviewStar) <= state.reviewStars));
+    const label = $("#review-stars-label");
+    if (label) label.textContent = state.reviewStars + " de 5";
+  });
+  const refreshAfterReview = async (msg) => {
+    const id = state.detail.id;
+    await loadCatalog().catch(() => {});
+    const fresh = state.data.items.find((i) => i.id === id);
+    if (fresh) state.detail = fresh;
+    state.reviews = null;
+    await loadReviews(id);
+    toast(msg);
+    rerenderDetail();
+  };
+  const reviewForm = $("#review-form");
+  if (reviewForm) reviewForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(reviewForm);
+    if (!state.reviewStars) {
+      $("#review-err").innerHTML = `<div class="err">Toque nas estrelas para escolher sua nota de 1 a 5.</div>`;
+      return;
+    }
+    try {
+      await api("/api/review", { method: "POST", body: JSON.stringify({
+        id: state.detail.id, stars: state.reviewStars, comment: fd.get("comment"), device: deviceId() }) });
+      await refreshAfterReview("Avaliação salva. Obrigado!");
+    } catch (err) {
+      $("#review-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
+    }
+  };
+  const reviewDelete = $("#review-delete");
+  if (reviewDelete) reviewDelete.onclick = async () => {
+    if (!state.reviews || !state.reviews.my) return;
+    if (!confirm("Excluir sua avaliação e comentário deste projeto?")) return;
+    try {
+      await api("/api/review/delete", { method: "POST", body: JSON.stringify({ reviewId: state.reviews.my.id }) });
+      state.reviewStars = 0;
+      await refreshAfterReview("Sua avaliação foi excluída.");
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-report-review]").forEach((b) => b.onclick = () => {
+    state.reportFor = b.dataset.reportReview; rerenderDetail();
+  });
+  document.querySelectorAll("[data-report-cancel]").forEach((b) => b.onclick = () => {
+    state.reportFor = null; rerenderDetail();
+  });
+  document.querySelectorAll(".report-review-form").forEach((f) => f.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(f);
+    try {
+      await api("/api/review/report", { method: "POST", body: JSON.stringify({
+        reviewId: f.dataset.reviewId, reason: fd.get("reason") }) });
+      state.reportFor = null;
+      toast("Denúncia enviada. O Daniel vai analisar o comentário.");
+      if (state.detail) { state.reviews = null; await loadReviews(state.detail.id); }
+      rerenderDetail();
+    } catch (err) { toast(err.message); }
+  });
+  const reviewsMore = $("#reviews-more");
+  if (reviewsMore) reviewsMore.onclick = async () => {
+    if (state.detail) await loadReviews(state.detail.id, true);
+  };
   const rt = $("#report-toggle");
   if (rt) rt.onclick = () => $("#report-form").classList.toggle("hidden");
   const rf = $("#report-form");
@@ -755,7 +953,7 @@ const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: nu
 const ADM_TABS = [
   ["inicio", "Início"], ["pendente", "Pendente"], ["correcao", "Em correção"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
   ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"],
-  ["reportes", "Reportes"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
+  ["reportes", "Reportes"], ["comentarios", "Comentários"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
 ];
 function admFilter(items) {
   switch (adm.tab) {
@@ -823,14 +1021,45 @@ function admCard(it) {
     ${adm.ratingsFor === it.id ? ratingsPanel(it) : ""}
   </div>`;
 }
+function admReviewCard(r, showProject) {
+  const hidden = r.status === "hidden";
+  return `<div class="adm-card">
+    <div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">
+      <b style="flex:1;min-width:0">${esc(r.authorName)}</b>
+      ${starsRow(r.stars)}
+      ${hidden ? '<span class="status rejected">Oculto</span>' : '<span class="status approved">Visível</span>'}
+      ${r.reports.length ? `<span class="status pending">${r.reports.length} denúncia${r.reports.length > 1 ? "s" : ""}</span>` : ""}
+    </div>
+    <div class="info">
+      ${showProject ? `<span>Projeto:</span> <b>${esc(r.itemName)}</b><br>` : ""}
+      ${r.authorEmail ? `<span>E-mail (só você vê):</span> ${esc(r.authorEmail)}<br>` : ""}
+      <span>Em:</span> ${fmtDateTime(r.createdAt)}${r.edited ? " · editado em " + fmtDateTime(r.updatedAt) : ""}
+    </div>
+    ${r.comment ? `<p class="desc" style="margin:10px 0 0">${esc(r.comment)}</p>` : `<p style="color:var(--mut);margin:10px 0 0">Avaliação sem comentário.</p>`}
+    ${r.reports.length ? `<div class="decision-box"><b>Denúncias:</b>${r.reports.map((x) =>
+      `<br>• ${esc(x.reason)}${x.userName ? " — por " + esc(x.userName) : ""} (${fmtDateTime(x.createdAt)})`).join("")}</div>` : ""}
+    <div class="adm-btns">
+      ${hidden
+        ? `<button class="btn small" data-review-mod="show" data-review-id="${r.id}">Reexibir comentário</button>`
+        : `<button class="btn small warn" data-review-mod="hide" data-review-id="${r.id}">Ocultar comentário</button>`}
+      ${r.reports.length && !hidden ? `<button class="btn small ghost" data-review-mod="dismissReports" data-review-id="${r.id}">Descartar denúncias</button>` : ""}
+      <button class="btn small danger" data-review-mod="remove" data-review-id="${r.id}">Remover definitivamente</button>
+    </div>
+  </div>`;
+}
 function ratingsPanel(it) {
   const entries = (adm.data.ratingsDetail && adm.data.ratingsDetail[it.id]) || [];
-  if (!entries.length) return `<div class="info" style="margin-top:12px">Este projeto ainda não tem avaliações.</div>`;
-  const dist = [5, 4, 3, 2, 1].map((n) => `${n}★: ${entries.filter((e) => e.stars === n).length}`).join(" · ");
+  const reviews = (adm.data.reviewsDetail || []).filter((r) => r.itemId === it.id);
+  if (!entries.length && !reviews.length) return `<div class="info" style="margin-top:12px">Este projeto ainda não tem avaliações.</div>`;
+  const dist = it.rating && it.rating.dist
+    ? [5, 4, 3, 2, 1].map((n) => `${n}★: ${it.rating.dist[n] || 0}`).join(" · ") : "";
   return `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
-    <b>Avaliações reais: ${entries.length}</b> <span style="color:var(--mut)">(${dist})</span>
+    <b>Avaliações reais: ${it.rating ? it.rating.count : 0}</b> <span style="color:var(--mut)">(${dist})</span>
+    ${entries.length ? `<div class="info"><b>Sem conta (antigas, por aparelho):</b></div>
     ${entries.map((e) => `<div class="info">${"★".repeat(e.stars)}${"☆".repeat(5 - e.stars)} · ${esc(e.deviceLabel)}
-      <button class="btn small danger" data-del-rating="${it.id}" data-device="${esc(e.device)}" style="padding:4px 12px;font-size:12.5px;margin-left:8px">Apagar</button></div>`).join("")}
+      <button class="btn small danger" data-del-rating="${it.id}" data-device="${esc(e.device)}" style="padding:4px 12px;font-size:12.5px;margin-left:8px">Apagar</button></div>`).join("")}` : ""}
+    ${reviews.length ? `<div class="info" style="margin-bottom:10px"><b>Com conta e comentário:</b></div>
+    ${reviews.map((r) => admReviewCard(r, false)).join("")}` : ""}
     <div class="adm-btns"><button class="btn small danger" data-clear-ratings="${it.id}">Apagar todas as avaliações</button></div>
   </div>`;
 }
@@ -932,6 +1161,9 @@ function admDashboard() {
     ${card("Desenvolvedores", st.desenvolvedores, "desenvolvedores")}
     ${card("Avaliações recebidas", st.avaliacoes, "todos")}
     ${card("Reportes abertos", st.reportesAbertos, "reportes")}
+    ${card("Comentários", st.comentarios, "comentarios")}
+    ${card("Denúncias de comentários", st.denunciasComentarios, "comentarios")}
+    ${card("Comentários ocultos", st.comentariosOcultos, "comentarios")}
     ${card("Vagas de destaque livres", d.radar ? d.radar.livres + " de " + d.radar.vagas : 0, "ajustes")}
   </div>
   <div class="adm-card"><b>Atalhos rápidos</b>
@@ -1003,6 +1235,7 @@ function renderAdm() {
   const pend = d.items.filter((i) => i.status === "pending").length;
   const corr = d.items.filter((i) => i.status === "changes_requested").length;
   const reps = d.reports.filter((r) => r.status === "aberto").length;
+  const den = (d.stats && d.stats.denunciasComentarios) || 0;
   let main = "";
   if (adm.analyzing) {
     const it = d.items.find((i) => i.id === adm.analyzing);
@@ -1019,6 +1252,14 @@ function renderAdm() {
         <div class="adm-btns"><button class="btn small ${r.status === "aberto" ? "" : "gray"}" data-report="${r.id}" data-st="${r.status === "aberto" ? "resolvido" : "aberto"}">${r.status === "aberto" ? "Marcar resolvido" : "Reabrir"}</button></div>
       </div>`).join("")
       : `<div class="empty">Nenhum reporte. Quando alguém reportar um link quebrado, aparece aqui.</div>`;
+  } else if (adm.tab === "comentarios") {
+    const reviews = d.reviewsDetail || [];
+    const denunciados = reviews.filter((r) => r.reports.length && r.status !== "hidden");
+    main = `<div class="adm-card"><b>Moderação de comentários</b>
+      <div class="info">Comentários denunciados aparecem primeiro. <b>Ocultar</b> tira o comentário da página e da média (o autor é avisado e pode corrigir o texto para republicar). <b>Remover</b> apaga a avaliação de vez. Só você modera.</div></div>`
+      + (denunciados.length ? `<h2 class="sec">Denunciados (${denunciados.length})</h2>` + denunciados.map((r) => admReviewCard(r, true)).join("") : "")
+      + (reviews.length ? `<h2 class="sec">Todas as avaliações com conta (${reviews.length})</h2>` + reviews.map((r) => admReviewCard(r, true)).join("")
+        : `<div class="empty">Nenhuma avaliação com conta ainda. Quando avaliarem os projetos, os comentários aparecem aqui para moderação.</div>`);
   } else if (adm.tab === "desenvolvedores") {
     const devs = d.developers || [];
     main = (adm.recovery ? `<div class="adm-card"><b>Código de recuperação de ${esc(adm.recovery.name)}</b>
@@ -1090,7 +1331,7 @@ function renderAdm() {
     </div>
   </div></div>
   <div class="tabs">${ADM_TABS.map(([k, label]) =>
-    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}</button>`).join("")}</div>
+    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}</button>`).join("")}</div>
   <main><section><div class="wrap">${main}</div></section></main>`;
 
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; adm.analyzing = null; renderAdm(); });
@@ -1174,6 +1415,20 @@ function renderAdm() {
     try {
       await api("/api/admin/item", { method: "POST", body: JSON.stringify({ id: b.dataset.clearRatings, action: "clearRatings" }) });
       toast("Avaliações apagadas.");
+      await loadAdm();
+    } catch (e) { toast(e.message); }
+  });
+  document.querySelectorAll("[data-review-mod]").forEach((b) => b.onclick = async () => {
+    const action = b.dataset.reviewMod;
+    const ask = action === "hide" ? "Ocultar este comentário? Ele sai da página e da média, e o autor é avisado para corrigir o texto."
+      : action === "show" ? "Reexibir este comentário na página do projeto?"
+      : action === "dismissReports" ? "Descartar as denúncias deste comentário? Ele continua visível."
+      : "Remover esta avaliação definitivamente? Não tem volta.";
+    if (!confirm(ask)) return;
+    try {
+      await api("/api/admin/review", { method: "POST", body: JSON.stringify({ reviewId: b.dataset.reviewId, action }) });
+      toast(action === "hide" ? "Comentário ocultado." : action === "show" ? "Comentário reexibido."
+        : action === "dismissReports" ? "Denúncias descartadas." : "Avaliação removida.");
       await loadAdm();
     } catch (e) { toast(e.message); }
   });
