@@ -105,7 +105,40 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, historyFor: null, editing: null, recoveryCode: null };
+const state = { view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, historyFor: null, editing: null, recoveryCode: null };
+// Etapa 5: página individual de cada projeto aprovado, com endereço próprio
+// /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
+function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
+function routeProjectId() {
+  const m = location.pathname.match(/^\/projeto\/([^/]+)\/?$/);
+  if (m) { try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; } }
+  return params.get("item");
+}
+function openProject(id, push) {
+  const it = state.data ? state.data.items.find((i) => i.id === id) : null;
+  if (!state.detail && !state.detailUnavailable) state.savedScroll = window.scrollY || 0;
+  state.detail = it || null;
+  state.detailUnavailable = !it;
+  state.lightbox = null;
+  if (it) { trackEvent(it, "view"); document.title = it.name + " — MUNDO APP"; }
+  if (push !== false && location.pathname !== projectPath(id))
+    history.pushState({ projeto: id }, "", projectPath(id));
+  renderPortal();
+  const d = $("#detail"); if (d) d.scrollTop = 0;
+}
+function closeProject(push) {
+  state.detail = null; state.detailUnavailable = false; state.lightbox = null;
+  document.title = "MUNDO APP — Descubra. Jogue. Explore.";
+  if (push !== false && location.pathname !== "/") history.pushState({}, "", "/");
+  renderPortal();
+  window.scrollTo(0, state.savedScroll || 0);
+}
+window.addEventListener("popstate", () => {
+  if (IS_ADM || !state.data) return;
+  const id = routeProjectId();
+  if (id) openProject(id, false);
+  else if (state.detail || state.detailUnavailable) closeProject(false);
+});
 
 async function loadCatalog() {
   state.data = await api("/api/catalog");
@@ -215,7 +248,7 @@ function renderPortal() {
     <button data-view="explorar" class="${state.view === "explorar" ? "on" : ""}">${ICONS.compass}Explorar</button>
     <button data-view="enviar" class="${state.view === "enviar" ? "on" : ""}">${ICONS.plus}Enviar</button>
   </nav>
-  ${state.detail ? renderDetail(state.detail) : ""}`;
+  ${state.detail ? renderDetail(state.detail) : state.detailUnavailable ? renderUnavailable() : ""}`;
   bindPortal();
 }
 
@@ -401,6 +434,7 @@ function renderProjectForm(it) {
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" placeholder="https://.../capa.jpg" value="${esc(v.cover || "")}"></div>
       <div class="field"><label class="lb">Galeria <small>(links de imagens, um por linha — opcional)</small></label>
         <textarea class="in" name="gallery" placeholder="https://.../foto1.jpg&#10;https://.../foto2.jpg">${esc((v.gallery || []).join("\n"))}</textarea></div>
+      <div class="field"><label class="lb">Vídeo de apresentação <small>(link do YouTube, Vimeo ou .mp4 — opcional)</small></label><input class="in" name="video" inputmode="url" maxlength="500" placeholder="https://www.youtube.com/watch?v=..." value="${esc(v.video || "")}"></div>
       <div class="field"><label class="lb">Preço</label>
         <div class="seg" style="margin:0">
           <button type="button" data-price="gratis" class="${priceType === "gratis" ? "on" : ""}">Grátis</button>
@@ -432,43 +466,86 @@ function renderProjectForm(it) {
   </div></section>`;
 }
 
+function renderUnavailable() {
+  return `<div class="detail" id="detail">
+    <div class="back"><button id="detail-close" aria-label="Voltar">←</button><b>MUNDO APP</b></div>
+    <div class="wrap" style="padding-top:34px">
+      <div class="empty"><b style="color:var(--ink);font-size:17px">Projeto não disponível</b><br>
+      Este jogo ou aplicativo não está na vitrine agora. Ele pode estar aguardando aprovação, em correção, pausado ou ter sido removido.</div>
+      <button class="btn" id="unavailable-back" style="width:100%;padding:15px;margin-top:16px">Voltar para a vitrine</button>
+    </div>
+  </div>`;
+}
 function renderDetail(it) {
   const myStars = Number(localStorage.getItem("portal_stars_" + it.id) || 0);
+  const gal = (it.gallery && it.gallery.length) ? it.gallery : [it.cover];
+  const lastUpdate = it.lastUpdate || it.updatedAt || it.createdAt;
+  const info = (label, value) => value ? `<div><small>${label}</small><b>${value}</b></div>` : "";
+  const video = it.videoEmbed ? `<h2 class="sec proj-sec">Vídeo de apresentação</h2>
+    <div class="proj-video">${/\.mp4($|\?)/i.test(it.videoEmbed)
+      ? `<video src="${esc(it.videoEmbed)}" controls preload="metadata" playsinline></video>`
+      : `<iframe src="${esc(it.videoEmbed)}" title="Vídeo de apresentação de ${esc(it.name)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`}
+    </div>` : "";
   return `<div class="detail" id="detail">
-    <div class="back"><button id="detail-close" aria-label="Voltar">←</button><b>${esc(it.name)}</b></div>
-    <div class="gal">${(it.gallery && it.gallery.length ? it.gallery : [it.cover]).map((g) =>
-      `<img src="${esc(g)}" alt="Imagem de ${esc(it.name)}" onerror="this.src='/capa.png'">`).join("")}</div>
-    <div class="wrap">
-      ${rowCard(it)}
-      <div class="actions">
+    <div class="back"><button id="detail-close" aria-label="Voltar">←</button><b>${esc(it.name)}</b>
+      <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
+    <div class="proj-wrap">
+      <div class="proj-hero"><img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" onerror="this.src='/capa.png'"></div>
+      <div class="proj-head">
+        <img class="proj-icon" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
+        <div class="proj-title">
+          <h1>${esc(it.name)}</h1>
+          <p>${esc(it.creator)} · ${esc(it.category)} · ${ratingText(it)}</p>
+          ${badges(it)}
+        </div>
+      </div>
+      <div class="actions proj-actions">
         <button class="btn" data-play="${it.id}">${actionLabel(it)} agora</button>
         <button class="btn ghost" id="share-btn">Compartilhar</button>
       </div>
-      <p class="desc">${esc(it.desc || "")}</p>
-      <div class="meta">
-        <div><small>Criador</small><b>${esc(it.creator)}</b></div>
-        <div><small>Categoria</small><b>${esc(it.category)}</b></div>
-        <div><small>Tipo</small><b>${it.type === "app" ? "Aplicativo" : "Jogo"} · ${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}</b></div>
-        <div><small>Preço</small><b>${esc(priceLabel(it))}</b></div>
-        <div><small>Versão</small><b>${esc(it.version || "1.0.0")}</b></div>
-        ${it.orientation ? `<div><small>Orientação</small><b>${esc(it.orientation)}</b></div>` : ""}
-        ${it.requirements ? `<div><small>Requisitos</small><b>${esc(it.requirements)}</b></div>` : ""}
-        <div><small>Avaliação</small><b>${it.rating.count ? ratingText(it) : "Ainda sem avaliações"}</b></div>
-      </div>
-      <h2 class="sec" style="font-size:17px">Avalie ${it.type === "app" ? "o aplicativo" : "o jogo"}</h2>
-      <div class="stars" id="stars">${[1, 2, 3, 4, 5].map((n) =>
-        `<button data-star="${n}" class="${n <= myStars ? "on" : ""}" aria-label="${n} estrelas">★</button>`).join("")}
-        <span style="color:var(--mut);font-size:14px">${myStars ? "Sua avaliação: " + myStars : "Toque nas estrelas"}</span></div>
-      <div style="margin-top:26px;border-top:1px solid var(--line);padding-top:18px">
-        <button class="btn gray small" id="report-toggle">Reportar link quebrado</button>
-        <form id="report-form" class="hidden" style="margin-top:14px">
-          <div class="field"><label class="lb">O que aconteceu?</label>
-            <textarea class="in" name="reason" required maxlength="500" placeholder="Ex.: o link não abre, abre outra coisa..."></textarea></div>
-          <div class="field"><label class="lb">Seu contato <small>(opcional)</small></label><input class="in" name="contact" maxlength="200"></div>
-          <button class="btn small" type="submit">Enviar reporte</button>
-        </form>
+      <div class="proj-layout">
+        <div class="proj-main">
+          ${video}
+          <h2 class="sec proj-sec">Imagens</h2>
+          <div class="gal proj-gal">${gal.map((g) =>
+            `<img src="${esc(g)}" alt="Imagem de ${esc(it.name)}" loading="lazy" data-lightbox="${esc(g)}" onerror="this.src='/capa.png'">`).join("")}</div>
+          <p class="gal-hint">Toque numa imagem para ampliar. Deslize para ver as outras.</p>
+          <h2 class="sec proj-sec">Sobre ${it.type === "app" ? "o aplicativo" : "o jogo"}</h2>
+          <p class="desc">${esc(it.desc || "Sem descrição.")}</p>
+          <h2 class="sec proj-sec">Avalie ${it.type === "app" ? "o aplicativo" : "o jogo"}</h2>
+          <div class="stars" id="stars">${[1, 2, 3, 4, 5].map((n) =>
+            `<button data-star="${n}" class="${n <= myStars ? "on" : ""}" aria-label="${n} estrelas">★</button>`).join("")}
+            <span style="color:var(--mut);font-size:14px">${myStars ? "Sua avaliação: " + myStars : "Toque nas estrelas"}</span></div>
+          <div style="margin-top:26px;border-top:1px solid var(--line);padding-top:18px">
+            <button class="btn gray small" id="report-toggle">Reportar link quebrado</button>
+            <form id="report-form" class="hidden" style="margin-top:14px">
+              <div class="field"><label class="lb">O que aconteceu?</label>
+                <textarea class="in" name="reason" required maxlength="500" placeholder="Ex.: o link não abre, abre outra coisa..."></textarea></div>
+              <div class="field"><label class="lb">Seu contato <small>(opcional)</small></label><input class="in" name="contact" maxlength="200"></div>
+              <button class="btn small" type="submit">Enviar reporte</button>
+            </form>
+          </div>
+        </div>
+        <aside class="proj-side">
+          <h2 class="sec proj-sec">Informações</h2>
+          <div class="meta proj-meta">
+            ${info("Desenvolvedor", esc(it.creator))}
+            ${info("Categoria", esc(it.category))}
+            ${info("Tipo", `${it.type === "app" ? "Aplicativo" : "Jogo"} · ${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}`)}
+            ${info("Preço", esc(priceLabel(it)))}
+            ${info("Versão", esc(it.version || "1.0.0"))}
+            ${info("Última atualização", lastUpdate ? esc(fmtDate(lastUpdate)) : "")}
+            ${info("Orientação", esc(it.orientation || ""))}
+            ${info("Requisitos", esc(it.requirements || ""))}
+            ${info("Avaliação", it.rating && it.rating.count ? esc(ratingText(it)) : "Ainda sem avaliações")}
+          </div>
+        </aside>
       </div>
     </div>
+    ${state.lightbox ? `<div class="lightbox" id="lightbox" role="dialog" aria-label="Imagem ampliada">
+      <button id="lightbox-close" aria-label="Fechar imagem">✕</button>
+      <img src="${esc(state.lightbox)}" alt="Imagem ampliada de ${esc(it.name)}" onerror="this.src='/capa.png'">
+    </div>` : ""}
   </div>`;
 }
 
@@ -559,22 +636,25 @@ function bindPortal() {
   document.querySelectorAll("[data-chip]").forEach((b) => b.onclick = () => { state.category = b.dataset.chip; renderPortal(); });
   document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { state.view = b.dataset.view; state.detail = null; if (state.view === "enviar") state.editing = null; window.scrollTo(0, 0); renderPortal(); });
   document.querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { state.category = b.dataset.cat; state.view = "vitrine"; window.scrollTo(0, 0); renderPortal(); });
-  document.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => {
-    state.detail = state.data.items.find((i) => i.id === el.dataset.open) || null;
-    if (state.detail) trackEvent(state.detail, "view");
-    renderPortal();
-  });
+  document.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => openProject(el.dataset.open));
   document.querySelectorAll("[data-play]").forEach((b) => b.onclick = (e) => {
     e.stopPropagation();
     const it = state.data.items.find((i) => i.id === b.dataset.play);
     if (it && openExternal(it)) trackEvent(it, "click");
   });
   const close = $("#detail-close");
-  if (close) close.onclick = () => { state.detail = null; renderPortal(); };
+  if (close) close.onclick = () => closeProject();
+  const unavBack = $("#unavailable-back");
+  if (unavBack) unavBack.onclick = () => closeProject();
+  document.querySelectorAll("[data-lightbox]").forEach((img) => img.onclick = () => {
+    state.lightbox = img.dataset.lightbox; renderPortal();
+  });
+  const lb = $("#lightbox");
+  if (lb) lb.onclick = () => { state.lightbox = null; renderPortal(); };
   const share = $("#share-btn");
   if (share) share.onclick = async () => {
     const it = state.detail;
-    const link = location.origin + "/?item=" + encodeURIComponent(it.id);
+    const link = location.origin + projectPath(it.id);
     const text = `${it.name} — no MUNDO APP, criado por Daniel. Descubra. Jogue. Explore.`;
     if (navigator.share) { try { await navigator.share({ title: it.name, text, url: link }); return; } catch (e) {} }
     try { await navigator.clipboard.writeText(text + "\n" + link); toast("Link copiado! É só colar onde quiser."); }
@@ -625,7 +705,7 @@ function bindPortal() {
       const payload = {
         type, priceType, plan,
         name: fd.get("name"), creator: fd.get("creator"), category: fd.get("category"), version: fd.get("version"),
-        desc: fd.get("desc"), cover: fd.get("cover"), version: fd.get("version"),
+        desc: fd.get("desc"), cover: fd.get("cover"), video: fd.get("video"),
         gallery: String(fd.get("gallery") || "").split(/\n+/).map((s) => s.trim()).filter(Boolean),
         price: fd.get("price"), link: fd.get("link"), linkType: fd.get("linkType"),
         orientation: fd.get("orientation"), requirements: fd.get("requirements"),
@@ -662,9 +742,9 @@ async function bootPortal() {
       state.user = me.user;
       if (state.user) await loadMyProjects();
     } catch (e) { state.user = null; }
-    const itemId = params.get("item");
-    if (itemId) { state.detail = state.data.items.find((i) => i.id === itemId) || null; if (state.detail) trackEvent(state.detail, "view"); }
+    const itemId = routeProjectId();
     renderPortal();
+    if (itemId) openProject(itemId, false);
   } catch (e) {
     $("#app").innerHTML = `<div class="wrap" style="padding-top:60px"><div class="err">Não consegui carregar o MUNDO APP agora. Confira sua internet e <a href="/">toque para tentar de novo</a>.</div></div>`;
   }
@@ -800,6 +880,7 @@ function admAnalysis(it) {
       ${it.plan !== "base" && !it.pixConfirmed ? `<button class="btn small ghost" data-act="confirmPix" data-id="${it.id}">Confirmar Pix recebido</button>` : ""}
     </div>
     <div class="info"><span>Link do projeto:</span> <a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.link)}</a></div>
+    ${it.video ? `<div class="info"><span>Vídeo de apresentação:</span> <a href="${esc(it.video)}" target="_blank" rel="noopener">${esc(it.video)}</a></div>` : ""}
     ${it.decision && it.decision.reason
       ? `<div class="decision-box ${it.decision.type === "rejected" ? "rejected" : it.decision.type === "approved" ? "approved" : ""}"><b>Última decisão (${fmtDateTime(it.decision.at)}):</b><br>${esc(it.decision.reason)}</div>` : ""}
     <div class="hist">
@@ -881,6 +962,7 @@ function admEditForm(it) {
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" value="${esc(it.cover)}"></div>
       <div class="field"><label class="lb">Galeria <small>(links de imagens, um por linha)</small></label>
         <textarea class="in" name="gallery">${esc((it.gallery || []).join("\n"))}</textarea></div>
+      <div class="field"><label class="lb">Vídeo de apresentação <small>(YouTube, Vimeo ou .mp4 — opcional)</small></label><input class="in" name="video" inputmode="url" maxlength="500" value="${esc(it.video || "")}"></div>
       <div class="field"><label class="lb">Preço</label>
         <select class="in" name="priceType"><option value="gratis"${sel("gratis", it.priceType)}>Grátis</option><option value="pago"${sel("pago", it.priceType)}>Pago</option></select></div>
       <div class="field"><label class="lb">Preço (R$) <small>se for pago</small></label><input class="in" name="price" inputmode="decimal" value="${esc(it.price || "")}"></div>
@@ -1058,7 +1140,7 @@ function renderAdm() {
     const payload = {
       id: editForm.dataset.id, action: "edit",
       type: fd.get("type"), name: fd.get("name"), creator: fd.get("creator"), category: fd.get("category"),
-      desc: fd.get("desc"), cover: fd.get("cover"),
+      desc: fd.get("desc"), cover: fd.get("cover"), version: fd.get("version"), video: fd.get("video"),
       gallery: String(fd.get("gallery") || "").split(/\n+/).map((x) => x.trim()).filter(Boolean),
       priceType: fd.get("priceType"), price: fd.get("price"), link: fd.get("link"), linkType: fd.get("linkType"),
       orientation: fd.get("orientation"), requirements: fd.get("requirements"), plan: fd.get("plan"),

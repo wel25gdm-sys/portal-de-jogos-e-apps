@@ -64,3 +64,15 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   reenvia (volta a Pendente para nova análise). Pendente, em correção e
   recusado nunca aparecem na vitrine nem por link direto; só a sessão do
   administrador decide.
+- Páginas individuais profissionais (etapa 5): cada projeto aprovado tem
+  página própria em `/projeto/<id>` (o link antigo `/?item=<id>` continua
+  abrindo), com capa inteira, nome, desenvolvedor, categoria, selos,
+  avaliação real, galeria deslizante com ampliação ao tocar, vídeo de
+  apresentação opcional (link YouTube/Vimeo/.mp4 validado no servidor,
+  embutido só quando preenchido), descrição, informações completas
+  (versão, última atualização real, tipo, orientação, requisitos),
+  botão destacado Jogar/Abrir/Baixar com o link cadastrado, compartilhar
+  com prévia do próprio projeto e layout para celular e computador.
+  Cards da vitrine/carrossel/Explorar abrem a página do projeto certo;
+  voltar retorna à vitrine. Pendente, recusado, em correção, pausado ou
+  excluído não tem página pública ("Projeto não disponível").

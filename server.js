@@ -233,6 +233,7 @@ function allItems() {
     const merged = { ...(byId.get(it.id) || {}), ...it };
     if (!merged.ownerId) merged.ownerId = "admin";
     if (!merged.version) merged.version = "1.0.0";
+    if (typeof merged.video !== "string") merged.video = "";
     if (!Array.isArray(merged.history)) merged.history = [];
     byId.set(it.id, merged);
   }
@@ -249,9 +250,48 @@ function ratingOf(id) {
   if (!vals.length) return { avg: null, count: 0 };
   return { avg: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, count: vals.length };
 }
+// Etapa 5: vídeo de apresentação opcional. Só aceitamos link https de
+// YouTube, Vimeo ou arquivo .mp4 direto — nunca código embutido arbitrário.
+// O embed é montado aqui, a partir do ID validado.
+function videoEmbed(raw) {
+  const v = String(raw || "").trim();
+  if (!v) return "";
+  let u;
+  try { u = new URL(v); } catch (e) { return null; }
+  if (u.protocol !== "https:") return null;
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  const ytId = (id) => /^[A-Za-z0-9_-]{6,20}$/.test(id || "") ? `https://www.youtube-nocookie.com/embed/${id}` : null;
+  if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+    if (u.pathname === "/watch") return ytId(u.searchParams.get("v"));
+    const m = u.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/);
+    return m ? ytId(m[1]) : null;
+  }
+  if (host === "youtu.be") return ytId(u.pathname.replace(/^\//, "").split("/")[0]);
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    const m = u.pathname.match(/^\/(?:video\/)?(\d{5,15})(?:\/|$)/);
+    return m ? `https://player.vimeo.com/video/${m[1]}` : null;
+  }
+  if (/\.mp4$/i.test(u.pathname)) return v;
+  return null;
+}
+const VIDEO_ERROR = "O link do vídeo precisa ser do YouTube, do Vimeo ou um arquivo .mp4 direto (https://). Deixe vazio se não tiver vídeo.";
+function lastUpdateOf(it) {
+  const dates = [it.updatedAt, it.createdAt,
+    ...((it.history || []).map((h) => h && h.at))].filter(Boolean)
+    .map((d) => new Date(d)).filter((d) => !Number.isNaN(d.getTime()));
+  if (!dates.length) return null;
+  return new Date(Math.max(...dates.map((d) => d.getTime()))).toISOString();
+}
 function publicItem(it, now) {
   const { contact, pixProof, ownerId, history, decision, ...pub } = it;
-  return { ...pub, version: it.version || "1.0.0", featuredActive: featuredActive(it, now), rating: ratingOf(it.id) };
+  const embed = videoEmbed(it.video);
+  return { ...pub, version: it.version || "1.0.0", video: embed ? it.video : "",
+    videoEmbed: embed || "", lastUpdate: lastUpdateOf(it),
+    featuredActive: featuredActive(it, now), rating: ratingOf(it.id) };
+}
+function publicProject(id, now) {
+  const it = allItems().find((i) => i.id === id && i.status === "approved" && !i.paused);
+  return it ? publicItem(it, now) : null;
 }
 // Etapa 2: histórico por projeto, notificações do dono e estatísticas reais.
 function statsOf(id) {
@@ -433,6 +473,14 @@ const server = http.createServer(async (req, res) => {
     }
 
 
+    // Página individual pública (etapa 5): só projeto aprovado e não pausado.
+    if (p.startsWith("/api/project/") && req.method === "GET") {
+      const id = decodeURIComponent(p.slice("/api/project/".length));
+      const item = publicProject(id, now);
+      if (!item) return sendJson(res, 404, { error: "Projeto não disponível." });
+      return sendJson(res, 200, { item });
+    }
+
     // ----- Contas de desenvolvedor -----
     const authLimited = (req, email) => {
       const key = "dev:" + (req.socket.remoteAddress || "?") + ":" + email;
@@ -517,12 +565,14 @@ const server = http.createServer(async (req, res) => {
       orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
       plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
       version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || "1.0.0",
+      video: clean(b.video, 500),
       contact: clean(b.contact, 200) || user.email, pixProof: clean(b.pixProof, 500),
     });
     const projectError = (f) => {
       if (!f.name || !isUrl(f.link) || !isUrl(f.cover))
         return "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://).";
       if (f.priceType === "pago" && !f.price) return "Informe o preço ou marque como Grátis.";
+      if (f.video && !videoEmbed(f.video)) return VIDEO_ERROR;
       return null;
     };
 
@@ -613,7 +663,7 @@ const server = http.createServer(async (req, res) => {
         ...fields, ownerId: user.id,
         status: "pending", paused: false, featured: false, featuredUntil: null,
         sponsored: false, pixConfirmed: false, tested: false,
-        decision: null, history: [], createdAt: now.toISOString(),
+        decision: null, history: [], createdAt: now.toISOString(), updatedAt: now.toISOString(),
       };
       addHistory(item, "enviado", `Projeto enviado para aprovação (versão ${item.version}).`, "desenvolvedor");
       data.items.push(item); await save();
@@ -810,11 +860,13 @@ const server = http.createServer(async (req, res) => {
             orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
             plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
             version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || it.version || "1.0.0",
+            video: clean(b.video, 500),
             contact: clean(b.contact, 200), pixProof: clean(b.pixProof, 500),
           };
           if (!f.name || !isUrl(f.link) || !isUrl(f.cover))
             return sendJson(res, 400, { error: "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://)." });
           if (f.priceType === "pago" && !f.price) return sendJson(res, 400, { error: "Informe o preço ou marque como Grátis." });
+          if (f.video && !videoEmbed(f.video)) return sendJson(res, 400, { error: VIDEO_ERROR });
           if (!f.gallery.length) f.gallery = [f.cover];
           Object.assign(it, f, { updatedAt: now.toISOString() });
         } else if (action === "clearRatings") {
@@ -945,11 +997,37 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { error: "Rota não encontrada." });
     }
 
-    // ----- Páginas (MUNDO APP e ADM, mesmo app) -----
-    if (p === "/" || p === "/adm" || p === "/index.html") {
+    // ----- Páginas (MUNDO APP, página do projeto e ADM, mesmo app) -----
+    const projectRoute = p.match(/^\/projeto\/([^/]+)\/?$/);
+    if (p === "/" || p === "/adm" || p === "/index.html" || projectRoute) {
       let html = indexHtml();
       const origin = publicOrigin(req);
       html = html.replaceAll("__ORIGIN__", origin);
+      // Prévia de compartilhamento da página individual: título, descrição e
+      // capa do próprio projeto. Só para aprovado/não pausado; nos demais
+      // casos fica a capa geral do MUNDO APP e o app mostra "não disponível".
+      const wantedId = projectRoute ? decodeURIComponent(projectRoute[1]) : url.searchParams.get("item");
+      const proj = wantedId && p !== "/adm" ? publicProject(wantedId, now) : null;
+      if (proj) {
+        const escAttr = (v) => String(v == null ? "" : v).replace(/[&<>"]/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+        const title = `${proj.name} — MUNDO APP`;
+        const desc = String(proj.desc || DESC).replace(/\s+/g, " ").trim().slice(0, 200) || DESC;
+        const pageUrl = `${origin}/projeto/${encodeURIComponent(proj.id)}`;
+        const image = isUrl(proj.cover) ? proj.cover : `${origin}/capa.png`;
+        html = html
+          .replace(/<title>[^<]*<\/title>/, `<title>${escAttr(title)}</title>`)
+          .replace(/(<meta name="description" content=")[^"]*(")/, `$1${escAttr(desc)}$2`)
+          .replace(/(<meta property="og:type" content=")[^"]*(")/, "$1website$2")
+          .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${escAttr(title)}$2`)
+          .replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${escAttr(desc)}$2`)
+          .replace(/(<meta property="og:url" content=")[^"]*(")/, `$1${escAttr(pageUrl)}$2`)
+          .replace(/(<meta property="og:image" content=")[^"]*(")/, `$1${escAttr(image)}$2`)
+          .replace(/(<meta name="twitter:title" content=")[^"]*(")/, `$1${escAttr(title)}$2`)
+          .replace(/(<meta name="twitter:description" content=")[^"]*(")/, `$1${escAttr(desc)}$2`)
+          .replace(/(<meta name="twitter:image" content=")[^"]*(")/, `$1${escAttr(image)}$2`)
+          .replace("</head>", `<link rel="canonical" href="${escAttr(pageUrl)}">\n</head>`);
+      }
       return send(res, 200, html, "text/html; charset=utf-8");
     }
     return send(res, 404, "Página não encontrada.");
@@ -970,7 +1048,7 @@ if (require.main === module) {
       process.exit(1);
     });
 }
-module.exports = { prepareDatabaseUrl };
+module.exports = { prepareDatabaseUrl, videoEmbed, lastUpdateOf };
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, async () => {
     server.close();
