@@ -712,8 +712,18 @@ function catalogSections(items) {
       if (list.length >= 2) porCategoria.push(sectionHtml(catLabel(c), "", list.slice(0, 6)));
     }
   }
+  // Novos na Loja: recém-aprovados (publicação real nos últimos 30 dias,
+  // isNew do servidor) ganham visibilidade gratuita sem depender do
+  // carrossel pago. Com só 2 jogos a seção não entra, para não repetir
+  // os mesmos itens em vários blocos; a partir de 3 aprovados ela aparece.
+  const novos = items.length >= 3
+    ? items.filter((i) => i.isNew)
+        .sort((a, b) => String(b.publishedAt || "").localeCompare(String(a.publishedAt || "")))
+        .slice(0, 6)
+    : [];
   return [
     sectionHtml("Recomendados", "Todos os jogos e apps aprovados da loja, para você conhecer.", recomendados),
+    sectionHtml("Novos na Loja", "Lançamentos recém-aprovados, para você conhecer primeiro.", novos),
     sectionHtml("Em alta", anyRecent
       ? "Visualizações e cliques reais, com os últimos 7 dias pesando mais."
       : "Visualizações e cliques reais dos projetos.", emAlta),
@@ -754,8 +764,8 @@ function rowCard(it) {
 // letras nas bordas (ex.: Raposa Aventureira).
 function storeRow(it) {
   const desc = String(it.desc || "").replace(/\s+/g, " ").trim();
-  const seal = it.sponsored && it.featuredActive ? "Patrocinado"
-    : it.featuredActive ? "Destaque" : priceLabel(it);
+  const seal = it.sponsored && it.featuredActive ? "⭐ Patrocinado"
+    : it.featuredActive ? "⭐ Destaque" : priceLabel(it);
   const hasIcon = !!(it && it.icon);
   const src = hasIcon ? it.icon : thumbSrc(it);
   return `<div class="store-row" data-open="${it.id}" role="button" aria-label="Abrir ${esc(it.name)}">
@@ -1141,16 +1151,19 @@ function renderPortal() {
     } else {
       main = `
       ${featured.length ? `<section><div class="wrap"><h2 class="sec">Jogos e apps em destaque</h2></div>
-        <div class="carousel">${featured.map((it, idx) => `
+        <div class="carousel" id="feat-carousel">${featured.map((it, idx) => `
           <div class="feat" data-open="${it.id}" role="button" aria-label="Abrir ${esc(it.name)}">
             <div class="banner">
               <img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" decoding="async" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} onerror="this.src='/capa.png'">
+              ${it.sponsored && it.featuredActive ? `<span class="tag paid">⭐ Patrocinado</span>` : ""}
             </div>
             <div class="feat-info">
               <b>${esc(it.name)}</b>
-              <span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : (it.sponsored ? "Patrocinado" : "Destaque")}</span>
+              <span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : "⭐ Destaque"}</span>
             </div>
-          </div>`).join("")}</div></section>` : ""}
+          </div>`).join("")}</div>
+        ${featured.length > 1 ? `<div class="feat-dots" id="feat-dots" aria-hidden="true">${featured.map((_, i) => `<span class="${i === 0 ? "on" : ""}"></span>`).join("")}</div>` : ""}
+        </section>` : ""}
       ${catalogSections(items)}
       ${!items.length ? `<section><div class="wrap"><div class="empty">Ainda não há ${state.filter === "apps" ? "aplicativos" : "itens"} por aqui.<br>Criadores podem enviar o seu na aba <b>Enviar</b>.</div></div></section>` : ""}
 `;
@@ -1228,12 +1241,12 @@ function featuredStatusText(it) {
   if (it.featuredActive && it.sponsored)
     return `✅ Destaque pago ativo${it.featuredUntil ? " até " + fmtDate(it.featuredUntil) : ""}.`;
   if (it.featuredRequest && it.featuredRequest.status === "aguardando_confirmacao_pix")
-    return `⏳ Pedido de Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias aguardando conferência manual do Pix pela administração. O destaque nunca ativa sozinho.`;
+    return `⏳ Pedido de Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias — Aguardando pagamento / conferência manual do Pix pela administração. O destaque nunca ativa sozinho.`;
   if (it.featuredActive && !it.sponsored) return "⭐ Destaque editorial ativo (escolhido pela administração), sem campanha paga.";
   if ((it.plan === "d7" || it.plan === "d30") && it.pixConfirmed)
     return "Pix confirmado pela administração — aguardando entrar no carrossel.";
   if (it.plan === "d7" || it.plan === "d30")
-    return "⏳ Pedido enviado — aguardando conferência manual do Pix pela administração. O destaque nunca ativa sozinho.";
+    return "⏳ Pedido enviado — Aguardando pagamento / conferência manual do Pix pela administração. O destaque nunca ativa sozinho.";
   return "Sem campanha paga ativa.";
 }
 function currentPlanText(it) {
@@ -1303,7 +1316,7 @@ function renderCreatorPlans() {
           <div class="field"><label class="lb">Seu contato <small>(WhatsApp ou e-mail — só a administração vê)</small></label>
             <input class="in" name="contact" maxlength="200" value="${esc(it.contact || state.user.email)}"></div>
           <button class="btn" type="submit" style="width:100%;padding:15px">Enviar comprovante para conferência</button>
-          <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao enviar, o pedido fica <b>aguardando conferência manual do Pix pela administração</b>. Seu projeto continua publicado normalmente e o destaque só ativa depois da confirmação.</p>
+          <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao enviar, o pedido fica <b>Aguardando pagamento / conferência</b> manual do Pix pela administração. Seu projeto continua publicado normalmente e o destaque só ativa depois da confirmação.</p>
         </form>` : ""}
       </div>`; }).join("")
       : `<div class="empty">Você ainda não tem projeto aprovado para impulsionar.<br>Cadastre um jogo ou app, aguarde a aprovação da administração e volte aqui.</div>`}
@@ -1704,7 +1717,7 @@ function renderProjectForm(it) {
         <select class="in" name="linkType"><option value="web"${sel("web", v.linkType)}>Web (abre no navegador)</option><option value="apk"${sel("apk", v.linkType)}>APK (baixar Android)</option><option value="externo"${sel("externo", v.linkType)}>Externo (loja/site)</option></select></div>
       </fieldset>
       <details class="more-options"${it && (v.requirements || (v.orientation && v.orientation !== "Em pé") || (v.version && v.version !== "1.0.0")) ? " open" : ""}>
-        <summary>Mais opções (opcional)</summary>
+        <summary>3 · Mais opções (opcional)</summary>
         <div class="more-body">
         <div class="compact-fields">
           <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" placeholder="1.0.0" value="${esc(v.version || "1.0.0")}"></div>
@@ -1714,7 +1727,7 @@ function renderProjectForm(it) {
         </div>
         </div>
       </details>
-      <fieldset class="form-sec"><legend>3 · Contato</legend>
+      <fieldset class="form-sec"><legend>4 · Contato</legend>
       <div class="field"><label class="lb">E-mail de contato ${state.user ? "" : "*"} <small>(só para conferência interna da administração — nunca público)</small></label><input class="in" name="contact" maxlength="200" ${state.user ? "" : "required"} value="${esc(v.contact || (state.user ? state.user.email : ""))}"></div>
       </fieldset>
       <p class="form-foot-note">⏳ Entra como Pendente até a revisão da administração.</p>
@@ -1874,7 +1887,7 @@ function renderDetail(it) {
       <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
     <div class="proj-wrap">
       <div class="proj-head">
-        <img class="proj-icon ${it.cover ? "is-cover" : "has-icon"}" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
+        <img class="proj-icon ${it.icon ? "has-icon" : "is-cover"}" src="${esc(it.icon || thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
         <div class="proj-title">
           <h1>${esc(it.name)}</h1>
           <p>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</p>
@@ -1938,7 +1951,53 @@ async function afterAuth() {
   await loadMyProjects().catch(() => {});
   await loadNotifications().catch(() => {});
 }
+// Carrossel de destaques: bolinhas sincronizadas + auto-play suave de 5s.
+// Pausa ao tocar/arrastar/hover/foco e retoma depois; nunca com 1 item,
+// com a aba oculta ou com movimento reduzido no aparelho.
+function bindFeatCarousel() {
+  if (window.__featTimer) { clearInterval(window.__featTimer); window.__featTimer = null; }
+  if (window.__featResume) { clearTimeout(window.__featResume); window.__featResume = null; }
+  const car = $("#feat-carousel");
+  if (!car) return;
+  const cards = [...car.querySelectorAll(".feat")];
+  const dots = [...document.querySelectorAll("#feat-dots span")];
+  if (cards.length < 2) return;
+  const idxNow = () => {
+    let best = 0, dist = Infinity;
+    cards.forEach((c, i) => {
+      const d = Math.abs((c.offsetLeft - 16) - car.scrollLeft);
+      if (d < dist) { dist = d; best = i; }
+    });
+    return best;
+  };
+  const syncDots = () => {
+    const i = idxNow();
+    dots.forEach((d, j) => d.classList.toggle("on", j === i));
+  };
+  car.onscroll = syncDots;
+  syncDots();
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  let paused = false;
+  const goNext = () => {
+    if (paused || document.hidden || !car.isConnected) return;
+    const next = cards[(idxNow() + 1) % cards.length];
+    car.scrollTo({ left: next.offsetLeft - 16, behavior: "smooth" });
+  };
+  window.__featTimer = setInterval(goNext, 5000);
+  const pause = () => {
+    paused = true;
+    if (window.__featResume) clearTimeout(window.__featResume);
+    window.__featResume = setTimeout(() => { paused = false; }, 8000);
+  };
+  ["pointerdown", "touchstart", "wheel", "mouseenter", "focusin"].forEach((ev) =>
+    car.addEventListener(ev, pause, { passive: true }));
+  car.addEventListener("mouseleave", () => {
+    if (window.__featResume) clearTimeout(window.__featResume);
+    window.__featResume = setTimeout(() => { paused = false; }, 2000);
+  });
+}
 function bindPortal() {
+  bindFeatCarousel();
   const goCreator = async () => {
     state.menuOpen = false; state.modal = null;
     state.view = state.user ? "conta" : "enviar"; state.detail = null; state.devProfile = null; state.devUnavailable = false;

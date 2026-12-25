@@ -563,3 +563,16 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   título/descrição legíveis e "Destaque" inteiro. Só visual da
   Vitrine; cabeçalho/busca/filtros/barra inferior e detalhes intactos.
   Cache app.js?v=44 / SW mundo-app-v44.
+- Consolidação arquitetura/interface (25/12 noite, v46): carrossel de
+  destaque com bolinhas sincronizadas, auto-play suave de 5s (pausa ao
+  tocar/arrastar/hover/foco, retoma depois; nunca com 1 item, aba oculta
+  ou movimento reduzido) e selo dourado "⭐ Patrocinado" só em campanha
+  paga ativa; Recomendados com selo "⭐ Destaque/Patrocinado" em coluna
+  fixa alinhada; nova seção "Novos na Loja" com recém-aprovados
+  (publicação real até 30 dias) a partir de 3 aprovados, sem duplicar
+  com só 2 jogos; ficha com ícone quadrado prioritário no topo; cadastro
+  em 4 seções numeradas (Seu projeto / Mídia e link / Mais opções /
+  Contato), sem preço/pago; Impulsione com pedido "Aguardando pagamento
+  / conferência", ativação só manual no ADM com data de início/fim e
+  saída automática do carrossel ao expirar. Cache app.js?v=46 /
+  SW mundo-app-v46.
