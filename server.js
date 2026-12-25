@@ -104,7 +104,7 @@ function defaultData() {
     ratings: {}, // itemId -> { deviceId: estrelas }
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
-    admin: { passHash: null, salt: null },
+    admin: { passHash: null, salt: null, sessionVersion: 0 },
     secret: crypto.randomBytes(32).toString("hex"),
   };
 }
@@ -182,11 +182,15 @@ function cookieValue(req, name) {
   return m ? m[1] : null;
 }
 function sessionToken() {
-  return signToken({ scope: "admin", exp: Date.now() + 1000 * 60 * 60 * 24 * 30 });
+  return signToken({ scope: "admin", sv: data.admin.sessionVersion || 0, exp: Date.now() + 1000 * 60 * 60 * 24 * 30 });
 }
 function isAdmin(req) {
   const payload = readToken(cookieValue(req, "portal_adm"));
-  return !!payload && payload.scope === "admin";
+  return !!payload && payload.scope === "admin" && (payload.sv || 0) === (data.admin.sessionVersion || 0);
+}
+function setAdminCookie(req, res) {
+  res.setHeader("Set-Cookie",
+    `portal_adm=${encodeURIComponent(sessionToken())}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}${req.headers["x-forwarded-proto"] === "https" ? "; Secure" : ""}`);
 }
 // Contas de desenvolvedor: papel fixo criado no servidor, nunca vindo do cliente.
 const normEmail = (v) => String(v == null ? "" : v).trim().toLowerCase().slice(0, 120);
@@ -244,6 +248,7 @@ const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100
 
 function manifest(adm) {
   return JSON.stringify({
+    id: adm ? "/adm" : "/",
     name: adm ? "ADM MUNDO APP" : TITLE,
     short_name: adm ? "ADM Mundo" : "MUNDO APP",
     description: DESC,
@@ -482,7 +487,7 @@ const server = http.createServer(async (req, res) => {
     }
     if ((p === "/api/admin/setup" || p === "/api/admin/login") && req.method === "POST") {
       const b = await readBody(req);
-      const ip = req.socket.remoteAddress || "?";
+      const ip = "adm:" + (req.socket.remoteAddress || "?");
       const tries = (loginTries.get(ip) || []).filter((t) => Date.now() - t < 10 * 60 * 1000);
       if (tries.length >= 10) return sendJson(res, 429, { error: "Muitas tentativas. Aguarde alguns minutos." });
       const emailOk = clean(b.email, 120).toLowerCase() === ADMIN_EMAIL;
@@ -501,8 +506,7 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 401, { error: "E-mail ou senha incorretos." });
         }
       }
-      res.setHeader("Set-Cookie",
-        `portal_adm=${encodeURIComponent(sessionToken())}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}${req.headers["x-forwarded-proto"] === "https" ? "; Secure" : ""}`);
+      setAdminCookie(req, res);
       return sendJson(res, 200, { ok: true });
     }
     if (p === "/api/admin/logout" && req.method === "POST") {
@@ -525,8 +529,33 @@ const server = http.createServer(async (req, res) => {
           projectCount: allItems().filter((i) => i.ownerId === u.id).length,
         }));
         const ocupadas = items.filter((i) => i.featuredActive).length;
+        const ratingsDetail = {};
+        let ratingsTotal = 0;
+        for (const [itemId, byDevice] of Object.entries(data.ratings || {})) {
+          const entries = Object.entries(byDevice).map(([device, stars]) => ({
+            device, deviceLabel: "Aparelho " + device.slice(-4), stars,
+          }));
+          ratingsTotal += entries.length;
+          ratingsDetail[itemId] = entries;
+        }
+        const stats = {
+          total: items.length,
+          pendentes: items.filter((i) => i.status === "pending").length,
+          aprovados: items.filter((i) => i.status === "approved" && !i.paused).length,
+          pausados: items.filter((i) => i.paused && i.status !== "rejected").length,
+          rejeitados: items.filter((i) => i.status === "rejected").length,
+          destaques: ocupadas,
+          jogos: items.filter((i) => i.type === "jogo").length,
+          apps: items.filter((i) => i.type === "app").length,
+          desenvolvedores: data.users.length,
+          desenvolvedoresBloqueados: data.users.filter((u) => u.blocked).length,
+          avaliacoes: ratingsTotal,
+          reportesAbertos: data.reports.filter((r) => r.status === "aberto").length,
+          reportesTotal: data.reports.length,
+        };
         return sendJson(res, 200, {
-          items, reports: data.reports, settings: data.settings, developers,
+          items, reports: data.reports, settings: data.settings, developers, stats, ratingsDetail,
+          categories: CATEGORIES,
           radar: { vagas: data.settings.vagas, ocupadas, livres: Math.max(0, data.settings.vagas - ocupadas) },
         });
       }
@@ -563,6 +592,34 @@ const server = http.createServer(async (req, res) => {
         else if (action === "price") {
           it.priceType = b.priceType === "pago" ? "pago" : "gratis";
           it.price = clean(b.price, 30);
+        } else if (action === "edit") {
+          const f = {
+            type: b.type === "app" ? "app" : "jogo",
+            name: clean(b.name, 80), creator: clean(b.creator, 60) || it.creator,
+            category: CATEGORIES.includes(b.category) ? b.category : "Outros",
+            desc: clean(b.desc, 1200), cover: clean(b.cover, 500),
+            gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isUrl).slice(0, 6) : [],
+            priceType: b.priceType === "pago" ? "pago" : "gratis",
+            price: clean(b.price, 30), link: clean(b.link, 500),
+            linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
+            orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
+            plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
+            contact: clean(b.contact, 200), pixProof: clean(b.pixProof, 500),
+          };
+          if (!f.name || !isUrl(f.link) || !isUrl(f.cover))
+            return sendJson(res, 400, { error: "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://)." });
+          if (f.priceType === "pago" && !f.price) return sendJson(res, 400, { error: "Informe o preço ou marque como Grátis." });
+          if (!f.gallery.length) f.gallery = [f.cover];
+          Object.assign(it, f, { updatedAt: now.toISOString() });
+        } else if (action === "clearRatings") {
+          delete data.ratings[it.id];
+          save(); return sendJson(res, 200, { ok: true });
+        } else if (action === "deleteRating") {
+          if (data.ratings[it.id]) {
+            delete data.ratings[it.id][clean(b.device, 80)];
+            if (!Object.keys(data.ratings[it.id]).length) delete data.ratings[it.id];
+          }
+          save(); return sendJson(res, 200, { ok: true });
         } else if (action === "delete") {
           data.items = data.items.filter((i) => i.id !== it.id);
           if (SEED.some((s) => s.id === it.id))
@@ -583,6 +640,21 @@ const server = http.createServer(async (req, res) => {
         if (b.action === "recovery") {
           const recoveryCode = newRecoveryCode(user); save();
           return sendJson(res, 200, { ok: true, recoveryCode, name: user.name, email: user.email });
+        }
+        if (b.action === "delete") {
+          // Excluir a conta: por padrão os projetos ficam e passam para o Daniel
+          // (dono "admin"), para nada sumir da vitrine sem ele decidir.
+          // Com mode "deleteProjects", os projetos do desenvolvedor são excluídos junto.
+          const mine = data.items.filter((i) => i.ownerId === user.id);
+          if (b.mode === "deleteProjects") {
+            data.items = data.items.filter((i) => i.ownerId !== user.id);
+            for (const it of mine) delete data.ratings[it.id];
+          } else {
+            for (const it of mine) it.ownerId = "admin";
+          }
+          data.users = data.users.filter((u) => u.id !== user.id);
+          save();
+          return sendJson(res, 200, { ok: true, projects: mine.length, mode: b.mode === "deleteProjects" ? "deleteProjects" : "keepProjects" });
         }
         if (b.action === "block" || b.action === "unblock") {
           user.blocked = b.action === "block";
@@ -618,7 +690,10 @@ const server = http.createServer(async (req, res) => {
         const pass = String(b.password || "");
         if (pass.length < 6) return sendJson(res, 400, { error: "A nova senha precisa de pelo menos 6 caracteres." });
         data.admin.salt = crypto.randomBytes(16).toString("hex");
-        data.admin.passHash = hashPass(pass, data.admin.salt); save();
+        data.admin.passHash = hashPass(pass, data.admin.salt);
+        data.admin.sessionVersion = (data.admin.sessionVersion || 0) + 1;
+        save();
+        setAdminCookie(req, res);
         return sendJson(res, 200, { ok: true });
       }
 

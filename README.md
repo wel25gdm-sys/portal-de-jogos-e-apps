@@ -12,8 +12,14 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
   projetos. Edição de projeto aprovado volta para Pendente. Recuperação de
   senha por código mostrado uma vez no cadastro (o ADM também gera código).
   Visitantes usam a vitrine sem cadastro.
-- Painel ADM só pelo endereço separado `/?adm=1` (ou `/adm`), com login por
-  e-mail + senha criada no primeiro acesso dentro do painel.
+- Painel ADM só pelo endereço separado `/?adm=1` (ou `/adm`), acesso
+  exclusivo do Daniel (e-mail fixo + senha dele; desenvolvedor/visitante
+  não entra). Controle total: painel inicial com números reais, busca,
+  editar qualquer projeto, aprovar/rejeitar/pausar/destaque/Pix/testado,
+  avaliações, reportes, desenvolvedores (bloquear, código de recuperação,
+  excluir conta mantendo ou excluindo os projetos), preços/Pix/vagas,
+  backup/restaurar, trocar senha e botão Instalar painel ADM.
+- Olhinho mostrar/ocultar em todos os campos de senha (ADM e contas).
 - Catálogo inicial (Raposa Aventureira e Coroa de Ouro) permanente no código.
 - Contas/envios/avaliações/reportes/ajustes/senhas (só hash) em `data.json` no servidor, com
   backup exportável/importável no ADM. No plano grátis da Render, um

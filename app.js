@@ -37,7 +37,7 @@ async function tryInstall(fallbackMsg) {
   }
   toast(fallbackMsg);
 }
-if ("serviceWorker" in navigator && !IS_ADM) {
+if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
 
@@ -50,6 +50,25 @@ const ICONS = {
   phone: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>',
 };
 
+const EYE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.6 10.6 0 0 1 12 19c-7 0-11-7-11-7a17.6 17.6 0 0 1 4.06-4.94M9.9 4.24A9.5 9.5 0 0 1 12 4c7 0 11 8 11 8a17.7 17.7 0 0 1-2.16 3.19M14.12 14.12A3 3 0 1 1 9.88 9.88"/><path d="M2 2l20 20"/></svg>';
+// Campo de senha com olhinho para mostrar/ocultar (vale para TODOS os campos de senha).
+function passField(label, name, attrs) {
+  return `<div class="field"><label class="lb">${label}</label>
+    <div class="pass-wrap"><input class="in" name="${name}" type="password" ${attrs || ""}>
+    <button type="button" class="eye" data-eye aria-label="Mostrar senha" title="Mostrar/ocultar senha">${EYE}</button></div></div>`;
+}
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-eye]");
+  if (!btn) return;
+  const input = btn.parentElement.querySelector("input");
+  if (!input) return;
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  btn.innerHTML = show ? EYE_OFF : EYE;
+  btn.setAttribute("aria-label", show ? "Ocultar senha" : "Mostrar senha");
+  input.focus();
+});
 function actionLabel(it) {
   if (it.linkType === "apk") return "Baixar";
   return it.type === "app" ? "Abrir" : "Jogar";
@@ -251,23 +270,23 @@ function renderConta() {
     form = `<form id="auth-form" data-mode="register">
       <div class="field"><label class="lb">Seu nome *</label><input class="in" name="name" required maxlength="60" autocomplete="name" placeholder="Nome que aparece nos seus projetos"></div>
       <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
-      <div class="field"><label class="lb">Crie uma senha *</label><input class="in" name="password" type="password" required autocomplete="new-password" placeholder="Pelo menos 6 caracteres"></div>
-      <div class="field"><label class="lb">Repita a senha *</label><input class="in" name="password2" type="password" required autocomplete="new-password"></div>
+      ${passField("Crie uma senha *", "password", 'required autocomplete="new-password" placeholder="Pelo menos 6 caracteres"')}
+      ${passField("Repita a senha *", "password2", 'required autocomplete="new-password"')}
       <button class="btn" type="submit" style="width:100%;padding:15px">Criar minha conta grátis</button>
       <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao criar a conta, você recebe um <b>código de recuperação</b> para guardar. É ele que permite criar uma senha nova se você esquecer.</p>
     </form>`;
   } else if (mode === "recover") {
     form = `<form id="auth-form" data-mode="recover">
       <div class="field"><label class="lb">E-mail da conta *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
-      <div class="field"><label class="lb">Código de recuperação *</label><input class="in" name="recoveryCode" required placeholder="Ex.: MA-XXXX-XXXX-XXXX" autocomplete="off"></div>
-      <div class="field"><label class="lb">Nova senha *</label><input class="in" name="password" type="password" required autocomplete="new-password" placeholder="Pelo menos 6 caracteres"></div>
+      ${passField("Código de recuperação *", "recoveryCode", 'required placeholder="Ex.: MA-XXXX-XXXX-XXXX" autocomplete="off"')}
+      ${passField("Nova senha *", "password", 'required autocomplete="new-password" placeholder="Pelo menos 6 caracteres"')}
       <button class="btn" type="submit" style="width:100%;padding:15px">Criar nova senha e entrar</button>
       <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Perdeu o código também? Fale com o Daniel: ele gera um código novo para você pelo painel.</p>
     </form>`;
   } else {
     form = `<form id="auth-form" data-mode="login">
       <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
-      <div class="field"><label class="lb">Senha *</label><input class="in" name="password" type="password" required autocomplete="current-password"></div>
+      ${passField("Senha *", "password", 'required autocomplete="current-password"')}
       <button class="btn" type="submit" style="width:100%;padding:15px">Entrar</button>
     </form>`;
   }
@@ -581,9 +600,9 @@ async function bootPortal() {
 }
 
 /* ================= ADM PORTAL ================= */
-const adm = { tab: "pendente", data: null, recovery: null };
+const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: null, ratingsFor: null };
 const ADM_TABS = [
-  ["pendente", "Pendente"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
+  ["inicio", "Início"], ["pendente", "Pendente"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
   ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"],
   ["reportes", "Reportes"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
 ];
@@ -638,10 +657,96 @@ function admCard(it) {
         <button class="btn small ghost" data-act="featureEditorial" data-id="${it.id}">Destaque editorial</button>
         ${it.featuredActive ? `<button class="btn small gray" data-act="unfeature" data-id="${it.id}">Tirar destaque</button>` : ""}
         <button class="btn small ${it.tested ? "" : "gray"}" data-act="tested" data-id="${it.id}" data-v="${it.tested ? "0" : "1"}">${it.tested ? "Testado pelo MUNDO APP ✓" : "Marcar Testado pelo MUNDO APP"}</button>` : ""}
+      <button class="btn small" data-edit-adm="${it.id}">Editar projeto</button>
+      <button class="btn small ghost" data-ratings="${it.id}">Avaliações (${it.rating ? it.rating.count : 0})</button>
       <button class="btn small gray" data-act="price" data-id="${it.id}">Preço: ${esc(priceLabel(it))}</button>
       <button class="btn small danger" data-act="delete" data-id="${it.id}">Excluir</button>
     </div>
+    ${adm.ratingsFor === it.id ? ratingsPanel(it) : ""}
   </div>`;
+}
+function ratingsPanel(it) {
+  const entries = (adm.data.ratingsDetail && adm.data.ratingsDetail[it.id]) || [];
+  if (!entries.length) return `<div class="info" style="margin-top:12px">Este projeto ainda não tem avaliações.</div>`;
+  const dist = [5, 4, 3, 2, 1].map((n) => `${n}★: ${entries.filter((e) => e.stars === n).length}`).join(" · ");
+  return `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
+    <b>Avaliações reais: ${entries.length}</b> <span style="color:var(--mut)">(${dist})</span>
+    ${entries.map((e) => `<div class="info">${"★".repeat(e.stars)}${"☆".repeat(5 - e.stars)} · ${esc(e.deviceLabel)}
+      <button class="btn small danger" data-del-rating="${it.id}" data-device="${esc(e.device)}" style="padding:4px 12px;font-size:12.5px;margin-left:8px">Apagar</button></div>`).join("")}
+    <div class="adm-btns"><button class="btn small danger" data-clear-ratings="${it.id}">Apagar todas as avaliações</button></div>
+  </div>`;
+}
+function admDashboard() {
+  const st = adm.data.stats || {};
+  const d = adm.data;
+  const card = (label, value, tab) => `<button class="stat" ${tab ? `data-goto="${tab}"` : ""}><b>${value == null ? 0 : value}</b><span>${label}</span></button>`;
+  return `
+  <div class="adm-card" style="background:linear-gradient(135deg,#084aab,#1293e8);color:#fff;border:0">
+    <b style="font-size:17px">Controle total do MUNDO APP</b>
+    <div class="info" style="color:#dbeafe">Só você, Daniel, acessa este painel. Aqui você aprova, edita, destaca, pausa e exclui qualquer projeto, gerencia desenvolvedores, avaliações, reportes, preços e Pix.</div>
+    <div class="adm-btns">
+      <button class="btn small" id="install-adm-top" style="background:var(--yellow);color:#4a3200">Instalar painel ADM</button>
+      <button class="btn small ghost" data-goto="pendente">Ver pendentes (${st.pendentes || 0})</button>
+    </div>
+    <div class="info" style="color:#bfdbfe;font-size:13px">Se o botão não abrir a instalação: no Chrome, três pontinhos → <b>Adicionar à tela inicial</b>. O painel instala separado do app, direto neste endereço.</div>
+  </div>
+  <div class="stats">
+    ${card("Projetos no total", st.total, "todos")}
+    ${card("Pendentes de aprovação", st.pendentes, "pendente")}
+    ${card("Na vitrine", st.aprovados, "aprovado")}
+    ${card("Destaques ativos", st.destaques, "destaque")}
+    ${card("Pausados", st.pausados, "pausado")}
+    ${card("Rejeitados", st.rejeitados, "rejeitados")}
+    ${card("Jogos", st.jogos, "todos")}
+    ${card("Aplicativos", st.apps, "todos")}
+    ${card("Desenvolvedores", st.desenvolvedores, "desenvolvedores")}
+    ${card("Avaliações recebidas", st.avaliacoes, "todos")}
+    ${card("Reportes abertos", st.reportesAbertos, "reportes")}
+    ${card("Vagas de destaque livres", d.radar ? d.radar.livres + " de " + d.radar.vagas : 0, "ajustes")}
+  </div>
+  <div class="adm-card"><b>Atalhos rápidos</b>
+    <div class="adm-btns">
+      <button class="btn small ghost" data-goto="todos">Todos os projetos</button>
+      <button class="btn small ghost" data-goto="desenvolvedores">Desenvolvedores</button>
+      <button class="btn small ghost" data-goto="reportes">Reportes</button>
+      <button class="btn small ghost" data-goto="ajustes">Preços, Pix, backup e senha</button>
+    </div></div>`;
+}
+function admEditForm(it) {
+  const cats = adm.data.categories || [];
+  const sel = (a, b) => a === b ? " selected" : "";
+  return `<div class="adm-card">
+    <b style="font-size:17px">Editar projeto: ${esc(it.name)}</b>
+    <div class="info">Você pode mudar tudo aqui. Status, destaque, Pix e selo Testado continuam nos botões do projeto.
+    ${it.ownerName ? `<br><span>Desenvolvedor dono:</span> ${esc(it.ownerName)}${it.ownerEmail ? " · " + esc(it.ownerEmail) : ""}` : ""}</div>
+    <div id="adm-edit-err" style="margin-top:12px"></div>
+    <form id="adm-edit-form" data-id="${it.id}" style="margin-top:6px">
+      <div class="field"><label class="lb">Tipo</label>
+        <select class="in" name="type"><option value="jogo"${sel("jogo", it.type)}>Jogo</option><option value="app"${sel("app", it.type)}>Aplicativo</option></select></div>
+      <div class="field"><label class="lb">Nome *</label><input class="in" name="name" required maxlength="80" value="${esc(it.name)}"></div>
+      <div class="field"><label class="lb">Criador</label><input class="in" name="creator" maxlength="60" value="${esc(it.creator)}"></div>
+      <div class="field"><label class="lb">Categoria</label>
+        <select class="in" name="category">${cats.map((c) => `<option${sel(c, it.category)}>${esc(c)}</option>`).join("")}</select></div>
+      <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200">${esc(it.desc || "")}</textarea></div>
+      <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" value="${esc(it.cover)}"></div>
+      <div class="field"><label class="lb">Galeria <small>(links de imagens, um por linha)</small></label>
+        <textarea class="in" name="gallery">${esc((it.gallery || []).join("\n"))}</textarea></div>
+      <div class="field"><label class="lb">Preço</label>
+        <select class="in" name="priceType"><option value="gratis"${sel("gratis", it.priceType)}>Grátis</option><option value="pago"${sel("pago", it.priceType)}>Pago</option></select></div>
+      <div class="field"><label class="lb">Preço (R$) <small>se for pago</small></label><input class="in" name="price" inputmode="decimal" value="${esc(it.price || "")}"></div>
+      <div class="field"><label class="lb">Link do jogo/app *</label><input class="in" name="link" required inputmode="url" value="${esc(it.link)}"></div>
+      <div class="field"><label class="lb">Tipo de link</label>
+        <select class="in" name="linkType"><option value="web"${sel("web", it.linkType)}>Web</option><option value="apk"${sel("apk", it.linkType)}>APK</option><option value="externo"${sel("externo", it.linkType)}>Externo</option></select></div>
+      <div class="field"><label class="lb">Orientação</label>
+        <select class="in" name="orientation"><option${sel("Em pé", it.orientation)}>Em pé</option><option${sel("Deitado", it.orientation)}>Deitado</option><option${sel("Deitado ou em pé", it.orientation)}>Deitado ou em pé</option></select></div>
+      <div class="field"><label class="lb">Requisitos</label><input class="in" name="requirements" maxlength="200" value="${esc(it.requirements || "")}"></div>
+      <div class="field"><label class="lb">Plano</label>
+        <select class="in" name="plan"><option value="base"${sel("base", it.plan)}>Base</option><option value="d7"${sel("d7", it.plan)}>Destaque 7 dias</option><option value="d30"${sel("d30", it.plan)}>Destaque 30 dias</option></select></div>
+      <div class="field"><label class="lb">Contato do criador <small>(só você vê)</small></label><input class="in" name="contact" maxlength="200" value="${esc(it.contact || "")}"></div>
+      <div class="field"><label class="lb">Comprovante/link do Pix <small>(só você vê)</small></label><input class="in" name="pixProof" maxlength="500" value="${esc(it.pixProof || "")}"></div>
+      <button class="btn" type="submit" style="width:100%;padding:15px">Salvar alterações</button>
+      <button class="btn gray" type="button" id="adm-edit-cancel" style="width:100%;padding:14px;margin-top:10px">Cancelar</button>
+    </form></div>`;
 }
 async function admAction(id, action, extra) {
   try {
@@ -664,7 +769,12 @@ function renderAdm() {
   const pend = d.items.filter((i) => i.status === "pending").length;
   const reps = d.reports.filter((r) => r.status === "aberto").length;
   let main = "";
-  if (adm.tab === "reportes") {
+  if (adm.editing) {
+    const it = d.items.find((i) => i.id === adm.editing);
+    main = it ? admEditForm(it) : `<div class="empty">Projeto não encontrado.</div>`;
+  } else if (adm.tab === "inicio") {
+    main = admDashboard();
+  } else if (adm.tab === "reportes") {
     main = d.reports.length ? d.reports.slice().reverse().map((r) => `
       <div class="adm-card"><b>${esc(r.itemName)}</b> <span class="status ${r.status === "aberto" ? "pending" : "approved"}">${r.status}</span>
         <div class="info">${esc(r.reason)}${r.contact ? `<br><span>Contato:</span> ${esc(r.contact)}` : ""}<br><span>Em:</span> ${fmtDate(r.createdAt)}</div>
@@ -683,6 +793,7 @@ function renderAdm() {
         <div class="adm-btns">
           <button class="btn small ghost" data-dev-recovery="${u.id}">Gerar código de recuperação</button>
           <button class="btn small ${u.blocked ? "" : "danger"}" data-dev-block="${u.id}" data-v="${u.blocked ? "unblock" : "block"}">${u.blocked ? "Desbloquear conta" : "Bloquear conta"}</button>
+          <button class="btn small danger" data-dev-delete="${u.id}" data-name="${esc(u.name)}" data-count="${u.projectCount}">Excluir conta</button>
         </div>
       </div>`).join("")
       : `<div class="empty">Nenhum desenvolvedor cadastrado ainda. Quando criarem contas, aparecem aqui.</div>`);
@@ -703,7 +814,7 @@ function renderAdm() {
       </form></div>
     <div class="adm-card"><b>Instalar ADM na tela inicial</b>
       <div class="info">Fixe o painel no celular para abrir direto, sem passar pela vitrine. Se o aparelho não oferecer instalação, ele cria um atalho — funciona do mesmo jeito.</div>
-      <div class="adm-btns"><button class="btn small" id="install-adm">Instalar ADM na tela inicial</button></div>
+      <div class="adm-btns"><button class="btn small" id="install-adm">Instalar painel ADM</button></div>
       <div class="info"><span>Se não abrir a instalação:</span> no Chrome, toque nos <b>três pontinhos</b> → <b>Adicionar à tela inicial</b>.</div></div>
     <div class="adm-card"><b>Backup dos dados</b>
       <div class="info">Envios, avaliações, reportes, ajustes e sua senha ficam salvos neste servidor grátis. <b>Se o servidor reiniciar, esses dados podem se apagar</b> (os jogos do catálogo inicial nunca somem). Baixe o backup de vez em quando e guarde no celular; para voltar, restaure o arquivo aqui.</div>
@@ -713,27 +824,110 @@ function renderAdm() {
       </div></div>
     <div class="adm-card"><b>Trocar senha do painel</b>
       <form id="pass-form" style="margin-top:14px">
-        <div class="field"><label class="lb">Nova senha</label><input class="in" name="password" type="password" autocomplete="new-password" placeholder="Pelo menos 6 caracteres"></div>
+        ${passField("Nova senha", "password", 'autocomplete="new-password" placeholder="Pelo menos 6 caracteres"')}
+        ${passField("Repita a nova senha", "password2", 'autocomplete="new-password"')}
         <button class="btn gray" type="submit" style="width:100%;padding:14px">Trocar senha</button>
       </form></div>
     <div class="adm-card"><b>Sair</b>
       <div class="adm-btns"><button class="btn small danger" id="logout">Sair do painel</button></div></div>`;
   } else {
-    const list = admFilter(d.items);
-    main = list.length ? list.map(admCard).join("")
-      : `<div class="empty">Nada nesta lista ainda.</div>`;
+    let list = admFilter(d.items);
+    if (adm.search) {
+      const q = adm.search.toLowerCase();
+      list = list.filter((i) => (i.name + " " + i.creator + " " + i.category + " " + (i.ownerName || "") + " " + (i.ownerEmail || "")).toLowerCase().includes(q));
+    }
+    main = `<div class="search" style="margin:0 0 16px">${ICONS.search}<input id="adm-q" type="search" placeholder="Buscar projeto, criador, categoria ou desenvolvedor" value="${esc(adm.search)}" autocomplete="off"></div>`
+      + (list.length ? list.map(admCard).join("")
+        : `<div class="empty">${adm.search ? "Nenhum projeto encontrado para essa busca." : "Nada nesta lista ainda."}</div>`);
   }
 
   $("#app").innerHTML = `
   <div class="adm-head"><div class="wrap">
-    <h1>ADM MUNDO APP</h1>
-    <p>MUNDO APP · Radar: ${d.radar.livres} de ${d.radar.vagas} vagas de destaque livres</p>
+    <div style="display:flex;align-items:center;gap:12px">
+      <div style="flex:1;min-width:0">
+        <h1>ADM MUNDO APP</h1>
+        <p>Controle total · só você acessa · Radar: ${d.radar.livres} de ${d.radar.vagas} vagas livres</p>
+      </div>
+      <button class="btn small" id="install-adm-head" style="background:var(--yellow);color:#4a3200;flex:none">Instalar painel ADM</button>
+    </div>
   </div></div>
   <div class="tabs">${ADM_TABS.map(([k, label]) =>
     `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}</button>`).join("")}</div>
   <main><section><div class="wrap">${main}</div></section></main>`;
 
-  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; renderAdm(); });
+  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; renderAdm(); });
+  document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.goto; adm.editing = null; window.scrollTo(0, 0); renderAdm(); });
+  const installHead = $("#install-adm-head"), installTop = $("#install-adm-top");
+  const doInstall = () => tryInstall("No Chrome: três pontinhos → Adicionar à tela inicial. O painel instala separado, direto neste endereço.");
+  if (installHead) installHead.onclick = doInstall;
+  if (installTop) installTop.onclick = doInstall;
+  const admQ = $("#adm-q");
+  if (admQ) admQ.addEventListener("input", () => {
+    adm.search = admQ.value;
+    const pos = admQ.selectionStart;
+    renderAdm();
+    const nq = $("#adm-q"); if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); }
+  });
+  document.querySelectorAll("[data-edit-adm]").forEach((b) => b.onclick = () => { adm.editing = b.dataset.editAdm; window.scrollTo(0, 0); renderAdm(); });
+  const editCancel = $("#adm-edit-cancel");
+  if (editCancel) editCancel.onclick = () => { adm.editing = null; renderAdm(); };
+  const editForm = $("#adm-edit-form");
+  if (editForm) editForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(editForm);
+    const payload = {
+      id: editForm.dataset.id, action: "edit",
+      type: fd.get("type"), name: fd.get("name"), creator: fd.get("creator"), category: fd.get("category"),
+      desc: fd.get("desc"), cover: fd.get("cover"),
+      gallery: String(fd.get("gallery") || "").split(/\n+/).map((x) => x.trim()).filter(Boolean),
+      priceType: fd.get("priceType"), price: fd.get("price"), link: fd.get("link"), linkType: fd.get("linkType"),
+      orientation: fd.get("orientation"), requirements: fd.get("requirements"), plan: fd.get("plan"),
+      contact: fd.get("contact"), pixProof: fd.get("pixProof"),
+    };
+    try {
+      await api("/api/admin/item", { method: "POST", body: JSON.stringify(payload) });
+      adm.editing = null;
+      toast("Projeto atualizado!");
+      await loadAdm();
+    } catch (err) {
+      $("#adm-edit-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
+      window.scrollTo(0, 0);
+    }
+  };
+  document.querySelectorAll("[data-ratings]").forEach((b) => b.onclick = () => {
+    adm.ratingsFor = adm.ratingsFor === b.dataset.ratings ? null : b.dataset.ratings;
+    renderAdm();
+  });
+  document.querySelectorAll("[data-del-rating]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Apagar esta avaliação?")) return;
+    try {
+      await api("/api/admin/item", { method: "POST", body: JSON.stringify({ id: b.dataset.delRating, action: "deleteRating", device: b.dataset.device }) });
+      toast("Avaliação apagada.");
+      await loadAdm();
+    } catch (e) { toast(e.message); }
+  });
+  document.querySelectorAll("[data-clear-ratings]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Apagar TODAS as avaliações deste projeto?")) return;
+    try {
+      await api("/api/admin/item", { method: "POST", body: JSON.stringify({ id: b.dataset.clearRatings, action: "clearRatings" }) });
+      toast("Avaliações apagadas.");
+      await loadAdm();
+    } catch (e) { toast(e.message); }
+  });
+  document.querySelectorAll("[data-dev-delete]").forEach((b) => b.onclick = async () => {
+    const name = b.dataset.name, count = Number(b.dataset.count || 0);
+    if (!confirm(`Excluir a conta de ${name}? A pessoa perde o acesso e não consegue mais entrar.`)) return;
+    let mode = "keepProjects";
+    if (count > 0) {
+      mode = confirm(`${name} tem ${count} projeto(s).\n\nOK = excluir também os projetos dele.\nCancelar = manter os projetos (passam para você, Daniel).`)
+        ? "deleteProjects" : "keepProjects";
+    }
+    try {
+      const r = await api("/api/admin/developer", { method: "POST", body: JSON.stringify({ id: b.dataset.devDelete, action: "delete", mode }) });
+      toast(r.mode === "deleteProjects" ? "Conta e projetos excluídos." : "Conta excluída. Os projetos ficaram com você.");
+      await loadAdm();
+    } catch (e) { toast(e.message); }
+  });
   document.querySelectorAll("[data-act]").forEach((b) => b.onclick = () => {
     const { act, id } = b.dataset;
     if (act === "delete" && !confirm("Excluir este item do MUNDO APP?")) return;
@@ -785,8 +979,10 @@ function renderAdm() {
   const pf = $("#pass-form");
   if (pf) pf.onsubmit = async (e) => {
     e.preventDefault();
+    const pfd = new FormData(pf);
+    if (pfd.get("password") !== pfd.get("password2")) { toast("As senhas não são iguais. Confira com o olhinho."); return; }
     try {
-      await api("/api/admin/password", { method: "POST", body: JSON.stringify({ password: new FormData(pf).get("password") }) });
+      await api("/api/admin/password", { method: "POST", body: JSON.stringify({ password: pfd.get("password") }) });
       toast("Senha trocada!");
       pf.reset();
     } catch (err) { toast(err.message); }
@@ -824,10 +1020,9 @@ function renderLock(status) {
     <form id="lock-form">
       <div class="field"><label class="lb">E-mail do administrador</label>
         <input class="in" name="email" type="email" autocomplete="username" value="${esc(status.email)}" required></div>
-      <div class="field"><label class="lb">${setup ? "Crie sua senha" : "Senha"}</label>
-        <input class="in" name="password" type="password" autocomplete="${setup ? "new-password" : "current-password"}" required placeholder="${setup ? "Pelo menos 6 caracteres" : "Sua senha do painel"}"></div>
-      ${setup ? `<div class="field"><label class="lb">Repita a senha</label>
-        <input class="in" name="password2" type="password" autocomplete="new-password" required></div>` : ""}
+      ${passField(setup ? "Crie sua senha" : "Senha", "password", `autocomplete="${setup ? "new-password" : "current-password"}" required placeholder="${setup ? "Pelo menos 6 caracteres" : "Sua senha do painel"}"`)}
+      ${setup ? passField("Repita a senha", "password2", 'autocomplete="new-password" required') : ""}
+      <p class="sub" style="margin:-6px 0 16px;font-size:13.5px">Toque no olhinho para ver a senha e conferir se está certa. Só você, Daniel, tem acesso a este painel.</p>
       <button class="btn" type="submit" style="width:100%;padding:16px;font-size:16.5px">${setup ? "Criar senha e entrar" : "Entrar no painel"}</button>
     </form>
     <p class="sub" style="margin-top:22px;font-size:13.5px">MUNDO APP · criado por Daniel</p>
