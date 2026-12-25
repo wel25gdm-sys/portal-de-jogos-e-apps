@@ -552,3 +552,11 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   carrossel superior com respiro maior entre cards e espiada limpa,
   rodapé da ficha só com Reportar link quebrado (compartilhar apenas
   no botão Compartilhar). Cache app.js?v=43 / SW mundo-app-v43.
+
+- Vitrine visual (25/12 noite, v44): banner do carrossel preenchendo
+  o card na proporção da capa (1200/630, cover centrado, sem sobras),
+  próximo item com respiro lateral; Recomendados com miniaturas
+  quadradas maiores (76x76, cantos arredondados, cover centrado),
+  título/descrição legíveis e "Destaque" inteiro. Só visual da
+  Vitrine; cabeçalho/busca/filtros/barra inferior e detalhes intactos.
+  Cache app.js?v=44 / SW mundo-app-v44.
