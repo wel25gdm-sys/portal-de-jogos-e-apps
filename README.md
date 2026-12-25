@@ -325,3 +325,9 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   Pix ou hash de código alheio). Envio sem conta + código privado de
   acompanhamento/associação continua; aprovação manual no ADM e aviso
   de link externo mantidos. Cache app.js?v=22 / SW mundo-app-v22.
+- Ajuste fino visual (25/12): banner de destaque em aspect-ratio
+  1200/630 (proporção real das capas da Raposa e da Coroa), arte
+  inteira sem cortar texto do topo/base nem laterais; "Sortear outro"
+  alinhado na mesma linha do Jogar no Descobrir algo novo; botão
+  "Sou criador" oculto dentro da área de envio/cadastro/login do
+  criador. Cache app.js?v=24 / SW mundo-app-v24.

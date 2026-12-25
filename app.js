@@ -266,8 +266,16 @@ function discoverSection(items) {
   return `<section><div class="wrap"><div class="disc-card discover">
     <b>Descobrir algo novo</b>
     <p>Um projeto aprovado sorteado para você conhecer.</p>
-    ${chosen ? `<div class="list">${rowCard(chosen)}</div>` : ""}
-    <button class="btn small ${chosen ? "ghost" : ""}" data-discover>${chosen ? "Sortear outro" : "Sortear um projeto"}</button>
+    ${chosen ? `<div class="list"><div class="rowcard disc-rowcard">
+      <img class="ic" src="${esc(chosen.cover)}" alt="" loading="lazy" data-open="${chosen.id}" onerror="this.src='/icon-192.png'">
+      <div class="tt" data-open="${chosen.id}"><b>${esc(chosen.name)}</b>
+        <span>${creatorLink(chosen)} · ${esc(catLabel(chosen.category))} · ${ratingText(chosen)}</span></div>
+      ${badges(chosen)}
+      <div class="disc-actions">
+        <button class="btn small ghost" data-discover>Sortear outro</button>
+        <button class="btn small play-btn" data-play="${chosen.id}">${actionLabel(chosen)}</button>
+      </div>
+    </div></div>` : `<button class="btn small" data-discover>Sortear um projeto</button>`}
   </div></div></section>`;
 }
 function pickDiscover(pool) {
@@ -565,7 +573,7 @@ function renderPortal() {
   <header class="top"><div class="wrap">
     <div class="brand"><h1><img src="/logo-mundo-app.png?v=4" alt="MUNDO APP"></h1>
       <div class="brand-text"><b>MUNDO APP</b><span>Descubra. Jogue. Explore. · por Daniel</span></div>
-      <button type="button" class="sou-criador" id="creator-access">Sou criador${state.user && state.unread ? ` (${state.unread})` : ""}</button>
+      ${state.view === "enviar" || state.view === "conta" ? "" : `<button type="button" class="sou-criador" id="creator-access">Sou criador${state.user && state.unread ? ` (${state.unread})` : ""}</button>`}
     </div>
   </div></header>
   <div class="sticky-tools"><div class="wrap">${headerTools}</div></div>
