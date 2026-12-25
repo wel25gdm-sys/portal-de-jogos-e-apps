@@ -37,8 +37,27 @@ with open(os.path.join(OUT, "cover.js"), "w") as f:
     f.write("// push pelo conector do GitHub so aceita texto UTF-8.\n")
     f.write(f'module.exports = "{b64(bg)}";\n')
 
-# Icones: globo + anel amarelo + nome, recorte quadrado do centro.
-icon_src = im.crop((505, 0, 1215, 710))
+# Icones: globo + anel amarelo + nome INTEIROS e centralizados no quadrado.
+# O nome na arte e mais largo que alto; um recorte quadrado cortava as letras
+# (print do Daniel em 24/12). Entao recorta a logo inteira (com margem) e
+# encaixa no quadrado sobre degrade azul->branco, combinando com a arte.
+logo = im.crop((385, 0, 1285, 528))
+logo.paste((240, 248, 255), (0, 498, 30, 528))  # tampa a pontinha do controle no canto
+
+
+def icon(size):
+    top, bottom = (6, 110, 220), (235, 246, 255)
+    grad = Image.new("RGB", (1, size))
+    for y in range(size):
+        t = y / (size - 1)
+        grad.putpixel((0, y), tuple(round(top[i] + (bottom[i] - top[i]) * t) for i in range(3)))
+    bg = grad.resize((size, size))
+    h = round(size * logo.height / logo.width)
+    bg.paste(logo.resize((size, h), Image.LANCZOS), (0, (size - h) // 2))
+    return bg
+
+
+icon_src = icon(512)
 with open(os.path.join(OUT, "icons.js"), "w") as f:
     f.write("// Icones do MUNDO APP (globo com anel amarelo, da imagem de referencia\n")
     f.write("// oficial do Daniel), embutidos em base64 (push so aceita texto).\n")
