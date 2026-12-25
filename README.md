@@ -416,3 +416,17 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   virar botão chamativo; continua sumindo na área do criador). Contraste
   confortável mantido no Modo escuro suave grafite. Cache app.js?v=32 /
   SW mundo-app-v32.
+
+- Blindagem de contas/permissões (25/12): ADM e Criador desacoplados mesmo
+  com o mesmo e-mail — senhas, cookies e escopos de token independentes
+  (token de um no cookie do outro falha; login de um não autentica o
+  outro). Criador só lê/edita/exclui/vê métricas, destaques, avaliações e
+  avisos dos próprios projetos (owner conferido no servidor; role/owner/
+  status forjados no payload são ignorados). Visitante só recebe itens
+  aprovados e ativos por lista branca de campos públicos — sem contato,
+  comprovante Pix, dono, histórico, decisão nem hash/código; chave Pix só
+  para criador logado (fora do catálogo público). Botão Sair nos dois
+  painéis encerra a sessão de verdade: token invalidado no servidor via
+  sessionVersion (cookie antigo/copiado não reutiliza), push volta a
+  visitante e cada painel exige login separado. Cache app.js?v=33 /
+  SW mundo-app-v33.

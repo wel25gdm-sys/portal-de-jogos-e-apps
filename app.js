@@ -1199,6 +1199,8 @@ async function loadMyProjects() {
   state.dashboard = r.dashboard || null;
   state.notifications = r.notifications || [];
   state.unread = r.unread || 0;
+  // Chave Pix só chega para criador logado (catálogo público não traz).
+  if (r.settings && state.data) state.data.settings = { ...state.data.settings, ...r.settings };
 }
 
 function renderEnviar() {
@@ -1905,8 +1907,9 @@ function bindPortal() {
     if (sub) await api("/api/push/unbind", { method: "POST",
       body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
-    state.user = null; state.myProjects = []; state.dashboard = null; state.performance = null; state.notifications = []; state.unread = 0; state.creatorTab = "projetos"; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.view = "vitrine";
+    state.user = null; state.myProjects = []; state.dashboard = null; state.performance = null; state.notifications = []; state.unread = 0; state.creatorTab = "projetos"; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.view = "enviar";
     state.myProfile = null; state.profileFormOpen = false;
+    if (state.data && state.data.settings) delete state.data.settings.pixKey;
     toast("Você saiu da sua conta.");
     renderPortal();
   };

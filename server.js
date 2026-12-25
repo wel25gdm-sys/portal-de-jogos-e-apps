@@ -570,11 +570,25 @@ function recentStatsOf(id, now) {
   return { views, clicks };
 }
 function publicItem(it, now) {
-  const { contact, pixProof, ownerId, history, decision, everPublished, publishedVersion, claimHash, claimSalt, featuredRequest, ...pub } = it;
+  // Lista branca (blindagem 25/12/2026): visitante só recebe campos
+  // públicos, um a um. Contato, comprovante Pix, dono, histórico, decisão,
+  // hash/código de acompanhamento e qualquer campo interno novo nunca
+  // vazam por esquecimento de remover da lista negra.
   const embed = videoEmbed(it.video);
   const publishedAt = publishedAtOf(it);
   const dev = devInfoOf(it);
-  return { ...pub, version: it.version || "1.0.0", video: embed ? it.video : "",
+  return {
+    id: it.id, type: it.type, name: it.name, creator: it.creator,
+    category: it.category, desc: it.desc, cover: it.cover, icon: it.icon || "",
+    gallery: Array.isArray(it.gallery) ? it.gallery : [],
+    priceType: it.priceType, price: it.price, link: it.link,
+    linkType: it.linkType, orientation: it.orientation,
+    requirements: it.requirements, plan: it.plan,
+    status: it.status, paused: !!it.paused,
+    featured: !!it.featured, sponsored: !!it.sponsored,
+    featuredUntil: it.featuredUntil || null, tested: !!it.tested,
+    createdAt: it.createdAt, updatedAt: it.updatedAt || null,
+    version: it.version || "1.0.0", video: embed ? it.video : "",
     devSlug: dev.slug, devName: dev.name,
     videoEmbed: embed || "", lastUpdate: lastUpdateOf(it), publishedAt,
     isNew: !!publishedAt && (now - new Date(publishedAt)) >= 0 && (now - new Date(publishedAt)) <= 30 * 86400000,
@@ -1264,7 +1278,9 @@ function catalogVersion(now) {
   const items = allItems().filter((i) => i.status === "approved" && !i.paused)
     .map((i) => publicItem(i, now));
   return crypto.createHash("sha1").update(JSON.stringify({
-    items, settings: data.settings })).digest("hex").slice(0, 16);
+    items, settings: { price7: data.settings.price7,
+      price30: data.settings.price30, vagas: data.settings.vagas } }))
+    .digest("hex").slice(0, 16);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -1311,9 +1327,11 @@ const server = http.createServer(async (req, res) => {
         items,
         categories: CATEGORIES,
         categoryCatalog: CATEGORY_CATALOG,
+        // Chave Pix não vai para visitante: só criador logado recebe
+        // (em /api/dev/projects), para pagar o destaque.
         settings: {
           price7: data.settings.price7, price30: data.settings.price30,
-          pixKey: data.settings.pixKey, vagas: data.settings.vagas,
+          vagas: data.settings.vagas,
         },
         radar: { vagas: data.settings.vagas, ocupadas, livres: Math.max(0, data.settings.vagas - ocupadas) },
       });
@@ -1482,11 +1500,12 @@ const server = http.createServer(async (req, res) => {
       // Logout: o aparelho volta a ser visitante (só novidades públicas),
       // sem continuar recebendo avisos privados da conta que saiu.
       const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Entre na Área do criador." });
       const b = await readBody(req);
       const endpoint = clean(b && b.endpoint, 1000);
       let changed = false;
       for (const sub of data.pushSubscriptions || []) {
-        if (sub.endpoint === endpoint && (!user || sub.userId === user.id)) {
+        if (sub.endpoint === endpoint && sub.userId === user.id) {
           sub.audience = "visitor"; sub.userId = null; sub.updatedAt = now.toISOString();
           changed = true;
         }
@@ -1625,7 +1644,21 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, user: publicUser(user) });
     }
     if (p === "/api/auth/logout" && req.method === "POST") {
-      res.setHeader("Set-Cookie", "mundo_dev=; Path=/; HttpOnly; Max-Age=0");
+      // Sair de verdade: invalida o token no servidor (sessionVersion),
+      // então cookie copiado/antigo não entra mais; push do aparelho
+      // volta a visitante. Não mexe na sessão ADM (separada).
+      const user = currentDeveloper(req);
+      if (user) {
+        user.sessionVersion = (user.sessionVersion || 0) + 1;
+        for (const sub of data.pushSubscriptions || []) {
+          if (sub.userId === user.id) {
+            sub.audience = "visitor"; sub.userId = null;
+            sub.updatedAt = now.toISOString();
+          }
+        }
+        await save();
+      }
+      res.setHeader("Set-Cookie", "mundo_dev=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
       return sendJson(res, 200, { ok: true });
     }
     if (p === "/api/auth/recover" && req.method === "POST") {
@@ -1766,6 +1799,8 @@ const server = http.createServer(async (req, res) => {
         .slice().reverse().slice(0, 50).map(publicNotification);
       return sendJson(res, 200, { user: publicUser(user), projects, dashboard, performance, notifications,
         profile: profileOf(user),
+        settings: { price7: data.settings.price7, price30: data.settings.price30,
+          pixKey: data.settings.pixKey, vagas: data.settings.vagas },
         unread: unreadCountOf(user.id) });
     }
     if ((p === "/api/dev/project/update" || p === "/api/dev/project/delete") && req.method === "POST") {
@@ -2143,7 +2178,9 @@ const server = http.createServer(async (req, res) => {
       if (!deviceHash)
         return sendJson(res, 400, { error: "Não consegui identificar este aparelho para registrar a denúncia. Recarregue a página e tente de novo." });
       const review = (data.reviews || []).find((r) => r.id === b.reviewId && r.status !== "hidden");
-      if (!review) return sendJson(res, 404, { error: "Comentário não encontrado." });
+      const reviewItem = review && allItems().find((i) => i.id === review.itemId &&
+        i.status === "approved" && !i.paused);
+      if (!review || !reviewItem) return sendJson(res, 404, { error: "Comentário não encontrado." });
       const targetReply = b.target === "reply";
       if (targetReply && (!review.reply || !review.reply.text || review.reply.status === "hidden"))
         return sendJson(res, 404, { error: "Resposta não encontrada." });
@@ -2168,8 +2205,10 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/api/report" && req.method === "POST") {
       const b = await readBody(req);
-      const item = allItems().find((i) => i.id === b.id);
-      if (!item || !clean(b.reason, 500)) return sendJson(res, 400, { error: "Escreva o motivo do reporte." });
+      const item = allItems().find((i) => i.id === b.id &&
+        i.status === "approved" && !i.paused);
+      if (!item) return sendJson(res, 404, { error: "Projeto não disponível." });
+      if (!clean(b.reason, 500)) return sendJson(res, 400, { error: "Escreva o motivo do reporte." });
       data.reports.push({
         id: "rep-" + Date.now().toString(36), itemId: item.id, itemName: item.name,
         reason: clean(b.reason, 500), contact: clean(b.contact, 200),
@@ -2208,7 +2247,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
     if (p === "/api/admin/logout" && req.method === "POST") {
-      res.setHeader("Set-Cookie", "portal_adm=; Path=/; HttpOnly; Max-Age=0");
+      // Sair de verdade: invalida o token ADM no servidor
+      // (sessionVersion), cookie antigo/copiado não entra mais.
+      // Não mexe na sessão de criador (separada, mesmo e-mail ou não).
+      if (isAdmin(req)) {
+        data.admin.sessionVersion = (data.admin.sessionVersion || 0) + 1;
+        await save();
+      }
+      res.setHeader("Set-Cookie", "portal_adm=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
       return sendJson(res, 200, { ok: true });
     }
 
