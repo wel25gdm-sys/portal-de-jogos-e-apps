@@ -250,7 +250,7 @@ function ratingOf(id) {
   return { avg: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, count: vals.length };
 }
 function publicItem(it, now) {
-  const { contact, pixProof, ownerId, history, ...pub } = it;
+  const { contact, pixProof, ownerId, history, decision, ...pub } = it;
   return { ...pub, version: it.version || "1.0.0", featuredActive: featuredActive(it, now), rating: ratingOf(it.id) };
 }
 // Etapa 2: histórico por projeto, notificações do dono e estatísticas reais.
@@ -258,9 +258,11 @@ function statsOf(id) {
   const st = data.itemStats[id] || {};
   return { views: st.views || 0, clicks: st.clicks || 0 };
 }
-function addHistory(item, type, label, by) {
+function addHistory(item, type, label, by, reason) {
   if (!Array.isArray(item.history)) item.history = [];
-  item.history.push({ type, label, by: by || "", at: new Date().toISOString() });
+  const entry = { type, label, by: by || "", at: new Date().toISOString() };
+  if (reason) entry.reason = reason;
+  item.history.push(entry);
   if (item.history.length > 100) item.history = item.history.slice(-100);
 }
 function notifyOwner(item, type, title, message) {
@@ -533,6 +535,7 @@ const server = http.createServer(async (req, res) => {
       const dashboard = {
         total: projects.length,
         pendentes: projects.filter((i) => i.status === "pending").length,
+        emCorrecao: projects.filter((i) => i.status === "changes_requested").length,
         aprovados: projects.filter((i) => i.status === "approved" && !i.paused).length,
         recusados: projects.filter((i) => i.status === "rejected").length,
         pausados: projects.filter((i) => i.paused && i.status === "approved").length,
@@ -577,20 +580,24 @@ const server = http.createServer(async (req, res) => {
       if (err) return sendJson(res, 400, { error: err });
       if (!fields.gallery.length) fields.gallery = [fields.cover];
       const wasApproved = current.status === "approved";
+      const resubmitting = current.status === "changes_requested" || current.status === "rejected";
       const it = { ...current, ...fields, ownerId: user.id, updatedAt: now.toISOString() };
       if (fields.plan !== current.plan) it.pixConfirmed = false;
-      if (wasApproved) {
-        // Edição de projeto aprovado volta para aprovação, protegendo a vitrine.
+      if (wasApproved || resubmitting) {
+        // Edição de aprovado volta para aprovação (protege a vitrine);
+        // correção de recusado/em correção é reenviada para nova análise.
         it.status = "pending"; it.paused = false;
         it.featured = false; it.sponsored = false; it.featuredUntil = null;
       }
-      addHistory(it, "editado", wasApproved
+      addHistory(it, resubmitting ? "reenviado" : "editado", wasApproved
         ? "Você editou o projeto; ele voltou para Pendente aguardando aprovação."
-        : "Você editou o projeto.", "desenvolvedor");
+        : resubmitting
+          ? "Você corrigiu e reenviou o projeto para nova análise do Daniel."
+          : "Você editou o projeto.", "desenvolvedor");
       if (fields.version !== (current.version || "1.0.0"))
         addHistory(it, "versao", `Versão atualizada para ${fields.version}.`, "desenvolvedor");
       data.items[idx] = it; await save();
-      return sendJson(res, 200, { ok: true, backToPending: wasApproved, project: { ...it, stats: statsOf(it.id), featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
+      return sendJson(res, 200, { ok: true, backToPending: wasApproved, resubmitted: resubmitting, project: { ...it, stats: statsOf(it.id), featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
     }
 
     if (p === "/api/submit" && req.method === "POST") {
@@ -606,7 +613,7 @@ const server = http.createServer(async (req, res) => {
         ...fields, ownerId: user.id,
         status: "pending", paused: false, featured: false, featuredUntil: null,
         sponsored: false, pixConfirmed: false, tested: false,
-        history: [], createdAt: now.toISOString(),
+        decision: null, history: [], createdAt: now.toISOString(),
       };
       addHistory(item, "enviado", `Projeto enviado para aprovação (versão ${item.version}).`, "desenvolvedor");
       data.items.push(item); await save();
@@ -721,8 +728,9 @@ const server = http.createServer(async (req, res) => {
         const stats = {
           total: items.length,
           pendentes: items.filter((i) => i.status === "pending").length,
+          emCorrecao: items.filter((i) => i.status === "changes_requested").length,
           aprovados: items.filter((i) => i.status === "approved" && !i.paused).length,
-          pausados: items.filter((i) => i.paused && i.status !== "rejected").length,
+          pausados: items.filter((i) => i.paused && i.status === "approved").length,
           rejeitados: items.filter((i) => i.status === "rejected").length,
           destaques: ocupadas,
           jogos: items.filter((i) => i.type === "jogo").length,
@@ -746,18 +754,35 @@ const server = http.createServer(async (req, res) => {
         if (!current) return sendJson(res, 404, { error: "Item não encontrado." });
         const it = { ...current };
         const action = b.action;
+        // Análise de projetos: recusar e solicitar alterações exigem motivo
+        // escrito (o desenvolvedor lê o motivo e corrige). Aprovar aceita
+        // observação opcional no mesmo campo.
+        const reason = clean(b.reason, 1000);
+        if ((action === "reject" || action === "requestChanges") && reason.length < 3)
+          return sendJson(res, 400, { error: action === "reject"
+            ? "Escreva o motivo da recusa. O desenvolvedor precisa saber o que corrigir."
+            : "Escreva o que precisa ser alterado. O desenvolvedor precisa saber o que corrigir." });
         if (action === "approve") {
           const querDestaquePago = it.plan !== "base";
           if (querDestaquePago && !it.pixConfirmed && b.pixConfirmed !== true)
             return sendJson(res, 400, { error: "Confirme o Pix recebido antes de aprovar com destaque pago." });
           if (b.pixConfirmed === true) it.pixConfirmed = true;
           it.status = "approved"; it.paused = false;
+          it.decision = { type: "approved", reason, at: now.toISOString(), by: "administrador" };
           if (querDestaquePago) {
             const dias = it.plan === "d30" ? 30 : 7;
             it.sponsored = true; it.featured = false;
             it.featuredUntil = new Date(Date.now() + dias * 86400000).toISOString();
           }
-        } else if (action === "reject") it.status = "rejected";
+        } else if (action === "reject") {
+          it.status = "rejected"; it.paused = false;
+          it.featured = false; it.sponsored = false; it.featuredUntil = null;
+          it.decision = { type: "rejected", reason, at: now.toISOString(), by: "administrador" };
+        } else if (action === "requestChanges") {
+          it.status = "changes_requested"; it.paused = false;
+          it.featured = false; it.sponsored = false; it.featuredUntil = null;
+          it.decision = { type: "changes_requested", reason, at: now.toISOString(), by: "administrador" };
+        }
         else if (action === "pause") it.paused = true;
         else if (action === "unpause") it.paused = false;
         else if (action === "confirmPix") it.pixConfirmed = true;
@@ -811,8 +836,9 @@ const server = http.createServer(async (req, res) => {
         } else return sendJson(res, 400, { error: "Ação desconhecida." });
 
         const EVENTOS = {
-          approve: ["aprovado", "Projeto aprovado pelo Daniel e publicado na vitrine.", "Projeto aprovado! 🎉", `Seu projeto "${it.name}" foi aprovado e já está na vitrine do MUNDO APP.`],
-          reject: ["recusado", "Projeto recusado pelo Daniel.", "Projeto recusado", `Seu projeto "${it.name}" não foi aprovado desta vez. Você pode corrigir e editar — ao salvar, ele volta para aprovação.`],
+          approve: ["aprovado", "Projeto aprovado pelo Daniel e publicado na vitrine." + (reason ? ` Observação: ${reason}` : ""), "Projeto aprovado! 🎉", `Seu projeto "${it.name}" foi aprovado e já está na vitrine do MUNDO APP.` + (reason ? ` Observação do Daniel: ${reason}` : "")],
+          reject: ["recusado", `Projeto recusado pelo Daniel. Motivo: ${reason}`, "Projeto recusado", `Seu projeto "${it.name}" foi recusado. Motivo do Daniel: ${reason} Corrija no seu painel e reenvie para nova análise.`],
+          requestChanges: ["correcao", `Daniel solicitou alterações. O que corrigir: ${reason}`, "Alterações solicitadas ✏️", `O Daniel analisou "${it.name}" e pediu alterações antes de aprovar: ${reason} Corrija no seu painel e reenvie para nova análise.`],
           pause: ["pausado", "Projeto pausado pelo Daniel (link em verificação).", "Projeto pausado", `Seu projeto "${it.name}" foi pausado pelo Daniel para verificação do link.`],
           unpause: ["reativado", "Projeto reativado pelo Daniel.", "Projeto reativado! 🎉", `Seu projeto "${it.name}" voltou para a vitrine do MUNDO APP.`],
           feature7: ["destaque", "Destaque de 7 dias ativado pelo Daniel.", "Destaque ativado! ⭐", `Seu projeto "${it.name}" entrou em destaque por 7 dias.`],
@@ -824,7 +850,8 @@ const server = http.createServer(async (req, res) => {
         };
         const ev = EVENTOS[action];
         if (ev) {
-          addHistory(it, ev[0], ev[1], "administrador");
+          const decisionReason = ["approve", "reject", "requestChanges"].includes(action) ? reason : "";
+          addHistory(it, ev[0], ev[1], "administrador", decisionReason || undefined);
           if (ev[2]) notifyOwner(it, ev[0], ev[2], ev[3]);
         }
         const idx = data.items.findIndex((i) => i.id === it.id);

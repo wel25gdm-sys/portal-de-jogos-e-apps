@@ -237,7 +237,7 @@ function renderConta() {
   }
   if (state.user) {
     const list = state.myProjects;
-    const d = state.dashboard || { total: list.length, pendentes: 0, aprovados: 0, recusados: 0, pausados: 0, visualizacoes: 0, cliques: 0 };
+    const d = state.dashboard || { total: list.length, pendentes: 0, emCorrecao: 0, aprovados: 0, recusados: 0, pausados: 0, visualizacoes: 0, cliques: 0 };
     const stat = (label, value) => `<div class="stat"><b>${value || 0}</b><span>${label}</span></div>`;
     const notifs = state.notifications || [];
     return `<section><div class="wrap">
@@ -254,6 +254,7 @@ function renderConta() {
       <div class="stats">
         ${stat("Projetos no total", d.total)}
         ${stat("Aguardando aprovação", d.pendentes)}
+        ${stat("Em correção", d.emCorrecao)}
         ${stat("Aprovados na vitrine", d.aprovados)}
         ${stat("Recusados", d.recusados)}
         ${stat("Pausados", d.pausados)}
@@ -280,24 +281,29 @@ function renderConta() {
             ${statusBadge(it)}
           </div>
           <div class="info">
-            ${it.status === "pending" ? "Aguardando aprovação do Daniel para aparecer na vitrine."
-              : it.status === "rejected" ? "Não foi aprovado. Você pode corrigir e editar — ao salvar, volta para aprovação."
+            ${it.status === "pending" ? "Aguardando análise do Daniel para aparecer na vitrine."
+              : it.status === "changes_requested" ? "O Daniel pediu alterações. Corrija pelo motivo abaixo e reenvie para nova análise."
+              : it.status === "rejected" ? "Foi recusado. Corrija pelo motivo abaixo e reenvie para nova análise."
               : it.paused ? "Pausado pelo Daniel (link em verificação)."
-              : "Na vitrine do MUNDO APP."}
+              : "Aprovado e na vitrine do MUNDO APP."}
             <br><span>Versão:</span> ${esc(it.version || "1.0.0")}
             <br><span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0}
             ${it.featuredActive ? `<br><span>Destaque:</span> ${it.sponsored ? "Patrocinado até " + fmtDate(it.featuredUntil) : "Editorial"}` : ""}
             <br><span>Plano:</span> ${it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base"}
           </div>
+          ${it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
+            ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que o Daniel pediu para corrigir"}:</b><br>${esc(it.decision.reason)}<br><span style="font-size:12.5px">${fmtDateTime(it.decision.at)}</span></div>`
+            : it.decision && it.decision.reason && it.status === "approved"
+              ? `<div class="decision-box approved"><b>Observação do Daniel na aprovação:</b><br>${esc(it.decision.reason)}</div>` : ""}
           <div class="adm-btns">
-            <button class="btn small ghost" data-edit="${it.id}">Editar</button>
+            <button class="btn small ${it.status === "changes_requested" || it.status === "rejected" ? "" : "ghost"}" data-edit="${it.id}">${it.status === "changes_requested" || it.status === "rejected" ? "Corrigir e reenviar" : "Editar"}</button>
             <button class="btn small ghost" data-history="${it.id}">${state.historyFor === it.id ? "Fechar histórico" : "Histórico"}</button>
             <button class="btn small danger" data-del="${it.id}">Excluir</button>
           </div>
           ${state.historyFor === it.id ? `<div class="hist">
             <b>Histórico de atualizações</b>
             ${(it.history && it.history.length) ? it.history.map((h) =>
-              `<div class="hist-item"><span>${fmtDateTime(h.at)}</span>${esc(h.label)}</div>`).join("")
+              `<div class="hist-item"><span>${fmtDateTime(h.at)}</span>${esc(h.label)}${h.reason ? `<br><b>Motivo:</b> ${esc(h.reason)}` : ""}</div>`).join("")
               : `<div class="hist-item">Nenhum evento registrado ainda. Envios, edições e decisões do Daniel aparecem aqui com data.</div>`}
           </div>` : ""}
         </div>`).join("")
@@ -373,8 +379,12 @@ function renderProjectForm(it) {
     <p style="color:var(--mut);line-height:1.55;margin-top:0">${it
       ? (it.status === "approved"
         ? "Ao salvar, o projeto <b>volta para Pendente</b> e sai da vitrine até o Daniel aprovar de novo."
-        : "Salve as correções. O projeto continua aguardando a aprovação do Daniel.")
+        : it.status === "changes_requested" || it.status === "rejected"
+          ? "Corrija o que o Daniel apontou abaixo e toque em <b>Corrigir e reenviar</b>: o projeto volta para <b>Pendente</b> e passa por nova análise."
+          : "Salve as correções. O projeto continua aguardando a análise do Daniel.")
       : "Preencha e envie. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação do Daniel."} Contato e comprovante ficam só no painel dele, nunca públicos.</p>
+    ${it && it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
+      ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}" style="margin-bottom:16px"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que o Daniel pediu para corrigir"}:</b><br>${esc(it.decision.reason)}</div>` : ""}
     <div id="send-err"></div>
     <form id="send-form" data-edit-id="${it ? esc(it.id) : ""}" data-type="${type}" data-price="${priceType}" data-plan="${plan}">
       <div class="field"><label class="lb">O que você está enviando?</label>
@@ -416,7 +426,7 @@ function renderProjectForm(it) {
       </div>
       <div class="field"><label class="lb">Seu contato <small>(WhatsApp ou e-mail — só o Daniel vê)</small></label><input class="in" name="contact" maxlength="200" value="${esc(v.contact || state.user.email)}"></div>
       <div class="field"><label class="lb">Comprovante/link do Pix <small>(se escolheu destaque — só o Daniel vê)</small></label><input class="in" name="pixProof" maxlength="500" value="${esc(v.pixProof || "")}"></div>
-      <button class="btn" style="width:100%;padding:16px;font-size:16.5px" type="submit">${it ? "Salvar alterações" : "Enviar para aprovação"}</button>
+      <button class="btn" style="width:100%;padding:16px;font-size:16.5px" type="submit">${it ? (it.status === "changes_requested" || it.status === "rejected" ? "Corrigir e reenviar para análise" : "Salvar alterações") : "Enviar para aprovação"}</button>
       ${it ? `<button class="btn gray" type="button" id="cancel-edit" style="width:100%;padding:14px;margin-top:10px">Cancelar e voltar para minha área</button>` : ""}
     </form>
   </div></section>`;
@@ -630,7 +640,8 @@ function bindPortal() {
         await loadCatalog().catch(() => {});
         state.view = "conta";
         toast(editId
-          ? (r.backToPending ? "Alterações salvas! O projeto voltou para aprovação do Daniel." : "Alterações salvas!")
+          ? (r.resubmitted ? "Corrigido e reenviado! O projeto voltou para Pendente, aguardando nova análise do Daniel."
+            : r.backToPending ? "Alterações salvas! O projeto voltou para aprovação do Daniel." : "Alterações salvas!")
           : "Enviado! Seu projeto entrou como Pendente, aguardando aprovação.");
         window.scrollTo(0, 0);
         renderPortal();
@@ -660,15 +671,16 @@ async function bootPortal() {
 }
 
 /* ================= ADM PORTAL ================= */
-const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: null, ratingsFor: null };
+const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: null, ratingsFor: null, analyzing: null };
 const ADM_TABS = [
-  ["inicio", "Início"], ["pendente", "Pendente"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
+  ["inicio", "Início"], ["pendente", "Pendente"], ["correcao", "Em correção"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
   ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"],
   ["reportes", "Reportes"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
 ];
 function admFilter(items) {
   switch (adm.tab) {
     case "pendente": return items.filter((i) => i.status === "pending");
+    case "correcao": return items.filter((i) => i.status === "changes_requested");
     case "aprovado": return items.filter((i) => i.status === "approved" && !i.paused);
     case "destaque": return items.filter((i) => i.featuredActive);
     case "pausado": return items.filter((i) => i.paused && i.status !== "rejected");
@@ -678,7 +690,8 @@ function admFilter(items) {
 }
 function statusBadge(it) {
   if (it.status === "pending") return '<span class="status pending">Pendente</span>';
-  if (it.status === "rejected") return '<span class="status rejected">Rejeitado</span>';
+  if (it.status === "changes_requested") return '<span class="status correction">Em correção</span>';
+  if (it.status === "rejected") return '<span class="status rejected">Recusado</span>';
   if (it.paused) return '<span class="status paused">Pausado</span>';
   return '<span class="status approved">Aprovado</span>';
 }
@@ -709,10 +722,10 @@ function admCard(it) {
       <br><span>Versão:</span> ${esc(it.version || "1.0.0")} · <span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0}
       <br><span>Enviado em:</span> ${fmtDate(it.createdAt)}
     </div>
+    ${it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
+      ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}"><b>${it.status === "rejected" ? "Motivo da recusa" : "Alterações solicitadas"}:</b> ${esc(it.decision.reason)}</div>` : ""}
     <div class="adm-btns">
-      ${it.status === "pending" ? `<button class="btn small" data-act="approve" data-id="${it.id}">Aprovar</button>
-        <button class="btn small danger" data-act="reject" data-id="${it.id}">Rejeitar</button>` : ""}
-      ${it.status === "rejected" ? `<button class="btn small" data-act="approve" data-id="${it.id}">Aprovar</button>` : ""}
+      <button class="btn small" data-analyze="${it.id}">🔎 Analisar projeto</button>
       ${it.plan !== "base" && !it.pixConfirmed ? `<button class="btn small ghost" data-act="confirmPix" data-id="${it.id}">Confirmar Pix recebido</button>` : ""}
       ${it.status === "approved" && !it.paused ? `<button class="btn small gray" data-act="pause" data-id="${it.id}">Pausar link quebrado</button>` : ""}
       ${it.paused && it.status === "approved" ? `<button class="btn small" data-act="unpause" data-id="${it.id}">Reativar</button>` : ""}
@@ -741,6 +754,76 @@ function ratingsPanel(it) {
     <div class="adm-btns"><button class="btn small danger" data-clear-ratings="${it.id}">Apagar todas as avaliações</button></div>
   </div>`;
 }
+function admAnalysis(it) {
+  const planTxt = it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base";
+  const linkTxt = it.linkType === "apk" ? "APK (baixar Android)" : it.linkType === "externo" ? "Externo (loja/site)" : "Web (abre no navegador)";
+  const gal = (it.gallery && it.gallery.length) ? it.gallery : [it.cover];
+  const kv = (label, value) => `<div><small>${label}</small><b>${value}</b></div>`;
+  const pixProof = it.pixProof
+    ? (/^https?:\/\//.test(it.pixProof)
+      ? `<a href="${esc(it.pixProof)}" target="_blank" rel="noopener">${esc(it.pixProof)}</a>` : esc(it.pixProof))
+    : "—";
+  return `<div class="adm-card">
+    <button class="btn small gray" id="analysis-back">← Voltar para a lista</button>
+    <div style="display:flex;align-items:flex-start;gap:10px;margin-top:14px">
+      <b style="font-size:20px;flex:1;min-width:0">Análise: ${esc(it.name)}</b>${statusBadge(it)}
+    </div>
+    <div style="margin-top:6px">${badges(it)}</div>
+    <img class="analysis-cover" style="margin-top:14px" src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" onerror="this.src='/icon-512.png'">
+    <div class="info"><span>Capa:</span> <a href="${esc(it.cover)}" target="_blank" rel="noopener">${esc(it.cover)}</a></div>
+    <b style="display:block;margin-top:16px">Galeria (${gal.length} ${gal.length === 1 ? "imagem" : "imagens"})</b>
+    <div class="analysis-gal">${gal.map((g) =>
+      `<a href="${esc(g)}" target="_blank" rel="noopener"><img src="${esc(g)}" alt="" loading="lazy" onerror="this.src='/icon-512.png'"></a>`).join("")}</div>
+    <div class="kv">
+      ${kv("Tipo", it.type === "app" ? "Aplicativo" : "Jogo")}
+      ${kv("Categoria", esc(it.category))}
+      ${kv("Versão", esc(it.version || "1.0.0"))}
+      ${kv("Preço", esc(priceLabel(it)))}
+      ${kv("Criador", esc(it.creator))}
+      ${kv("Desenvolvedor dono", esc(it.ownerName || "—") + (it.ownerEmail ? "<br>" + esc(it.ownerEmail) : ""))}
+      ${kv("Contato (só você vê)", esc(it.contact || "—"))}
+      ${kv("Plano", planTxt + (it.plan !== "base" ? (it.pixConfirmed ? " · Pix confirmado ✓" : " · Pix NÃO confirmado") : ""))}
+      ${kv("Comprovante Pix (só você vê)", pixProof)}
+      ${kv("Tipo de link", linkTxt)}
+      ${kv("Orientação", esc(it.orientation || "—"))}
+      ${kv("Requisitos", esc(it.requirements || "—"))}
+      ${kv("Enviado em", fmtDateTime(it.createdAt))}
+      ${kv("Atualizado em", it.updatedAt ? fmtDateTime(it.updatedAt) : "—")}
+      ${kv("Visualizações / Cliques", `${it.stats ? it.stats.views : 0} / ${it.stats ? it.stats.clicks : 0}`)}
+      ${kv("Avaliação", ratingText(it))}
+    </div>
+    <b>Descrição</b>
+    <div class="desc" style="margin-top:6px">${esc(it.desc || "Sem descrição.")}</div>
+    <div class="adm-btns">
+      <a class="btn small" href="${esc(it.link)}" target="_blank" rel="noopener" style="text-decoration:none">▶ Testar link (${it.linkType === "apk" ? "baixar" : "jogar/abrir"})</a>
+      <button class="btn small ghost" data-edit-adm="${it.id}">Editar projeto</button>
+      ${it.plan !== "base" && !it.pixConfirmed ? `<button class="btn small ghost" data-act="confirmPix" data-id="${it.id}">Confirmar Pix recebido</button>` : ""}
+    </div>
+    <div class="info"><span>Link do projeto:</span> <a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.link)}</a></div>
+    ${it.decision && it.decision.reason
+      ? `<div class="decision-box ${it.decision.type === "rejected" ? "rejected" : it.decision.type === "approved" ? "approved" : ""}"><b>Última decisão (${fmtDateTime(it.decision.at)}):</b><br>${esc(it.decision.reason)}</div>` : ""}
+    <div class="hist">
+      <b>Histórico de decisões e atualizações</b>
+      ${(it.history && it.history.length) ? it.history.map((h) =>
+        `<div class="hist-item"><span>${fmtDateTime(h.at)}${h.by ? " · " + esc(h.by) : ""}</span>${esc(h.label)}${h.reason ? `<br><b>Motivo:</b> ${esc(h.reason)}` : ""}</div>`).join("")
+        : `<div class="hist-item">Nenhum evento registrado ainda.</div>`}
+    </div>
+    <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:16px">
+      <b style="font-size:16.5px">Sua decisão</b>
+      <div class="info">Aprovado entra na vitrine na hora. Recusado ou em correção fica fora da vitrine, e o desenvolvedor recebe a notificação com o motivo para corrigir e reenviar.</div>
+      <div id="decision-err" style="margin-top:12px"></div>
+      <div class="field" style="margin-top:12px">
+        <label class="lb">Motivo <small>(obrigatório para recusar ou solicitar alterações; na aprovação é uma observação opcional)</small></label>
+        <textarea class="in" id="decision-reason" maxlength="1000" placeholder="Ex.: a capa está cortada e o link não abre no celular. Corrija e reenvie."></textarea>
+      </div>
+      <div class="decision-btns">
+        <button class="btn" data-decision="approve" data-id="${it.id}">✓ Aprovar e publicar na vitrine</button>
+        <button class="btn warn" data-decision="requestChanges" data-id="${it.id}">✏️ Solicitar alterações</button>
+        <button class="btn danger" data-decision="reject" data-id="${it.id}">✕ Recusar projeto</button>
+      </div>
+    </div>
+  </div>`;
+}
 function admDashboard() {
   const st = adm.data.stats || {};
   const d = adm.data;
@@ -758,6 +841,7 @@ function admDashboard() {
   <div class="stats">
     ${card("Projetos no total", st.total, "todos")}
     ${card("Pendentes de aprovação", st.pendentes, "pendente")}
+    ${card("Em correção", st.emCorrecao, "correcao")}
     ${card("Na vitrine", st.aprovados, "aprovado")}
     ${card("Destaques ativos", st.destaques, "destaque")}
     ${card("Pausados", st.pausados, "pausado")}
@@ -814,16 +898,18 @@ function admEditForm(it) {
       <button class="btn gray" type="button" id="adm-edit-cancel" style="width:100%;padding:14px;margin-top:10px">Cancelar</button>
     </form></div>`;
 }
-async function admAction(id, action, extra) {
+async function admAction(id, action, extra, okMsg) {
   try {
     await api("/api/admin/item", { method: "POST", body: JSON.stringify(Object.assign({ id, action }, extra || {})) });
-    toast("Pronto!");
+    toast(okMsg || "Pronto!");
     await loadAdm();
+    return true;
   } catch (e) {
     if (/Pix/.test(e.message) && confirm(e.message + "\n\nVocê já recebeu o Pix? Toque OK para confirmar o Pix e continuar.")) {
-      return admAction(id, action, { pixConfirmed: true });
+      return admAction(id, action, Object.assign({}, extra || {}, { pixConfirmed: true }), okMsg);
     }
     toast(e.message);
+    return false;
   }
 }
 async function loadAdm() {
@@ -833,9 +919,13 @@ async function loadAdm() {
 function renderAdm() {
   const d = adm.data;
   const pend = d.items.filter((i) => i.status === "pending").length;
+  const corr = d.items.filter((i) => i.status === "changes_requested").length;
   const reps = d.reports.filter((r) => r.status === "aberto").length;
   let main = "";
-  if (adm.editing) {
+  if (adm.analyzing) {
+    const it = d.items.find((i) => i.id === adm.analyzing);
+    main = it ? admAnalysis(it) : `<div class="empty">Projeto não encontrado.</div>`;
+  } else if (adm.editing) {
     const it = d.items.find((i) => i.id === adm.editing);
     main = it ? admEditForm(it) : `<div class="empty">Projeto não encontrado.</div>`;
   } else if (adm.tab === "inicio") {
@@ -918,11 +1008,35 @@ function renderAdm() {
     </div>
   </div></div>
   <div class="tabs">${ADM_TABS.map(([k, label]) =>
-    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}</button>`).join("")}</div>
+    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}</button>`).join("")}</div>
   <main><section><div class="wrap">${main}</div></section></main>`;
 
-  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; renderAdm(); });
-  document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.goto; adm.editing = null; window.scrollTo(0, 0); renderAdm(); });
+  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; adm.analyzing = null; renderAdm(); });
+  document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.goto; adm.editing = null; adm.analyzing = null; window.scrollTo(0, 0); renderAdm(); });
+  document.querySelectorAll("[data-analyze]").forEach((b) => b.onclick = () => { adm.analyzing = b.dataset.analyze; adm.editing = null; window.scrollTo(0, 0); renderAdm(); });
+  const analysisBack = $("#analysis-back");
+  if (analysisBack) analysisBack.onclick = () => { adm.analyzing = null; renderAdm(); };
+  document.querySelectorAll("[data-decision]").forEach((b) => b.onclick = async () => {
+    const action = b.dataset.decision, id = b.dataset.id;
+    const reason = ($("#decision-reason") ? $("#decision-reason").value : "").trim();
+    if ((action === "reject" || action === "requestChanges") && reason.length < 3) {
+      $("#decision-err").innerHTML = `<div class="err">${action === "reject"
+        ? "Escreva o motivo da recusa antes de recusar. O desenvolvedor precisa saber o que corrigir."
+        : "Escreva o que precisa ser alterado antes de solicitar alterações. O desenvolvedor precisa saber o que corrigir."}</div>`;
+      $("#decision-reason").focus();
+      return;
+    }
+    const it = adm.data.items.find((i) => i.id === id);
+    const name = it ? it.name : "este projeto";
+    const ask = action === "approve" ? `Aprovar "${name}" e publicar na vitrine agora?`
+      : action === "requestChanges" ? `Solicitar alterações em "${name}"? Ele fica fora da vitrine e o desenvolvedor recebe o motivo para corrigir e reenviar.`
+      : `Recusar "${name}"? Ele fica fora da vitrine e o desenvolvedor recebe o motivo para corrigir e reenviar.`;
+    if (!confirm(ask)) return;
+    const okMsg = action === "approve" ? "Aprovado e publicado na vitrine! 🎉"
+      : action === "requestChanges" ? "Alterações solicitadas. O desenvolvedor foi notificado com o motivo."
+      : "Projeto recusado. O desenvolvedor foi notificado com o motivo.";
+    await admAction(id, action, { reason }, okMsg);
+  });
   const installHead = $("#install-adm-head"), installTop = $("#install-adm-top");
   const doInstall = () => tryInstall("No Chrome: três pontinhos → Adicionar à tela inicial. O painel instala separado, direto neste endereço.");
   if (installHead) installHead.onclick = doInstall;
@@ -934,7 +1048,7 @@ function renderAdm() {
     renderAdm();
     const nq = $("#adm-q"); if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); }
   });
-  document.querySelectorAll("[data-edit-adm]").forEach((b) => b.onclick = () => { adm.editing = b.dataset.editAdm; window.scrollTo(0, 0); renderAdm(); });
+  document.querySelectorAll("[data-edit-adm]").forEach((b) => b.onclick = () => { adm.editing = b.dataset.editAdm; adm.analyzing = null; window.scrollTo(0, 0); renderAdm(); });
   const editCancel = $("#adm-edit-cancel");
   if (editCancel) editCancel.onclick = () => { adm.editing = null; renderAdm(); };
   const editForm = $("#adm-edit-form");
@@ -952,6 +1066,7 @@ function renderAdm() {
     };
     try {
       await api("/api/admin/item", { method: "POST", body: JSON.stringify(payload) });
+      adm.analyzing = adm.editing;
       adm.editing = null;
       toast("Projeto atualizado!");
       await loadAdm();

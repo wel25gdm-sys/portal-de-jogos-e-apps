@@ -54,3 +54,13 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   etapa) e notificações dentro do painel sobre aprovação/recusa/pausa/
   reativação, com marcar como lida. Ações do ADM alimentam histórico e
   notificação do dono. Tudo no mesmo banco Neon, sem serviço externo.
+- Aprovação e análise de projetos no ADM: tela "Analisar projeto" com
+  todos os dados, capa/galeria grandes, link clicável para testar, versão,
+  desenvolvedor dono, contato, plano/Pix e histórico completo. Decisões:
+  aprovar (publica na vitrine na hora, observação opcional), solicitar
+  alterações (status "Em correção") ou recusar — motivo obrigatório nas
+  duas últimas, validado no servidor, salvo no projeto/histórico e
+  notificado ao desenvolvedor, que vê o motivo no painel, corrige e
+  reenvia (volta a Pendente para nova análise). Pendente, em correção e
+  recusado nunca aparecem na vitrine nem por link direto; só a sessão do
+  administrador decide.
