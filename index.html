@@ -38,13 +38,15 @@
   body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:86px}
   button{font-family:inherit;cursor:pointer}
   input,select,textarea{font-family:inherit;font-size:16px}
-  .wrap{max-width:720px;margin:0 auto;padding:0 16px}
+  .wrap{max-width:720px;margin:0 auto;padding:0 12px}
   /* Topo */
   header.top{background:linear-gradient(180deg,#eaf4ff,#fff);padding:8px 0 6px}
   .brand{display:flex;align-items:center;gap:10px;min-width:0}
   .brand h1{margin:0;line-height:0;flex:none}
   .brand img{width:96px;max-width:34vw;height:auto;display:block;border-radius:12px;box-shadow:0 3px 10px rgba(11,94,215,.3)}
-  .brand-text{min-width:0}
+  .brand-text{min-width:0;flex:1}
+  .sou-criador{flex:none;margin-left:auto;border:1.5px solid var(--line);background:#fff;color:var(--blue-d);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;white-space:nowrap}
+  .sou-criador:active{background:var(--soft)}
   .brand-text b{display:block;color:var(--blue-d);font-size:20px;line-height:1.15;letter-spacing:.2px;white-space:nowrap}
   .brand-text span{display:block;color:var(--mut);font-size:12.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   /* Ao rolar, só esta barra fina fica travada (busca + filtros), sem cobrir os cards */
@@ -55,16 +57,18 @@
   .seg{margin-top:6px;display:flex;background:var(--soft);border-radius:999px;padding:3px}
   .seg button{flex:1;border:0;background:transparent;padding:5px 4px;border-radius:999px;font-size:14.5px;font-weight:600;color:var(--mut);display:flex;align-items:center;justify-content:center;gap:6px}
   .seg button.on{background:#fff;color:var(--blue-d);box-shadow:0 2px 8px rgba(15,23,42,.12)}
-  .chips{display:flex;gap:8px;overflow-x:auto;padding:12px 16px 4px;scrollbar-width:none;max-width:720px;margin:0 auto}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:12px 12px 4px;scrollbar-width:none;max-width:720px;margin:0 auto}
   .chips::-webkit-scrollbar{display:none}
   .chips button{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:600;color:var(--ink)}
   .chips button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+  .chips button small{font-size:11px;font-weight:800;opacity:.75}
+  .chips button.chip-empty{color:var(--mut);background:#f8fafc}
   /* Seções */
   section{margin-top:22px}
   h2.sec{font-size:19px;margin:0 0 12px}
-  .carousel{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-left:10px;padding:2px 10px 10px;scrollbar-width:none;max-width:720px;margin:0 auto}
+  .carousel{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-left:12px;padding:2px 12px 10px;scrollbar-width:none;max-width:720px;margin:0 auto}
   .carousel::-webkit-scrollbar{display:none}
-  .feat{flex:0 0 min(calc(100% - 22px),540px);scroll-snap-align:start}
+  .feat{flex:0 0 min(calc(100% - 10px),540px);scroll-snap-align:start}
   .feat .rowcard{padding:12px 4px 4px}
   .feat .banner{position:relative;border-radius:18px;overflow:hidden;background:var(--soft);cursor:pointer}
   .feat .banner img{width:100%;height:clamp(138px,40vw,190px);object-fit:contain;display:block;background:#0b1e4b}
@@ -98,17 +102,6 @@
   .gcard b{display:block;margin-top:8px;font-size:15px;line-height:1.25}
   .gcard span{color:var(--mut);font-size:13px}
   .empty{background:var(--soft);border-radius:16px;padding:22px;text-align:center;color:var(--mut);font-size:15px;line-height:1.5}
-  .radar{background:linear-gradient(135deg,#084aab,#1293e8);color:#fff;border-radius:18px;padding:18px}
-  .radar b{font-size:17px}
-  .radar p{margin:6px 0 0;color:#dbeafe;font-size:14.5px;line-height:1.5}
-  .radar .bar{height:10px;background:rgba(255,255,255,.25);border-radius:999px;margin-top:12px;overflow:hidden}
-  .radar .bar i{display:block;height:100%;background:#fde047;border-radius:999px}
-  .radar-plans{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
-  .radar-plan{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);border-radius:14px;padding:12px}
-  .radar-plan b{display:block;font-size:15.5px}
-  .radar-plan span{display:block;color:#dbeafe;font-size:13px;line-height:1.45;margin-top:3px}
-  .radar-plan .pr{display:block;color:#fde047;font-weight:800;font-size:15px;margin-top:6px}
-  .radar .btn{width:100%;margin-top:14px;background:#fde047;color:#4a3200}
   details.more-options{border:1.5px dashed var(--line);border-radius:18px;padding:0 16px;margin:0 0 16px;background:#fbfdff}
   details.more-options summary{cursor:pointer;font-weight:800;font-size:15.5px;color:var(--blue-d);padding:16px 0;list-style:none}
   details.more-options summary::-webkit-details-marker{display:none}
@@ -316,6 +309,7 @@
   .popcats button{border:1px solid var(--line);background:#fff;border-radius:16px;padding:16px 14px;text-align:left;color:var(--ink)}
   .popcats b{display:block;font-size:15.5px}
   .popcats span{display:block;color:var(--mut);font-size:12.5px;margin-top:4px;line-height:1.45}
+  .popcats button.cat-empty{opacity:.62;background:#f8fafc}
   .hidden{display:none!important}
   @media(min-width:720px){.feat{flex-basis:540px}}
   /* Avisos do criador (sino só na Área do criador) */
@@ -371,6 +365,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=21"></script>
+<script src="/app.js?v=22"></script>
 </body>
 </html>

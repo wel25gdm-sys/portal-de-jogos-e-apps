@@ -294,3 +294,24 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   à Área do criador depois (associar não consome o acompanhamento).
   Aviso de link externo e Reportar link mantidos. Cache app.js?v=21 /
   service worker mundo-app-v21.
+- Home limpa (25/12): sem bloco grande do Radar de Vagas e sem link
+  Área do criador no meio/rodapé; só acesso discreto "Sou criador" no
+  topo. Planos de destaque 7/30 dias continuam no Enviar, na Área do
+  criador (pedido de destaque com Pix aguardando/confirmado e validade)
+  e no ADM, com confirmação manual do Pix. Carrossel/cards mais largos
+  no celular (card 286/326/356px em 320/360/390px, espiada limpa de
+  12px), selos e botão Jogar/Baixar inteiros.
+- Catálogo completo de categorias com emojis em Explorar e nos filtros:
+  🎮 Ação, 🗺️ Aventura, 🧩 Quebra-cabeças, 🏎️ Corrida, ⚽ Esportes,
+  🗡️ RPG, 🧠 Estratégia, 🏗️ Simulador, 🃏 Cartas, 🎲 Tabuleiro,
+  🧸 Infantil, 🛠️ Utilidades, 📚 Educação, 💰 Finanças, ❤️ Saúde,
+  📦 Outros. Contagem real por categoria; vazia aparece apagada com
+  "0 projetos · sem itens ainda" e abre estado vazio honesto.
+  Categorias antigas são mapeadas (ex.: Tabuleiros → Tabuleiro) sem
+  perder projeto; formulário usa o mesmo catálogo.
+- Fluxo de criadores separado pelo "Sou criador": cadastro/login
+  próprios, cada desenvolvedor só vê/edita os próprios jogos/apps,
+  status e pedidos de destaque; isolamento no servidor (sem contato,
+  Pix ou hash de código alheio). Envio sem conta + código privado de
+  acompanhamento/associação continua; aprovação manual no ADM e aviso
+  de link externo mantidos. Cache app.js?v=22 / SW mundo-app-v22.

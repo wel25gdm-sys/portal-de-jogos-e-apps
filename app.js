@@ -203,6 +203,20 @@ function visibleItems() {
   }
   return items;
 }
+// Catálogo completo de categorias com emoji (mesma ordem do servidor).
+const CATEGORY_EMOJI = {
+  "Ação": "🎮", "Aventura": "🗺️", "Quebra-cabeças": "🧩", "Corrida": "🏎️",
+  "Esportes": "⚽", "RPG": "🗡️", "Estratégia": "🧠", "Simulador": "🏗️",
+  "Cartas": "🃏", "Tabuleiro": "🎲", "Infantil": "🧸", "Utilidades": "🛠️",
+  "Educação": "📚", "Finanças": "💰", "Saúde": "❤️", "Outros": "📦",
+};
+const catLabel = (c) => (CATEGORY_EMOJI[c] ? CATEGORY_EMOJI[c] + " " : "") + c;
+function categoryCounts() {
+  const counts = new Map();
+  for (const it of (state.data && state.data.items) || [])
+    counts.set(it.category, (counts.get(it.category) || 0) + 1);
+  return counts;
+}
 /* ===== Etapa 8: central de descobertas e recomendações =====
    Tudo com dados reais do catálogo (só aprovados/não pausados, como o
    servidor entrega). Seções sem conteúdo suficiente ficam ocultas e um
@@ -231,14 +245,20 @@ function popularCategories(items) {
     .sort((a, b) => (b.views + 2 * b.clicks) - (a.views + 2 * a.clicks) || b.n - a.n);
 }
 function popularCatsSection(items) {
-  // Única seção de categorias do app (só no Explorar): todas as categorias
-  // com projeto aprovado, ordenadas por visualizações/cliques reais.
-  const pops = popularCategories(items);
-  if (!pops.length) return "";
-  return `<section><div class="wrap"><h2 class="sec">Categorias populares</h2>
-    <p class="sec-sub">Pelas visualizações e cliques reais de cada categoria. Toque para ver os projetos.</p>
-    <div class="popcats">${pops.map((e) => `<button data-cat="${esc(e.c)}"><b>${esc(e.c)}</b>
-      <span>${e.n} ${e.n === 1 ? "projeto" : "projetos"}${e.views || e.clicks ? ` · ${e.views} visualizações · ${e.clicks} cliques` : ""}</span></button>`).join("")}
+  // Catálogo completo no Explorar (uma seção só): todas as categorias com
+  // emoji e contagem real; as populares (visualizações/cliques) vêm
+  // primeiro e as vazias ficam apagadas, marcadas "sem itens ainda".
+  const stats = new Map(popularCategories(items).map((e) => [e.c, e]));
+  const catalog = (state.data.categoryCatalog && state.data.categoryCatalog.length)
+    ? state.data.categoryCatalog.map((c) => c.name) : state.data.categories;
+  const entries = catalog.map((c, idx) => {
+    const e = stats.get(c) || { c, n: 0, views: 0, clicks: 0 };
+    return { ...e, idx, score: e.views + 2 * e.clicks };
+  }).sort((a, b) => (b.n > 0) - (a.n > 0) || b.score - a.score || b.n - a.n || a.idx - b.idx);
+  return `<section><div class="wrap"><h2 class="sec">Categorias</h2>
+    <p class="sec-sub">Toque numa categoria para ver os projetos. As mais vistas e clicadas aparecem primeiro.</p>
+    <div class="popcats">${entries.map((e) => `<button data-cat="${esc(e.c)}" class="${e.n ? "" : "cat-empty"}"><b>${esc(catLabel(e.c))}</b>
+      <span>${e.n ? `${e.n} ${e.n === 1 ? "projeto" : "projetos"}${e.views || e.clicks ? ` · ${e.views} visualizações · ${e.clicks} cliques` : ""}` : "0 projetos · sem itens ainda"}</span></button>`).join("")}
     </div></div></section>`;
 }
 function discoverSection(items) {
@@ -264,20 +284,6 @@ function pickDiscover(pool) {
   if (!state.discoverSeen.includes(chosen.id)) state.discoverSeen.push(chosen.id);
   return chosen;
 }
-function radarSection(radar) {
-  return `<section><div class="wrap">
-    <div class="radar"><b>⭐ Radar de Vagas de Destaque</b>
-      <p><b>${radar.livres} de ${radar.vagas} vagas livres</b> (${radar.ocupadas} em destaque agora) para destacar seu jogo ou app no carrossel da vitrine.</p>
-      <div class="bar"><i style="width:${radar.vagas ? Math.round(radar.ocupadas / radar.vagas * 100) : 0}%"></i></div>
-      <div class="radar-plans">
-        <div class="radar-plan"><b>Destaque 7 dias</b><span>Carrossel de destaques + selo Patrocinado por 7 dias.</span><span class="pr">${esc(planPrice("d7"))}</span></div>
-        <div class="radar-plan"><b>Destaque 30 dias</b><span>Carrossel de destaques + selo Patrocinado por 30 dias.</span><span class="pr">${esc(planPrice("d30"))}</span></div>
-      </div>
-      <p>Destaque pago é no <b>Pix</b>, sem cobrança automática: só entra depois da <b>confirmação manual do Daniel</b> e da aprovação do projeto.</p>
-      <button type="button" class="btn" id="radar-send">Enviar meu jogo ou app</button>
-    </div>
-  </div></section>`;
-}
 function discoverySections(items, featured, sponsored) {
   const used = new Set([...featured, ...sponsored].map((i) => i.id));
   const byTrend = (a, b) => trendRecent(b) - trendRecent(a) || trendTotal(b) - trendTotal(a)
@@ -285,7 +291,7 @@ function discoverySections(items, featured, sponsored) {
   const emAltaAll = items.filter((i) => trendTotal(i) > 0).sort(byTrend);
   const emAlta = pickSection(emAltaAll, used, 5);
   // Novidades: lançamentos recentes reais (publicados nos últimos 30 dias).
-  // O Radar de Vagas continua no fim da vitrine, sem repetir seção.
+  // Sem bloco de Radar na home: planos de destaque ficam no Enviar/criador/ADM.
   const novidades = pickSection(items.filter((i) => i.isNew)
     .sort((a, b) => String(b.publishedAt || "").localeCompare(String(a.publishedAt || ""))), used, 5);
   const bemAvaliados = pickSection(items.filter((i) => i.rating && i.rating.count > 0)
@@ -311,7 +317,7 @@ function rowCard(it) {
   return `<div class="rowcard">
     <img class="ic" src="${esc(it.cover)}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
     <div class="tt" data-open="${it.id}"><b>${esc(it.name)}</b>
-      <span>${creatorLink(it)} · ${esc(it.category)} · ${ratingText(it)}</span></div>
+      <span>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</span></div>
     <button class="btn small play-btn" data-play="${it.id}">${actionLabel(it)}</button>
     ${badges(it)}
   </div>`;
@@ -502,16 +508,15 @@ function renderPortal() {
   const featured = items.filter((i) => i.featuredActive);
   const sponsored = items.filter((i) => i.sponsored && i.featuredActive);
   const cats = ["Em alta", "Destaques", ...state.data.categories];
-  const radar = state.data.radar;
 
   let main = "";
   if (state.view === "vitrine") {
     if (state.search || state.category !== "Em alta" && state.category !== "Destaques") {
       const list = state.category !== "Em alta" && state.category !== "Destaques" && !state.search
         ? items.filter((i) => i.category === state.category) : items;
-      main = `<section><div class="wrap"><h2 class="sec">${state.search ? "Resultados da busca" : esc(state.category)}</h2>
+      main = `<section><div class="wrap"><h2 class="sec">${state.search ? "Resultados da busca" : esc(catLabel(state.category))}</h2>
         ${list.length ? `<div class="list">${list.map(rowCard).join("")}</div>`
-          : `<div class="empty">Nada por aqui ainda.${state.filter === "apps" ? "<br>Os primeiros aplicativos estão chegando — criadores podem enviar o seu na aba Enviar." : ""}</div>`}
+          : `<div class="empty">${state.search ? "Nada encontrado para essa busca." : `Ainda não há itens em <b>${esc(catLabel(state.category))}</b> — sem itens ainda nesta categoria.`}${state.filter === "apps" ? "<br>Os primeiros aplicativos estão chegando — criadores podem enviar o seu na aba Enviar." : ""}</div>`}
       </div></section>`;
     } else {
       main = `
@@ -526,13 +531,12 @@ function renderPortal() {
           </div>`).join("")}</div></section>` : ""}
       ${sponsored.length ? `<section><div class="wrap"><h2 class="sec">Patrocinados</h2>
         <div class="list">${sponsored.map(rowCard).join("")}</div></div></section>` : ""}
-      ${radarSection(radar)}
       ${discoverySections(items, featured, sponsored)}
       ${!items.length ? `<section><div class="wrap"><div class="empty">Ainda não há ${state.filter === "apps" ? "aplicativos" : "itens"} por aqui.<br>Criadores podem enviar o seu na aba <b>Enviar</b>.</div></div></section>` : ""}
       <section><div class="wrap">
         <div class="cover-sig"><img src="/capa.png" alt="Capa do MUNDO APP">
           <p><b>Descubra. Jogue. Explore.</b> Um universo de jogos e aplicativos para você se divertir! · MUNDO APP, criado por Daniel</p>
-          <p><button type="button" class="creator-access" id="creator-access">Área do criador${state.user && state.unread ? ` (${state.unread} aviso${state.unread > 1 ? "s" : ""})` : ""}</button></p></div>
+</div>
       </div></section>`;
     }
   } else if (state.view === "explorar") {
@@ -562,11 +566,14 @@ function renderPortal() {
   <header class="top"><div class="wrap">
     <div class="brand"><h1><img src="/logo-mundo-app.png?v=4" alt="MUNDO APP"></h1>
       <div class="brand-text"><b>MUNDO APP</b><span>Descubra. Jogue. Explore. · por Daniel</span></div>
+      <button type="button" class="sou-criador" id="creator-access">Sou criador${state.user && state.unread ? ` (${state.unread})` : ""}</button>
     </div>
   </div></header>
   <div class="sticky-tools"><div class="wrap">${headerTools}</div></div>
-  ${state.view === "vitrine" ? `<div class="chips">${cats.map((c) =>
-    `<button data-chip="${esc(c)}" class="${state.category === c ? "on" : ""}">${esc(c)}</button>`).join("")}</div>` : ""}
+  ${state.view === "vitrine" ? `<div class="chips">${cats.map((c) => {
+    const n = (c === "Em alta" || c === "Destaques") ? null : (categoryCounts().get(c) || 0);
+    return `<button data-chip="${esc(c)}" class="${state.category === c ? "on" : ""}${n === 0 ? " chip-empty" : ""}"${n === 0 ? ' title="Sem itens ainda"' : ""}>${esc(catLabel(c))}${n != null ? ` <small>${n}</small>` : ""}</button>`;
+  }).join("")}</div>` : ""}
   <main>${main}</main>
   <nav class="bottom">
     <button data-view="vitrine" class="${state.view === "vitrine" ? "on" : ""}">${ICONS.grid}Vitrine</button>
@@ -659,7 +666,7 @@ function renderConta() {
         <div class="adm-card">
           <div class="rowcard">
             <img class="ic" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
-            <div class="tt"><b>${esc(it.name)}</b><span>${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}</div>
+            <div class="tt"><b>${esc(it.name)}</b><span>${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
             ${statusBadge(it)}
           </div>
           <div class="info">
@@ -670,8 +677,12 @@ function renderConta() {
               : "Aprovado e na vitrine do MUNDO APP."}
             <br><span>Versão:</span> ${esc(it.version || "1.0.0")}
             <br><span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0}
-            ${it.featuredActive ? `<br><span>Destaque:</span> ${it.sponsored ? "Patrocinado até " + fmtDate(it.featuredUntil) : "Editorial"}` : ""}
-            <br><span>Plano:</span> ${it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base"}
+            <br><span>Plano:</span> ${it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base (grátis)"}
+            ${it.plan === "d7" || it.plan === "d30" ? `<br><span>Pedido de destaque:</span> ${it.featuredActive && it.sponsored
+              ? "✅ Ativo" + (it.featuredUntil ? " até " + fmtDate(it.featuredUntil) : "")
+              : it.pixConfirmed ? "Pix confirmado pelo Daniel — aguardando entrar no carrossel"
+              : "⏳ Aguardando confirmação manual do Pix pelo Daniel"}` : ""}
+            ${it.featuredActive && !it.sponsored ? `<br><span>Destaque:</span> Editorial (escolhido pelo Daniel)` : ""}
           </div>
           ${it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
             ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que o Daniel pediu para corrigir"}:</b><br>${esc(it.decision.reason)}<br><span style="font-size:12.5px">${fmtDateTime(it.decision.at)}</span></div>`
@@ -812,7 +823,7 @@ function renderProjectForm(it) {
       <div class="field"><label class="lb">Nome *</label><input class="in" name="name" required maxlength="80" placeholder="Nome do jogo ou app" value="${esc(v.name || "")}"></div>
       <div class="field"><label class="lb">${state.user ? "Criador (sua conta)" : "Seu nome de criador/estúdio *"}</label><input class="in" name="creator" maxlength="60" ${state.user ? `value="${esc(state.user.name)}" readonly` : `required placeholder="Nome que aparece no projeto"`}></div>
       <div class="field"><label class="lb">Categoria</label>
-        <select class="in" name="category">${state.data.categories.map((c) => `<option${sel(c, v.category)}>${esc(c)}</option>`).join("")}</select></div>
+        <select class="in" name="category">${state.data.categories.map((c) => `<option value="${esc(c)}"${sel(c, v.category)}>${esc(catLabel(c))}</option>`).join("")}</select></div>
       <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200" placeholder="Conte o que é, como joga/usa, o que tem de legal...">${esc(v.desc || "")}</textarea></div>
       </fieldset>
       <fieldset class="form-sec"><legend>2 · Imagens, preço e link</legend>
@@ -991,7 +1002,7 @@ function renderDetail(it) {
         <img class="proj-icon" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
         <div class="proj-title">
           <h1>${esc(it.name)}</h1>
-          <p>${creatorLink(it)} · ${esc(it.category)} · ${ratingText(it)}</p>
+          <p>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</p>
           ${badges(it)}
         </div>
       </div>
@@ -1023,7 +1034,7 @@ function renderDetail(it) {
           <h2 class="sec proj-sec">Informações</h2>
           <div class="meta proj-meta">
             ${info("Desenvolvedor", creatorLink(it))}
-            ${info("Categoria", esc(it.category))}
+            ${info("Categoria", esc(catLabel(it.category)))}
             ${info("Tipo", `${it.type === "app" ? "Aplicativo" : "Jogo"} · ${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}`)}
             ${info("Preço", esc(priceLabel(it)))}
             ${info("Versão", esc(it.version || "1.0.0"))}
@@ -1102,11 +1113,6 @@ function bindPortal() {
   };
   const codeSaved = $("#code-saved");
   if (codeSaved) codeSaved.onclick = () => { state.recoveryCode = null; state.view = "conta"; renderPortal(); };
-  const radarSend = $("#radar-send");
-  if (radarSend) radarSend.onclick = () => {
-    state.view = "enviar"; state.editing = null; state.submittedClaim = null;
-    window.scrollTo(0, 0); renderPortal();
-  };
   const trackForm = $("#track-form");
   if (trackForm) trackForm.onsubmit = async (e) => {
     e.preventDefault();
@@ -1584,7 +1590,7 @@ function admCard(it) {
   return `<div class="adm-card">
     <div class="rowcard">
       <img class="ic" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
-      <div class="tt"><b>${esc(it.name)}</b><span>${esc(it.creator)} · ${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}</div>
+      <div class="tt"><b>${esc(it.name)}</b><span>${esc(it.creator)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
       ${statusBadge(it)}
     </div>
     <div class="info">
@@ -1684,7 +1690,7 @@ function admAnalysis(it) {
       `<a href="${esc(g)}" target="_blank" rel="noopener"><img src="${esc(g)}" alt="" loading="lazy" onerror="this.src='/icon-512.png'"></a>`).join("")}</div>
     <div class="kv">
       ${kv("Tipo", it.type === "app" ? "Aplicativo" : "Jogo")}
-      ${kv("Categoria", esc(it.category))}
+      ${kv("Categoria", esc(catLabel(it.category)))}
       ${kv("Versão", esc(it.version || "1.0.0"))}
       ${kv("Preço", esc(priceLabel(it)))}
       ${kv("Criador", esc(it.creator))}
@@ -1909,7 +1915,7 @@ function admEditForm(it) {
       <div class="field"><label class="lb">Nome *</label><input class="in" name="name" required maxlength="80" value="${esc(it.name)}"></div>
       <div class="field"><label class="lb">Criador</label><input class="in" name="creator" maxlength="60" value="${esc(it.creator)}"></div>
       <div class="field"><label class="lb">Categoria</label>
-        <select class="in" name="category">${cats.map((c) => `<option${sel(c, it.category)}>${esc(c)}</option>`).join("")}</select></div>
+        <select class="in" name="category">${cats.map((c) => `<option value="${esc(c)}"${sel(c, it.category)}>${esc(catLabel(c))}</option>`).join("")}</select></div>
       <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" value="${esc(it.version || "1.0.0")}"></div>
       <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200">${esc(it.desc || "")}</textarea></div>
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" value="${esc(it.cover)}"></div>

@@ -98,11 +98,34 @@ const SEED = [
   },
 ];
 
-const CATEGORIES = [
-  "Aventura", "Ação", "Quebra-cabeças", "Corrida", "Esportes", "Simulador",
-  "RPG", "Estratégia", "Cartas", "Tabuleiros", "Infantil", "Utilidades",
-  "Educação", "Finanças", "Saúde", "Outros",
+// Catálogo completo de categorias (pedido do Daniel em 25/12/2026), com
+// emoji para Explorar/filtros/formulário. A ordem é a exibida na loja.
+const CATEGORY_CATALOG = [
+  { name: "Ação", emoji: "🎮" }, { name: "Aventura", emoji: "🗺️" },
+  { name: "Quebra-cabeças", emoji: "🧩" }, { name: "Corrida", emoji: "🏎️" },
+  { name: "Esportes", emoji: "⚽" }, { name: "RPG", emoji: "🗡️" },
+  { name: "Estratégia", emoji: "🧠" }, { name: "Simulador", emoji: "🏗️" },
+  { name: "Cartas", emoji: "🃏" }, { name: "Tabuleiro", emoji: "🎲" },
+  { name: "Infantil", emoji: "🧸" }, { name: "Utilidades", emoji: "🛠️" },
+  { name: "Educação", emoji: "📚" }, { name: "Finanças", emoji: "💰" },
+  { name: "Saúde", emoji: "❤️" }, { name: "Outros", emoji: "📦" },
 ];
+const CATEGORIES = CATEGORY_CATALOG.map((c) => c.name);
+// Categorias antigas/grafias anteriores caem no catálogo novo sem perder
+// projeto; desconhecida vira Outros (nunca some da loja).
+const CATEGORY_ALIASES = {
+  "Tabuleiros": "Tabuleiro", "Tabuleiro e cartas": "Tabuleiro",
+  "Quebra-cabeça": "Quebra-cabeças", "Puzzle": "Quebra-cabeças",
+  "Utilidade": "Utilidades", "Ferramentas": "Utilidades",
+  "Esporte": "Esportes", "Corrida e velocidade": "Corrida",
+  "Simulação": "Simulador", "Educativo": "Educação",
+  "Financeiro": "Finanças", "Bem-estar": "Saúde", "Infantis": "Infantil",
+};
+function normalizeCategory(category) {
+  const c = String(category || "").trim();
+  if (CATEGORIES.includes(c)) return c;
+  return CATEGORY_ALIASES[c] || "Outros";
+}
 
 // ---------- Dados persistidos (arquivo JSON) ----------
 function defaultData() {
@@ -130,6 +153,7 @@ function normalizeData(raw) {
   out.admin = Object.assign(defaultData().admin, (raw && raw.admin) || {});
   if (!Array.isArray(out.users)) out.users = [];
   if (!Array.isArray(out.items)) out.items = [];
+  for (const it of out.items) if (it && typeof it === "object") it.category = normalizeCategory(it.category);
   if (!Array.isArray(out.reports)) out.reports = [];
   if (!out.ratings || typeof out.ratings !== "object" || Array.isArray(out.ratings)) out.ratings = {};
   if (!Array.isArray(out.reviews)) out.reviews = [];
@@ -279,6 +303,7 @@ function allItems() {
   const byId = new Map(SEED.map((i) => [i.id, { ...i }]));
   for (const it of data.items) {
     const merged = { ...(byId.get(it.id) || {}), ...it };
+    merged.category = normalizeCategory(merged.category);
     if (!merged.ownerId) merged.ownerId = "admin";
     if (!merged.version) merged.version = "1.0.0";
     if (typeof merged.video !== "string") merged.video = "";
@@ -1063,6 +1088,7 @@ const server = http.createServer(async (req, res) => {
         version: catalogVersion(now),
         items,
         categories: CATEGORIES,
+        categoryCatalog: CATEGORY_CATALOG,
         settings: {
           price7: data.settings.price7, price30: data.settings.price30,
           pixKey: data.settings.pixKey, vagas: data.settings.vagas,
@@ -1263,7 +1289,7 @@ const server = http.createServer(async (req, res) => {
     const projectFields = (b, user) => ({
       type: b.type === "app" ? "app" : "jogo",
       name: clean(b.name, 80), creator: user ? user.name : clean(b.creator, 60),
-      category: CATEGORIES.includes(b.category) ? b.category : "Outros",
+      category: normalizeCategory(b.category),
       desc: clean(b.desc, 1200), cover: clean(b.cover, 500),
       gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isUrl).slice(0, 6) : [],
       priceType: b.priceType === "pago" ? "pago" : "gratis",
@@ -1289,8 +1315,13 @@ const server = http.createServer(async (req, res) => {
       const user = currentDeveloper(req);
       if (!user) return sendJson(res, 401, { error: "Faça login para ver seus projetos." });
       const projects = allItems().filter((i) => i.ownerId === user.id)
-        .map((i) => ({ ...i, version: i.version || "1.0.0", history: (i.history || []).slice().reverse(),
-          stats: statsOf(i.id), featuredActive: featuredActive(i, now), rating: ratingOf(i.id) }));
+        .map((i) => {
+          // Só os próprios projetos; nem o hash do código de acompanhamento
+          // volta para o navegador.
+          const { claimHash, claimSalt, ...own } = i;
+          return { ...own, version: i.version || "1.0.0", history: (i.history || []).slice().reverse(),
+            stats: statsOf(i.id), featuredActive: featuredActive(i, now), rating: ratingOf(i.id) };
+        });
       const dashboard = {
         total: projects.length,
         pendentes: projects.filter((i) => i.status === "pending").length,
@@ -1349,7 +1380,7 @@ const server = http.createServer(async (req, res) => {
       if (fields.version !== (current.version || "1.0.0"))
         addHistory(it, "versao", `Versão atualizada para ${fields.version}.`, "desenvolvedor");
       data.items[idx] = it; await save();
-      return sendJson(res, 200, { ok: true, backToPending: wasApproved, resubmitted: resubmitting, project: { ...it, stats: statsOf(it.id), featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
+      return sendJson(res, 200, { ok: true, backToPending: wasApproved, resubmitted: resubmitting, project: (() => { const { claimHash, claimSalt, ...own } = it; return { ...own, stats: statsOf(it.id), featuredActive: featuredActive(it, now), rating: ratingOf(it.id) }; })() });
     }
 
     // Associar projeto enviado sem conta: o código de associação (mostrado
@@ -1712,6 +1743,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           items, reports: data.reports, settings: data.settings, developers, stats, ratingsDetail, reviewsDetail,
           categories: CATEGORIES,
+          categoryCatalog: CATEGORY_CATALOG,
           adminProfile: adminProfile(),
           announcements: (data.announcements || []).slice().reverse(),
           announcementAudience: {
@@ -1783,7 +1815,7 @@ const server = http.createServer(async (req, res) => {
           const f = {
             type: b.type === "app" ? "app" : "jogo",
             name: clean(b.name, 80), creator: clean(b.creator, 60) || it.creator,
-            category: CATEGORIES.includes(b.category) ? b.category : "Outros",
+            category: normalizeCategory(b.category),
             desc: clean(b.desc, 1200), cover: clean(b.cover, 500),
             gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isUrl).slice(0, 6) : [],
             priceType: b.priceType === "pago" ? "pago" : "gratis",
