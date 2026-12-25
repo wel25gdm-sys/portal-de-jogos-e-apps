@@ -118,6 +118,7 @@ function defaultData() {
     announcements: [], // etapa 10: comunicados administrativos enviados pelo Daniel
     favorites: [], // etapa 9: biblioteca pessoal { id, userId, itemId, savedAt, snapshot }
     follows: [], // etapa 11: seguidores { id, followerId, devKey (userId ou "admin"), createdAt }
+    communityPosts: [], // etapa 12: publicações da Comunidade (curtidas/comentários/denúncias dentro)
     adminProfile: null, // etapa 11: perfil público do Daniel (editável no ADM)
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
@@ -148,6 +149,14 @@ function normalizeData(raw) {
   out.follows = out.follows.filter((f) => f && typeof f === "object" && f.followerId && f.devKey);
   if (!out.adminProfile || typeof out.adminProfile !== "object" || Array.isArray(out.adminProfile))
     out.adminProfile = null;
+  if (!Array.isArray(out.communityPosts)) out.communityPosts = [];
+  out.communityPosts = out.communityPosts.filter((x) => x && typeof x === "object" && x.id && x.authorId);
+  for (const post of out.communityPosts) {
+    if (!Array.isArray(post.likes)) post.likes = [];
+    if (!Array.isArray(post.comments)) post.comments = [];
+    if (!Array.isArray(post.reports)) post.reports = [];
+    for (const c of post.comments) if (!Array.isArray(c.reports)) c.reports = [];
+  }
   if (!out.secret) out.secret = base.secret;
   return out;
 }
@@ -310,7 +319,7 @@ function publicReview(r, user) {
 // depois falta só: chaves VAPID no servidor, service worker com handler
 // "push", guardar a assinatura de cada aparelho e enviar daqui — nenhum
 // serviço externo foi contratado nesta etapa.
-const NOTIF_KINDS = ["lancamentos", "favoritos", "categorias", "seguindo", "comunicados", "projeto"];
+const NOTIF_KINDS = ["lancamentos", "favoritos", "categorias", "seguindo", "comunicados", "comunidade", "projeto"];
 const NOTIF_KEEP_PER_USER = 200; // retenção: guarda as 200 mais recentes por usuário
 function notifPrefsOf(user) {
   const saved = (user && user.notificationPreferences) || {};
@@ -698,6 +707,180 @@ function profileFieldsFrom(b, fallbackName) {
     fields.links[kind] = v;
   }
   return { fields };
+}
+
+
+// ---------- Etapa 12: Comunidade e Interação entre Usuários ----------
+// Feed de publicações vinculado ao perfil público do autor, no mesmo banco
+// e com a mesma conta. Comentários daqui são das publicações — não se
+// misturam com os comentários de avaliação da etapa 6. Projeto vinculado
+// só aparece se estiver aprovado/não pausado agora: projeto pendente,
+// recusado, em correção, pausado ou excluído nunca é divulgado, e se sair
+// do ar depois, a publicação perde o card/link do projeto. Usuário comum
+// (sem projeto) pode publicar texto/imagem e compartilhar projeto aprovado
+// de qualquer desenvolvedor; vincular como "meu projeto" só o próprio.
+const COMMUNITY_REPORT_REASONS = ["Ofensivo ou xingamento", "Spam ou propaganda", "Informação falsa", "Conteúdo impróprio", "Outro motivo"];
+function communityAuthor(authorId) {
+  if (authorId === "admin") {
+    const p = adminProfile();
+    return { key: "admin", name: p.displayName, slug: ADMIN_SLUG, photo: p.photo, logo: p.logo, hidden: false, blocked: false };
+  }
+  const user = data.users.find((u) => u.id === authorId);
+  if (!user) return null;
+  const p = profileOf(user);
+  return { key: user.id, name: p.displayName, slug: p.slug, photo: p.photo, logo: p.logo,
+    hidden: !!p.hidden, blocked: !!user.blocked };
+}
+function communityProjectCard(post, now) {
+  if (!post.projectId) return null;
+  const item = publicProject(post.projectId, now);
+  return item || null; // fora do ar: sem card, sem link, sem nome divulgado
+}
+function visibleCommunityComments(post) {
+  return (post.comments || []).filter((c) => c.status !== "hidden");
+}
+function communityCommentPayload(post, c, viewerKey, admin) {
+  const author = communityAuthor(c.authorId) || { name: "Usuário do MUNDO APP", slug: "", photo: "", logo: "" };
+  const mine = !!viewerKey && c.authorId === viewerKey;
+  return {
+    id: c.id, parentId: c.parentId || "", text: c.text,
+    author: { name: author.name, slug: author.slug, photo: author.photo, logo: author.logo },
+    createdAt: c.createdAt, updatedAt: c.updatedAt || c.createdAt, edited: !!c.edited,
+    status: c.status || "visible", mine,
+    reportedByMe: !!viewerKey && (c.reports || []).some((x) => x.userId === viewerKey),
+    replies: [],
+  };
+}
+function communityCommentsTree(post, viewerKey, admin) {
+  const all = (post.comments || []).slice()
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  const byId = new Map();
+  const roots = [];
+  for (const c of all) {
+    const hidden = c.status === "hidden";
+    const canSee = !hidden || admin || (!!viewerKey && c.authorId === viewerKey);
+    if (!canSee) continue;
+    const payload = communityCommentPayload(post, c, viewerKey, admin);
+    byId.set(c.id, payload);
+    if (c.parentId && byId.has(c.parentId)) byId.get(c.parentId).replies.push(payload);
+    else if (!c.parentId) roots.push(payload);
+    // Resposta cujo pai está oculto para este visitante não aparece órfã.
+  }
+  return roots;
+}
+function publicCommunityPost(post, viewerKey, now, admin, withComments) {
+  const author = communityAuthor(post.authorId) || { name: "Usuário do MUNDO APP", slug: "", photo: "", logo: "" };
+  const project = communityProjectCard(post, now);
+  const out = {
+    id: post.id, text: post.text || "", image: post.image || "",
+    author: { name: author.name, slug: author.slug, photo: author.photo, logo: author.logo },
+    project, projectKind: project ? (post.projectKind || "share") : "",
+    projectUnavailable: !!post.projectId && !project,
+    likes: (post.likes || []).length,
+    likedByMe: !!viewerKey && (post.likes || []).includes(viewerKey),
+    commentsCount: visibleCommunityComments(post).length,
+    createdAt: post.createdAt, updatedAt: post.updatedAt || post.createdAt, edited: !!post.edited,
+    status: post.status || "visible",
+    mine: !!viewerKey && post.authorId === viewerKey,
+    reportedByMe: !!viewerKey && (post.reports || []).some((x) => x.userId === viewerKey),
+  };
+  if (withComments) out.comments = communityCommentsTree(post, viewerKey, admin);
+  return out;
+}
+function communityPostVisible(post, viewerKey, admin) {
+  if (!post) return false;
+  if (admin || (!!viewerKey && post.authorId === viewerKey)) return true;
+  if (post.status === "hidden") return false;
+  const author = communityAuthor(post.authorId);
+  return !!author && !author.blocked && !author.hidden;
+}
+function communityTextError(text, max, maxLinks) {
+  if (text.length > max) return `O texto pode ter no máximo ${max} caracteres.`;
+  const links = text.match(/https?:\/\/[^\s]+/gi) || [];
+  if (links.some((l) => /^http:\/\//i.test(l)))
+    return "Links no texto precisam começar com https:// (endereço seguro).";
+  if (links.length > maxLinks)
+    return `Você pode colocar no máximo ${maxLinks} link(s) no texto, para evitar spam.`;
+  return null;
+}
+function communityFields(b, authorKey, editingId) {
+  const text = clean(b.text, 1000);
+  if (typeof b.text === "string" && b.text.trim().length > 1000)
+    return { error: "A publicação pode ter no máximo 1000 caracteres." };
+  const textErr = communityTextError(text, 1000, 2);
+  if (textErr) return { error: textErr };
+  const image = httpsUrlOrEmpty(b.image);
+  if (image === null) return { error: "O link da imagem precisa ser um endereço https:// válido, ou deixe vazio." };
+  let projectId = clean(b.projectId, 120);
+  let projectKind = b.projectKind === "own" ? "own" : b.projectKind === "share" ? "share" : "";
+  if (projectId) {
+    const item = allItems().find((i) => i.id === projectId);
+    if (!item || item.status !== "approved" || item.paused)
+      return { error: "Só dá para vincular ou compartilhar projeto aprovado e publicado na vitrine. Projeto aguardando aprovação não pode ser divulgado." };
+    if (!projectKind) projectKind = (item.ownerId || "admin") === authorKey ? "own" : "share";
+    if (projectKind === "own" && (item.ownerId || "admin") !== authorKey)
+      return { error: "Você só pode vincular como seu um projeto seu. Para divulgar projeto de outro desenvolvedor, use Compartilhar." };
+  } else projectKind = "";
+  if (!text && !image && !projectId)
+    return { error: "Escreva alguma coisa, adicione uma imagem ou compartilhe um projeto aprovado." };
+  // Texto idêntico repetido em 24h é spam, mesmo trocando a imagem.
+  if (text) {
+    const norm = text.toLowerCase().replace(/\s+/g, " ");
+    const repeated = (data.communityPosts || []).some((x) => x.authorId === authorKey &&
+      x.id !== editingId && String(x.text || "").toLowerCase().replace(/\s+/g, " ") === norm &&
+      Date.now() - new Date(x.createdAt).getTime() < 24 * 60 * 60 * 1000);
+    if (repeated) return { error: "Você já publicou esse mesmo texto nas últimas 24 horas. Escreva uma novidade diferente." };
+  }
+  return { fields: { text, image, projectId, projectKind } };
+}
+function notifyCommunity(userId, type, title, message, post, dedupeKey) {
+  if (!userId || userId === "admin") return null;
+  return createNotification(userId, { kind: "comunidade", type, title, message,
+    target: { kind: "community", id: post.id }, dedupeKey });
+}
+function notifyCommunityFollowers(post, author) {
+  const followerIds = [...new Set((data.follows || [])
+    .filter((f) => f.devKey === post.authorId).map((f) => f.followerId))];
+  let sent = 0;
+  for (const userId of followerIds) {
+    if (userId === post.authorId) continue;
+    if (notifyCommunity(userId, "comunidade_seguindo",
+      `${author.name} publicou na Comunidade 💬`,
+      String(post.text || "Nova publicação na Comunidade do MUNDO APP.").slice(0, 180),
+      post, `compost:${post.id}`)) sent++;
+  }
+  return sent;
+}
+function communityModerationDetail(now) {
+  const itemNameOf = (id) => { const i = allItems().find((x) => x.id === id); return i ? i.name : ""; };
+  const posts = (data.communityPosts || []).map((post) => {
+    const author = communityAuthor(post.authorId);
+    const authorUser = data.users.find((u) => u.id === post.authorId);
+    return {
+      ...publicCommunityPost(post, "admin", now, true, false),
+      authorEmail: authorUser ? authorUser.email : "",
+      authorBlocked: !!(author && author.blocked),
+      projectName: post.projectId ? itemNameOf(post.projectId) : "",
+      reports: (post.reports || []).map((x) => ({ userName: x.userName || "", reason: x.reason, createdAt: x.createdAt })),
+      moderation: post.moderation || null,
+      comments: (post.comments || []).map((c) => {
+        const ca = communityAuthor(c.authorId);
+        const cu = data.users.find((u) => u.id === c.authorId);
+        return {
+          id: c.id, postId: post.id, parentId: c.parentId || "", text: c.text,
+          authorName: ca ? ca.name : "Usuário", authorEmail: cu ? cu.email : "",
+          status: c.status || "visible", edited: !!c.edited,
+          createdAt: c.createdAt, updatedAt: c.updatedAt || c.createdAt,
+          reports: (c.reports || []).map((x) => ({ userName: x.userName || "", reason: x.reason, createdAt: x.createdAt })),
+          moderation: c.moderation || null,
+        };
+      }),
+    };
+  }).sort((a, b) =>
+    ((b.reports.length + b.comments.reduce((x, c) => x + c.reports.length, 0)) -
+     (a.reports.length + a.comments.reduce((x, c) => x + c.reports.length, 0))) ||
+    String(b.createdAt).localeCompare(String(a.createdAt)));
+  return posts;
 }
 
 // ---------- Etapa 7: estatísticas e inteligência de desempenho (ADM) ----------
@@ -1325,6 +1508,249 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true,
         profile: { ...profileOf(user), followers: followersCountOf(user.id) } });
     }
+
+    // Etapa 12: Comunidade. Visitante lê; interagir exige conta (o Daniel
+    // pode publicar/comentar como perfil dele com a sessão ADM, asAdmin).
+    const communityActor = (b) => {
+      const user = currentDeveloper(req);
+      const admin = isAdmin(req);
+      if (b && b.asAdmin === true) return admin ? { key: "admin", user: null, admin: true } : null;
+      if (user) return { key: user.id, user, admin };
+      if (admin) return { key: "admin", user: null, admin: true };
+      return null;
+    };
+    if (p === "/api/community" && req.method === "GET") {
+      const user = currentDeveloper(req);
+      const admin = isAdmin(req);
+      const viewerKey = user ? user.id : admin ? "admin" : "";
+      const sort = url.searchParams.get("sort") === "popular" ? "popular" : "recent";
+      const offset = Math.max(0, Math.round(Number(url.searchParams.get("offset")) || 0));
+      const limit = Math.min(30, Math.max(1, Math.round(Number(url.searchParams.get("limit")) || 10)));
+      let posts = (data.communityPosts || [])
+        .filter((post) => communityPostVisible(post, viewerKey, admin));
+      if (sort === "popular") {
+        const score = (post) => {
+          const ageHours = Math.max(0, (now - new Date(post.createdAt)) / 3600000);
+          return (post.likes || []).length * 2 + visibleCommunityComments(post).length +
+            Math.max(0, 48 - ageHours) / 48;
+        };
+        posts = posts.slice().sort((a, b) => score(b) - score(a) ||
+          String(b.createdAt).localeCompare(String(a.createdAt)));
+      } else {
+        posts = posts.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      }
+      const author = viewerKey ? communityAuthor(viewerKey) : null;
+      const myProjects = viewerKey ? allItems()
+        .filter((i) => (i.ownerId || "admin") === viewerKey && i.status === "approved" && !i.paused)
+        .map((i) => ({ id: i.id, name: i.name, type: i.type })) : [];
+      return sendJson(res, 200, {
+        posts: posts.slice(offset, offset + limit)
+          .map((post) => publicCommunityPost(post, viewerKey, now, admin, false)),
+        total: posts.length, offset, limit, sort,
+        hasMore: offset + limit < posts.length,
+        canPost: !!viewerKey, isAdminAuthor: viewerKey === "admin",
+        author: author ? { name: author.name, slug: author.slug } : null,
+        myProjects,
+      });
+    }
+    if (p.startsWith("/api/community/") && req.method === "GET") {
+      const id = decodeURIComponent(p.slice("/api/community/".length));
+      const user = currentDeveloper(req);
+      const admin = isAdmin(req);
+      const viewerKey = user ? user.id : admin ? "admin" : "";
+      const post = (data.communityPosts || []).find((x) => x.id === id);
+      if (!post || !communityPostVisible(post, viewerKey, admin))
+        return sendJson(res, 404, { error: "Publicação não encontrada." });
+      return sendJson(res, 200, { post: publicCommunityPost(post, viewerKey, now, admin, true) });
+    }
+    if (p === "/api/community" && req.method === "POST") {
+      const b = await readBody(req);
+      const actor = communityActor(b);
+      if (!actor) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para publicar na Comunidade." });
+      const lastHour = (data.communityPosts || []).filter((x) => x.authorId === actor.key &&
+        Date.now() - new Date(x.createdAt).getTime() < 60 * 60 * 1000).length;
+      if (lastHour >= 5)
+        return sendJson(res, 429, { error: "Você publicou muitas vezes seguidas. Aguarde um pouco para publicar de novo." });
+      const { fields, error } = communityFields(b, actor.key, "");
+      if (error) return sendJson(res, 400, { error });
+      const post = {
+        id: "post-" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex"),
+        authorId: actor.key, ...fields, status: "visible", edited: false,
+        likes: [], comments: [], reports: [], moderation: null,
+        createdAt: now.toISOString(), updatedAt: now.toISOString(),
+      };
+      data.communityPosts.push(post);
+      const author = communityAuthor(actor.key);
+      if (author) notifyCommunityFollowers(post, author);
+      await save();
+      return sendJson(res, 200, { ok: true,
+        post: publicCommunityPost(post, actor.key, now, actor.admin, true) });
+    }
+    if (p === "/api/community/update" && req.method === "POST") {
+      const b = await readBody(req);
+      const actor = communityActor(b);
+      if (!actor) return sendJson(res, 401, { error: "Faça login para editar sua publicação." });
+      const post = (data.communityPosts || []).find((x) => x.id === b.id);
+      if (!post) return sendJson(res, 404, { error: "Publicação não encontrada." });
+      if (post.authorId !== actor.key)
+        return sendJson(res, 403, { error: "Você só pode editar as suas próprias publicações." });
+      const { fields, error } = communityFields(b, actor.key, post.id);
+      if (error) return sendJson(res, 400, { error });
+      const changed = fields.text !== (post.text || "") || fields.image !== (post.image || "") ||
+        fields.projectId !== (post.projectId || "");
+      if (post.status === "hidden" && !changed)
+        return sendJson(res, 400, { error: "Sua publicação foi ocultada pela moderação. Edite o conteúdo para republicar." });
+      Object.assign(post, fields);
+      if (changed) { post.edited = true; post.updatedAt = now.toISOString(); }
+      if (post.status === "hidden" && changed) { post.status = "visible"; post.reports = []; }
+      await save();
+      return sendJson(res, 200, { ok: true,
+        post: publicCommunityPost(post, actor.key, now, actor.admin, true) });
+    }
+    if (p === "/api/community/delete" && req.method === "POST") {
+      const b = await readBody(req);
+      const actor = communityActor(b);
+      if (!actor) return sendJson(res, 401, { error: "Faça login para excluir sua publicação." });
+      const idx = (data.communityPosts || []).findIndex((x) => x.id === b.id);
+      if (idx < 0) return sendJson(res, 404, { error: "Publicação não encontrada." });
+      if (data.communityPosts[idx].authorId !== actor.key)
+        return sendJson(res, 403, { error: "Você só pode excluir as suas próprias publicações." });
+      const [removed] = data.communityPosts.splice(idx, 1);
+      data.notifications = data.notifications.filter((n) =>
+        !(n.target && n.target.kind === "community" && n.target.id === removed.id));
+      await save();
+      return sendJson(res, 200, { ok: true });
+    }
+    if (p === "/api/community/like" && req.method === "POST") {
+      const b = await readBody(req);
+      const actor = communityActor(b);
+      if (!actor) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para curtir." });
+      const post = (data.communityPosts || []).find((x) => x.id === b.id);
+      if (!post || !communityPostVisible(post, actor.key, actor.admin))
+        return sendJson(res, 404, { error: "Publicação não encontrada." });
+      if (!Array.isArray(post.likes)) post.likes = [];
+      const want = b.liked === true;
+      const has = post.likes.includes(actor.key);
+      if (want && !has) {
+        post.likes.push(actor.key);
+        if (post.authorId !== actor.key) {
+          const liker = communityAuthor(actor.key);
+          notifyCommunity(post.authorId, "comunidade_curtida", "Sua publicação foi curtida 👍",
+            `${liker ? liker.name : "Alguém"} curtiu sua publicação na Comunidade.`,
+            post, `comlike:${post.id}:${actor.key}`);
+        }
+      } else if (!want && has) {
+        post.likes = post.likes.filter((x) => x !== actor.key);
+      }
+      await save();
+      return sendJson(res, 200, { ok: true, liked: want, likes: post.likes.length });
+    }
+    if (p === "/api/community/comment" && req.method === "POST") {
+      const b = await readBody(req);
+      const actor = communityActor(b);
+      if (!actor) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para comentar." });
+      const post = (data.communityPosts || []).find((x) => x.id === b.postId);
+      if (!post || !communityPostVisible(post, actor.key, actor.admin))
+        return sendJson(res, 404, { error: "Publicação não encontrada." });
+      if (typeof b.text === "string" && b.text.trim().length > 600)
+        return sendJson(res, 400, { error: "O comentário pode ter no máximo 600 caracteres." });
+      const text = clean(b.text, 600);
+      if (!text) return sendJson(res, 400, { error: "Escreva seu comentário." });
+      const textErr = communityTextError(text, 600, 1);
+      if (textErr) return sendJson(res, 400, { error: textErr });
+      const lastHour = (data.communityPosts || []).reduce((a, x) => a +
+        (x.comments || []).filter((c) => c.authorId === actor.key &&
+          Date.now() - new Date(c.createdAt).getTime() < 60 * 60 * 1000).length, 0);
+      if (lastHour >= 30)
+        return sendJson(res, 429, { error: "Você comentou muitas vezes seguidas. Aguarde um pouco." });
+      let parent = null;
+      if (b.parentId) {
+        parent = (post.comments || []).find((c) => c.id === b.parentId && c.status !== "hidden");
+        if (!parent) return sendJson(res, 404, { error: "Comentário não encontrado para responder." });
+        if (parent.parentId) parent = (post.comments || []).find((c) => c.id === parent.parentId) || parent;
+      }
+      const comment = {
+        id: "cmt-" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex"),
+        authorId: actor.key, parentId: parent ? parent.id : "", text,
+        status: "visible", edited: false, reports: [], moderation: null,
+        createdAt: now.toISOString(), updatedAt: now.toISOString(),
+      };
+      post.comments.push(comment);
+      const commenter = communityAuthor(actor.key);
+      const who = commenter ? commenter.name : "Alguém";
+      if (parent && parent.authorId !== actor.key)
+        notifyCommunity(parent.authorId, "comunidade_resposta", "Responderam seu comentário 💬",
+          `${who} respondeu: "${text.slice(0, 160)}"`, post, `comreply:${comment.id}`);
+      if (post.authorId !== actor.key && (!parent || parent.authorId !== post.authorId))
+        notifyCommunity(post.authorId, "comunidade_comentario", "Novo comentário na sua publicação 💬",
+          `${who} comentou: "${text.slice(0, 160)}"`, post, `comcomment:${comment.id}`);
+      await save();
+      return sendJson(res, 200, { ok: true,
+        post: publicCommunityPost(post, actor.key, now, actor.admin, true) });
+    }
+    if ((p === "/api/community/comment/update" || p === "/api/community/comment/delete") && req.method === "POST") {
+      const b = await readBody(req);
+      const actor = communityActor(b);
+      if (!actor) return sendJson(res, 401, { error: "Faça login para gerenciar seu comentário." });
+      const post = (data.communityPosts || []).find((x) => x.id === b.postId);
+      const comment = post && (post.comments || []).find((c) => c.id === b.commentId);
+      if (!post || !comment) return sendJson(res, 404, { error: "Comentário não encontrado." });
+      if (comment.authorId !== actor.key)
+        return sendJson(res, 403, { error: "Você só pode editar ou excluir os seus próprios comentários." });
+      if (p.endsWith("delete")) {
+        post.comments = post.comments.filter((c) => c.id !== comment.id && c.parentId !== comment.id);
+        await save();
+        return sendJson(res, 200, { ok: true,
+          post: publicCommunityPost(post, actor.key, now, actor.admin, true) });
+      }
+      if (typeof b.text === "string" && b.text.trim().length > 600)
+        return sendJson(res, 400, { error: "O comentário pode ter no máximo 600 caracteres." });
+      const text = clean(b.text, 600);
+      if (!text) return sendJson(res, 400, { error: "Escreva seu comentário." });
+      const textErr = communityTextError(text, 600, 1);
+      if (textErr) return sendJson(res, 400, { error: textErr });
+      const changed = text !== comment.text;
+      if (comment.status === "hidden" && !changed)
+        return sendJson(res, 400, { error: "Seu comentário foi ocultado pela moderação. Edite o texto para republicar." });
+      comment.text = text;
+      if (changed) { comment.edited = true; comment.updatedAt = now.toISOString(); }
+      if (comment.status === "hidden" && changed) { comment.status = "visible"; comment.reports = []; }
+      await save();
+      return sendJson(res, 200, { ok: true,
+        post: publicCommunityPost(post, actor.key, now, actor.admin, true) });
+    }
+    if (p === "/api/community/report" && req.method === "POST") {
+      const b = await readBody(req);
+      const actor = communityActor(b);
+      if (!actor) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para denunciar." });
+      const post = (data.communityPosts || []).find((x) => x.id === b.postId);
+      if (!post || !communityPostVisible(post, actor.key, actor.admin))
+        return sendJson(res, 404, { error: "Publicação não encontrada." });
+      const reason = COMMUNITY_REPORT_REASONS.includes(b.reason) ? b.reason : clean(b.reason, 200);
+      if (!reason) return sendJson(res, 400, { error: "Escolha o motivo da denúncia." });
+      const reporter = communityAuthor(actor.key);
+      const entry = { userId: actor.key, userName: reporter ? reporter.name : "", reason, createdAt: now.toISOString() };
+      if (b.commentId) {
+        const comment = (post.comments || []).find((c) => c.id === b.commentId && c.status !== "hidden");
+        if (!comment) return sendJson(res, 404, { error: "Comentário não encontrado." });
+        if (comment.authorId === actor.key)
+          return sendJson(res, 400, { error: "Você não pode denunciar o seu próprio comentário. Edite ou exclua." });
+        if (!Array.isArray(comment.reports)) comment.reports = [];
+        if (comment.reports.some((x) => x.userId === actor.key))
+          return sendJson(res, 400, { error: "Você já denunciou este comentário. O Daniel vai analisar." });
+        comment.reports.push(entry);
+      } else {
+        if (post.authorId === actor.key)
+          return sendJson(res, 400, { error: "Você não pode denunciar a sua própria publicação. Edite ou exclua." });
+        if (!Array.isArray(post.reports)) post.reports = [];
+        if (post.reports.some((x) => x.userId === actor.key))
+          return sendJson(res, 400, { error: "Você já denunciou esta publicação. O Daniel vai analisar." });
+        post.reports.push(entry);
+      }
+      await save();
+      return sendJson(res, 200, { ok: true });
+    }
+
     if (p === "/api/auth/register" && req.method === "POST") {
       const b = await readBody(req);
       const name = clean(b.name, 60), email = normEmail(b.email), pass = String(b.password || "");
@@ -1741,9 +2167,15 @@ const server = http.createServer(async (req, res) => {
           reportesAbertos: data.reports.filter((r) => r.status === "aberto").length,
           reportesTotal: data.reports.length,
           favoritos: (data.favorites || []).length,
+          comunidadePublicacoes: (data.communityPosts || []).length,
+          comunidadeDenuncias: (data.communityPosts || []).reduce((a, x) =>
+            a + (x.reports || []).length +
+            (x.comments || []).reduce((y, c) => y + (c.reports || []).length, 0), 0),
+          comunidadeOcultas: (data.communityPosts || []).filter((x) => x.status === "hidden").length,
         };
         return sendJson(res, 200, {
           items, reports: data.reports, settings: data.settings, developers, stats, ratingsDetail, reviewsDetail,
+          communityDetail: communityModerationDetail(now),
           categories: CATEGORIES,
           adminProfile: { ...adminProfile(), followers: followersCountOf("admin") },
           announcements: (data.announcements || []).slice().reverse(),
@@ -1950,6 +2382,14 @@ const server = http.createServer(async (req, res) => {
           data.notifications = data.notifications.filter((n) => n.userId !== user.id);
           data.favorites = (data.favorites || []).filter((f) => f.userId !== user.id);
           data.follows = (data.follows || []).filter((f) => f.followerId !== user.id && f.devKey !== user.id);
+          // Conta excluída: publicações/comentários/curtidas/denúncias dela saem junto.
+          data.communityPosts = (data.communityPosts || []).filter((x) => x.authorId !== user.id);
+          for (const post of data.communityPosts) {
+            post.likes = (post.likes || []).filter((x) => x !== user.id);
+            post.reports = (post.reports || []).filter((x) => x.userId !== user.id);
+            post.comments = (post.comments || []).filter((c) => c.authorId !== user.id);
+            for (const c of post.comments) c.reports = (c.reports || []).filter((x) => x.userId !== user.id);
+          }
           // Conta excluída: avaliações dela e denúncias feitas por ela saem junto.
           data.reviews = (data.reviews || []).filter((r) => r.userId !== user.id);
           for (const r of data.reviews) r.reports = (r.reports || []).filter((x) => x.userId !== user.id);
@@ -2008,6 +2448,67 @@ const server = http.createServer(async (req, res) => {
         } else return sendJson(res, 400, { error: "Ação desconhecida." });
         await save();
         return sendJson(res, 200, { ok: true, rating: ratingOf(review.itemId) });
+      }
+
+
+      // Moderação da Comunidade (etapa 12): só a sessão ADM chega aqui.
+      // Ocultar tira do feed e do link público; autor é avisado na central.
+      if (p === "/api/admin/community" && req.method === "POST") {
+        const b = await readBody(req);
+        const post = (data.communityPosts || []).find((x) => x.id === b.postId);
+        if (!post) return sendJson(res, 404, { error: "Publicação não encontrada." });
+        const notifyAuthor = (authorId, type, title, message) => {
+          if (!authorId || authorId === "admin") return;
+          createNotification(authorId, { kind: "projeto", type, title, message,
+            target: { kind: "community", id: post.id } });
+        };
+        if (b.commentId) {
+          const idx = (post.comments || []).findIndex((c) => c.id === b.commentId);
+          if (idx < 0) return sendJson(res, 404, { error: "Comentário não encontrado." });
+          const comment = post.comments[idx];
+          if (b.action === "hide") {
+            comment.status = "hidden";
+            comment.moderation = { action: "hidden", at: now.toISOString(), by: "administrador" };
+            notifyAuthor(comment.authorId, "comunidade_comentario_oculto", "Comentário ocultado pela moderação",
+              "Seu comentário na Comunidade foi ocultado pelo Daniel. Edite o texto para republicar, ou exclua o comentário.");
+          } else if (b.action === "show") {
+            comment.status = "visible"; comment.reports = [];
+            comment.moderation = { action: "shown", at: now.toISOString(), by: "administrador" };
+            notifyAuthor(comment.authorId, "comunidade_comentario_reexibido", "Comentário liberado",
+              "Seu comentário na Comunidade foi liberado pela moderação e voltou para a publicação.");
+          } else if (b.action === "dismissReports") {
+            comment.reports = [];
+            comment.moderation = { action: "reports_dismissed", at: now.toISOString(), by: "administrador" };
+          } else if (b.action === "remove") {
+            post.comments = post.comments.filter((c) => c.id !== comment.id && c.parentId !== comment.id);
+            notifyAuthor(comment.authorId, "comunidade_comentario_removido", "Comentário removido pela moderação",
+              "Seu comentário na Comunidade foi removido pelo Daniel. Você pode comentar de novo com respeito.");
+          } else return sendJson(res, 400, { error: "Ação desconhecida." });
+          await save();
+          return sendJson(res, 200, { ok: true });
+        }
+        if (b.action === "hide") {
+          post.status = "hidden";
+          post.moderation = { action: "hidden", at: now.toISOString(), by: "administrador" };
+          notifyAuthor(post.authorId, "comunidade_publicacao_oculta", "Publicação ocultada pela moderação",
+            "Sua publicação na Comunidade foi ocultada pelo Daniel e saiu do feed. Edite o conteúdo para republicar, ou exclua a publicação.");
+        } else if (b.action === "show") {
+          post.status = "visible"; post.reports = [];
+          post.moderation = { action: "shown", at: now.toISOString(), by: "administrador" };
+          notifyAuthor(post.authorId, "comunidade_publicacao_reexibida", "Publicação liberada",
+            "Sua publicação na Comunidade foi liberada pela moderação e voltou para o feed.");
+        } else if (b.action === "dismissReports") {
+          post.reports = [];
+          post.moderation = { action: "reports_dismissed", at: now.toISOString(), by: "administrador" };
+        } else if (b.action === "remove") {
+          data.communityPosts = data.communityPosts.filter((x) => x.id !== post.id);
+          data.notifications = data.notifications.filter((n) =>
+            !(n.target && n.target.kind === "community" && n.target.id === post.id));
+          notifyAuthor(post.authorId, "comunidade_publicacao_removida", "Publicação removida pela moderação",
+            "Sua publicação na Comunidade foi removida pelo Daniel. Você pode publicar de novo seguindo as regras de respeito.");
+        } else return sendJson(res, 400, { error: "Ação desconhecida." });
+        await save();
+        return sendJson(res, 200, { ok: true });
       }
 
       // Comunicados administrativos (etapa 10): só a sessão ADM chega aqui.
@@ -2088,7 +2589,9 @@ const server = http.createServer(async (req, res) => {
     // ----- Páginas (MUNDO APP, página do projeto, perfil e ADM) -----
     const projectRoute = p.match(/^\/projeto\/([^/]+)\/?$/);
     const devRoute = p.match(/^\/dev\/([^/]+)\/?$/);
-    if (p === "/" || p === "/adm" || p === "/index.html" || projectRoute || devRoute) {
+    const communityRoute = p === "/comunidade" || p === "/comunidade/";
+    const communityPostRoute = p.match(/^\/comunidade\/([^/]+)\/?$/);
+    if (p === "/" || p === "/adm" || p === "/index.html" || projectRoute || devRoute || communityRoute || communityPostRoute) {
       let html = indexHtml();
       const origin = publicOrigin(req);
       html = html.replaceAll("__ORIGIN__", origin);
@@ -2114,12 +2617,36 @@ const server = http.createServer(async (req, res) => {
           };
         }
       }
-      const meta = proj ? {
+      // Etapa 12: prévia da publicação da Comunidade (só visível; oculta ou
+      // inexistente mantém a capa geral e o app mostra "não encontrada").
+      let communityMeta = null;
+      if (communityPostRoute) {
+        const post = (data.communityPosts || []).find((x) => x.id === decodeURIComponent(communityPostRoute[1]));
+        if (post && communityPostVisible(post, "", false)) {
+          const author = communityAuthor(post.authorId);
+          const card = communityProjectCard(post, now);
+          communityMeta = {
+            title: (author ? author.name : "Comunidade") + " na Comunidade — MUNDO APP",
+            desc: String(post.text || (card ? "Compartilhou " + card.name + " no MUNDO APP." : "Publicação da Comunidade do MUNDO APP."))
+              .replace(/\s+/g, " ").trim().slice(0, 200),
+            pageUrl: origin + "/comunidade/" + encodeURIComponent(post.id),
+            image: isUrl(post.image) ? post.image : (card && isUrl(card.cover) ? card.cover : (origin + "/capa.png")),
+          };
+        }
+      } else if (communityRoute) {
+        communityMeta = {
+          title: "Comunidade — MUNDO APP",
+          desc: "Novidades dos desenvolvedores e da comunidade do MUNDO APP. Descubra. Jogue. Explore.",
+          pageUrl: origin + "/comunidade",
+          image: origin + "/capa.png",
+        };
+      }
+      const meta = communityMeta || (proj ? {
         title: proj.name + " — MUNDO APP",
         desc: String(proj.desc || DESC).replace(/\s+/g, " ").trim().slice(0, 200) || DESC,
         pageUrl: origin + "/projeto/" + encodeURIComponent(proj.id),
         image: isUrl(proj.cover) ? proj.cover : (origin + "/capa.png"),
-      } : devMeta;
+      } : devMeta);
       if (meta) {
         const escAttr = (v) => String(v == null ? "" : v).replace(/[&<>"]/g,
           (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"' : "&quot;" }[c]));

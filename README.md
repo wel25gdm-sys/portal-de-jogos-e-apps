@@ -200,3 +200,35 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   aparecem; cada dev só edita o próprio perfil (slug de outro = 403).
   Perfis e seguidores ficam no mesmo banco Neon e entram no backup;
   excluir a conta remove perfil e follows dela.
+- Comunidade e Interação (etapa 12): área Comunidade na navegação (barra
+  Vitrine/Explorar/Comunidade/Enviar), feed de publicações vinculado ao
+  perfil público do autor, com texto, imagem opcional por URL https e
+  projeto vinculado opcional. Desenvolvedor publica novidades dos próprios
+  projetos; usuário comum (sem projeto) publica texto/imagem e pode
+  compartilhar projeto aprovado de qualquer desenvolvedor — vincular como
+  "meu projeto" só o próprio. Projeto pendente/recusado/em correção/
+  pausado nunca é divulgado: o vínculo é recusado e, se o projeto sair do
+  ar depois, a publicação perde o card/link (volta se for republicado). O
+  Daniel publica como perfil dele pela aba Comunidade do ADM (ou com a
+  sessão ADM na própria Comunidade). Curtir/descurtir sem duplicar,
+  comentários e respostas (um nível) nas publicações — separados dos
+  comentários de avaliação da etapa 6 —, editar/excluir só os próprios,
+  compartilhar publicação por link próprio /comunidade/<id> com prévia, e
+  compartilhar jogo/app aprovado pelo botão "Na Comunidade" na página do
+  projeto ou pelo seletor ao publicar. Feed por mais recentes e populares
+  (curtidas+comentários reais, recente pesando), com carregar mais.
+  Denúncia de publicação/comentário (1 por usuário, com motivo) cai na aba
+  Comunidade do ADM existente, denunciados primeiro: ocultar (some do
+  feed e do link público, autor avisado e só republica editando), reexibir,
+  descartar denúncias ou remover definitivamente — só a sessão ADM modera.
+  Notificações na central existente (nova preferência "Comunidade"):
+  curtida/comentário na minha publicação, resposta ao meu comentário e
+  nova publicação de desenvolvedor que sigo, sem duplicar e sem notificar
+  a si mesmo; aviso de moderação vai como aviso essencial. Anti-spam:
+  limites de tamanho, até 2 links https no texto (1 no comentário),
+  imagem só https, texto repetido em 24h bloqueado, até 5 publicações e
+  30 comentários por hora por conta, conta bloqueada não publica (sem
+  sessão), HTML sempre escapado na tela. Visitante lê o feed; interagir
+  exige a conta existente. Publicações/curtidas/comentários/denúncias no
+  mesmo banco Neon e incluídos no backup; excluir a conta remove o
+  conteúdo dela da Comunidade.
