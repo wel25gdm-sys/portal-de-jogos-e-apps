@@ -650,8 +650,8 @@ function dotsMenuHtml() {
   const inCreatorArea = state.view === "enviar" || state.view === "conta";
   const [pushSub, pushPill, pushOn] = pushMenuState();
   const dark = isDark();
-  const item = (action, icon, label, sub, extra) =>
-    `<button type="button" class="menu-item" role="menuitem" data-menu="${action}"><span class="mi" aria-hidden="true">${icon}</span><span class="mt">${label}${sub ? `<small>${sub}</small>` : ""}</span>${extra || ""}</button>`;
+  const item = (action, icon, label, sub, extra, cls) =>
+    `<button type="button" class="menu-item${cls ? " " + cls : ""}" role="menuitem" data-menu="${action}"><span class="mi" aria-hidden="true">${icon}</span><span class="mt">${label}${sub ? `<small>${sub}</small>` : ""}</span>${extra || ""}</button>`;
   const group = (label, items) =>
     `<div class="menu-group"><div class="menu-group-label">${label}</div>${items}</div>`;
   return `<div class="menu-wrap">
@@ -676,7 +676,7 @@ function dotsMenuHtml() {
         ${group("Conta e info", `
           ${inCreatorArea ? "" : item("creator", MENU_ICONS.creator, "Sou criador",
             state.user ? "Meus projetos, status e destaque" : "Cadastrar conta e enviar jogo ou app",
-            state.user && state.unread ? `<span class="menu-count">${state.unread > 99 ? "99+" : state.unread}</span>` : "")}
+            state.user && state.unread ? `<span class="menu-count">${state.unread > 99 ? "99+" : state.unread}</span>` : "", "menu-item-creator")}
           ${item("rules", MENU_ICONS.rules, "Regras e links externos", "Envio, aprovação, Pix e links de fora")}
         `)}
       </div>

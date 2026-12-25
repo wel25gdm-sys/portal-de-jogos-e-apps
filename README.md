@@ -408,3 +408,11 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   sessionVersion e sessão atual renovada por cookie. Formulário discreto
   na aba Perfil público da Área do criador (atual/nova/confirmar, olhinho).
   Cache app.js?v=31 / SW mundo-app-v31.
+
+- Polimento final do menu ⋮ (25/12): só visual — barra cinza de arrastar
+  mais visível no topo da gaveta (claro e escuro), mais respiro vertical
+  acima do subtítulo do cabeçalho do menu e destaque muito sutil na linha
+  "Sou criador" (fundo leve azul/amarelo da identidade + borda suave, sem
+  virar botão chamativo; continua sumindo na área do criador). Contraste
+  confortável mantido no Modo escuro suave grafite. Cache app.js?v=32 /
+  SW mundo-app-v32.
