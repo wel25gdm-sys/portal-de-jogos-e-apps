@@ -758,7 +758,7 @@ function storeRow(it) {
     <img class="store-ic" src="${esc(thumbSrc(it))}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
     <div class="store-tt"><b>${esc(it.name)}</b>
       ${desc ? `<p>${esc(desc)}</p>` : ""}
-      <span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : "Sem avaliações"} · <em class="store-seal">${esc(seal)}</em></span>
+      <span class="store-meta"><span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : "Sem avaliações"} ·</span><em class="store-seal">${esc(seal)}</em></span>
     </div>
   </div>`;
 }

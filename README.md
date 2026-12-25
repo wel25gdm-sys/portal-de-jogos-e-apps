@@ -546,3 +546,9 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   Informações compactas sem nota repetida, Avaliações e comentários
   (pendente até aprovação) e Reportar discreto no rodapé.
   Cache app.js?v=42 / SW mundo-app-v42.
+- Acabamento Vitrine/detalhes (25/12): miniaturas de Recomendados
+  maiores (84x52, arte inteira, fundo claro suave sem sobra escura
+  excessiva), metadados com selo inteiro sem truncar "Destaque",
+  carrossel superior com respiro maior entre cards e espiada limpa,
+  rodapé da ficha só com Reportar link quebrado (compartilhar apenas
+  no botão Compartilhar). Cache app.js?v=43 / SW mundo-app-v43.
