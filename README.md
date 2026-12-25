@@ -487,3 +487,17 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   removido). Ficha pública com carrossel capa+vídeo+galeria sob demanda
   (swipe, indicadores, vídeo só carrega ao tocar, poster=capa, sem
   autoplay com som). Cache app.js?v=37 / SW mundo-app-v37.
+- Consolidação do cadastro (25/12): seção "2 · Mídia e link" em bloco
+  único com Capa obrigatória da galeria, Galeria de imagens de 3 a 5
+  fotos (contador claro, adicionar/remover; envio novo exige 3-5 no
+  cliente e no servidor, edição de projeto antigo com menos fotos não
+  trava e ADM não é barrado; máximo 5 em todo lugar), Vídeo curto
+  opcional MP4/MOV e Link do jogo/app. Ícone 1:1 só dentro de Mais
+  opções (opcional, uma única vez), com Versão/Orientação/Requisitos
+  compactos e recolhidos, sem duplicação. Introdução do topo em uma
+  linha limpa; aviso de Pendente discreto no rodapé do formulário e
+  status "aguardando aprovação" em destaque só após o envio (confirmação
+  e Meus Projetos). Cabeçalho Voltar ao painel/Meus projetos/Sair e
+  Voltar do celular mantidos; e-mail de contato editável só para
+  conferência interna da administração, nunca público.
+  Cache app.js?v=38 / SW mundo-app-v38.

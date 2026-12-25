@@ -296,7 +296,7 @@ function ensureFormImages(it) {
       key,
       cover: imgEntry(it && it.cover),
       icon: imgEntry(it && it.icon),
-      gallery: ((it && it.gallery) || []).filter(Boolean).slice(0, 6).map(imgEntry),
+      gallery: ((it && it.gallery) || []).filter(Boolean).slice(0, 5).map(imgEntry),
       video: it && it.videoUpload ? { url: it.videoUpload, preview: it.videoUpload }
         : it && it.video ? { url: "", legacy: it.video, preview: "" } : null,
     };
@@ -316,7 +316,7 @@ function uploadStore(scope) {
 const UPLOAD_LABELS = {
   cover: ["Capa do projeto *", "Toque para escolher na galeria do celular. A imagem é otimizada automaticamente."],
   icon: ["Ícone quadrado (1:1)", "Opcional — miniatura ao lado do título. Sem ele, a miniatura usa a capa."],
-  gallery: ["Galeria", "Até 6 imagens da galeria do celular. Toque numa para remover."],
+  gallery: ["Galeria de imagens *", "Selecione de 3 a 5 fotos da galeria para a ficha do jogo/app."],
   proof: ["Comprovante do Pix (imagem)", "Print ou foto do comprovante, direto da galeria. Só a administração vê."],
   video: ["Vídeo curto de apresentação", "Opcional — MP4 ou MOV da galeria, até 60 segundos e 12 MB. Sem depender de YouTube."],
 };
@@ -349,14 +349,20 @@ function uploadWidgetHtml(scope, field) {
   }
   if (field === "gallery") {
     const items = (store && store.gallery) || [];
-    return `<div class="field upload-field" data-upload-widget="${scope}:gallery">${head}
+    const galHead = scope === "form" ? head
+      : `<label class="lb">Galeria de imagens <small>Até 5 imagens da galeria do celular. Toque numa para remover.</small></label>`;
+    const galCount = scope !== "form" ? ""
+      : items.length >= 3 ? `<div class="gal-count ok">${items.length} de 5 fotos ✓</div>`
+      : state.editing ? `<div class="gal-count">${items.length} de 5 fotos · complete para 3 quando puder (não trava salvar)</div>`
+      : `<div class="gal-count">${items.length} de 5 fotos · faltam ${3 - items.length} para o mínimo de 3</div>`;
+    return `<div class="field upload-field" data-upload-widget="${scope}:gallery">${galHead}${galCount}
       <div class="upload-gallery">
         ${items.map((e, i) => `<div class="upload-thumb">
           <img src="${esc(e.preview)}" alt="Imagem ${i + 1} da galeria">
           <button type="button" class="upload-remove" data-upload-remove="${i}" aria-label="Remover imagem ${i + 1}">×</button>
           ${e.busy ? `<span class="upload-busy">Enviando…</span>` : ""}
         </div>`).join("")}
-        ${items.length < 6 ? `<button type="button" class="upload-add" data-upload-pick>+<span>Adicionar<br>imagem</span></button>` : ""}
+        ${items.length < 5 ? `<button type="button" class="upload-add" data-upload-pick>+<span>Adicionar<br>imagem</span></button>` : ""}
       </div>
       <input type="file" accept="image/*" multiple hidden data-upload-input>
       <div class="upload-err"></div></div>`;
@@ -490,7 +496,7 @@ function bindOneUploadWidget(widget) {
     try {
       if (field === "gallery") {
         for (const file of files) {
-          if (store.gallery.length >= 6) { showErr("A galeria guarda até 6 imagens."); break; }
+          if (store.gallery.length >= 5) { showErr("A galeria guarda até 5 imagens. Remova uma para trocar."); break; }
           const entry = { url: "", preview: URL.createObjectURL(file), busy: true };
           store.gallery.push(entry);
           refreshUploadWidget(widget);
@@ -1433,7 +1439,7 @@ function renderConta() {
             ${statusBadge(it)}
           </div>
           <div class="info">
-            ${it.status === "pending" ? "Aguardando análise do Daniel para aparecer na vitrine."
+            ${it.status === "pending" ? "<b>⏳ Aguardando aprovação da administração</b> para aparecer na vitrine."
               : it.status === "changes_requested" ? "O Daniel pediu alterações. Corrija pelo motivo abaixo e reenvie para nova análise."
               : it.status === "rejected" ? "Foi recusado. Corrija pelo motivo abaixo e reenvie para nova análise."
               : it.paused ? "Pausado pelo Daniel (link em verificação)."
@@ -1550,7 +1556,7 @@ function renderEnviar() {
     const c = state.submittedClaim;
     return `<section><div class="wrap">
       <h2 class="sec">Projeto enviado! 🎉</h2>
-      <div class="ok-note"><b>${esc(c.name)}</b> entrou em <b>análise</b> como <b>Pendente</b>. Assim que o administrador aprovar, ele aparecerá na tela inicial do MUNDO APP.</div>
+      <div class="ok-note"><b>⏳ Aguardando aprovação</b><br><b>${esc(c.name)}</b> entrou como <b>Pendente</b>. Assim que a administração aprovar, ele aparecerá na tela inicial do MUNDO APP.</div>
       <p style="color:var(--mut);line-height:1.55">Acompanhe o andamento em <b>Meus Projetos</b>, dentro da sua conta. Guarde também seu <b>código privado de acompanhamento</b> — ele aparece só agora, é só seu e não deve ser compartilhado.</p>
       <div class="code-box" id="claim-code">${esc(c.code)}</div>
       <button class="btn ghost" id="copy-claim" style="width:100%;padding:14px;margin-bottom:10px">Copiar código de acompanhamento</button>
@@ -1595,15 +1601,13 @@ function renderProjectForm(it) {
       <button type="button" class="btn small gray" id="form-logout">Sair</button>
     </nav>` : ""}
     <h2 class="sec">${it ? "Editar projeto" : "Cadastrar Jogo ou App"}</h2>
-    <p style="color:var(--mut);line-height:1.55;margin-top:0">${it
+    <p class="form-intro">${it
       ? (it.status === "approved"
-        ? "Ao salvar, o projeto <b>volta para Pendente</b> e sai da vitrine até a aprovação da administração."
+        ? "Ao salvar, o projeto volta para Pendente até a aprovação da administração."
         : it.status === "changes_requested" || it.status === "rejected"
-          ? "Corrija o que a administração apontou abaixo e toque em <b>Corrigir e reenviar</b>: o projeto volta para <b>Pendente</b> e passa por nova análise."
-          : "Salve as correções. O projeto continua aguardando a análise da administração.")
-      : state.user
-        ? "Preencha o essencial e envie — extras ficam em <b>Mais opções</b>. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação da administração."
-        : "Preencha o essencial e envie — extras ficam em <b>Mais opções</b>. Seu item entra como <b>Pendente</b>, passa pela análise da administração e aparece na tela inicial depois da aprovação."} Seu contato fica só com a administração, nunca público. Todo projeto entra na vitrine como <b>Base</b> após a aprovação; destaque pago é depois, em <b>Impulsione seu projeto</b>.</p>
+          ? "Corrija o que a administração apontou e reenvie para análise."
+          : "Salve as correções; o projeto segue aguardando análise.")
+      : "Preencha o essencial, envie e acompanhe em Meus Projetos."}</p>
     ${it && it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
       ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}" style="margin-bottom:16px"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que a administração pediu para corrigir"}:</b><br>${esc(it.decision.reason)}</div>` : ""}
     <div id="send-err"></div>
@@ -1621,19 +1625,19 @@ function renderProjectForm(it) {
         <select class="in" name="category">${state.data.categories.map((c) => `<option value="${esc(c)}"${sel(c, v.category)}>${esc(catLabel(c))}</option>`).join("")}</select></div>
       <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200" placeholder="Conte o que é, como joga/usa, o que tem de legal...">${esc(v.desc || "")}</textarea></div>
       </fieldset>
-      <fieldset class="form-sec"><legend>2 · Capa e link</legend>
+      <fieldset class="form-sec"><legend>2 · Mídia e link</legend>
       ${uploadWidgetHtml("form", "cover")}
+      ${uploadWidgetHtml("form", "gallery")}
+      ${uploadWidgetHtml("form", "video")}
       <div class="field"><label class="lb">Link do jogo/app *</label><input class="in" name="link" required inputmode="url" placeholder="https://..." value="${esc(v.link || "")}"></div>
       <div class="note" style="margin-bottom:16px">⚠️ O botão <b>Jogar/Baixar</b> abre esse endereço <b>fora do MUNDO APP</b> (link externo), e o visitante é avisado antes de sair. Confira se o link abre o seu jogo/app de verdade.</div>
       <div class="field"><label class="lb">Tipo de link</label>
         <select class="in" name="linkType"><option value="web"${sel("web", v.linkType)}>Web (abre no navegador)</option><option value="apk"${sel("apk", v.linkType)}>APK (baixar Android)</option><option value="externo"${sel("externo", v.linkType)}>Externo (loja/site)</option></select></div>
       </fieldset>
-      <details class="more-options"${it && (v.icon || (v.gallery || []).length > 1 || v.video || v.videoUpload || v.requirements || (v.orientation && v.orientation !== "Em pé") || (v.version && v.version !== "1.0.0")) ? " open" : ""}>
+      <details class="more-options"${it && (v.icon || v.requirements || (v.orientation && v.orientation !== "Em pé") || (v.version && v.version !== "1.0.0")) ? " open" : ""}>
         <summary>Mais opções (opcional)</summary>
         <div class="more-body">
         ${uploadWidgetHtml("form", "icon")}
-        ${uploadWidgetHtml("form", "gallery")}
-        ${uploadWidgetHtml("form", "video")}
         <div class="compact-fields">
           <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" placeholder="1.0.0" value="${esc(v.version || "1.0.0")}"></div>
           <div class="field"><label class="lb">Orientação</label>
@@ -1643,9 +1647,9 @@ function renderProjectForm(it) {
         </div>
       </details>
       <fieldset class="form-sec"><legend>3 · Contato</legend>
-      <div class="field"><label class="lb">Seu contato ${state.user ? "" : "*"} <small>(WhatsApp ou e-mail — só a administração vê)</small></label><input class="in" name="contact" maxlength="200" ${state.user ? "" : "required"} value="${esc(v.contact || (state.user ? state.user.email : ""))}"></div>
+      <div class="field"><label class="lb">E-mail de contato ${state.user ? "" : "*"} <small>(só para conferência interna da administração — nunca público)</small></label><input class="in" name="contact" maxlength="200" ${state.user ? "" : "required"} value="${esc(v.contact || (state.user ? state.user.email : ""))}"></div>
       </fieldset>
-      <div class="note" style="margin-bottom:14px">⏳ ${it ? "Ao salvar, o projeto fica como <b>Pendente</b> até a revisão da administração." : "Ao enviar, seu projeto entra como <b>Pendente</b> até a revisão da administração."}</div>
+      <p class="form-foot-note">⏳ Entra como Pendente até a revisão da administração.</p>
       <button class="btn" style="width:100%;padding:16px;font-size:16.5px" type="submit">${it ? (it.status === "changes_requested" || it.status === "rejected" ? "Corrigir e reenviar para análise" : "Salvar alterações") : "Enviar para aprovação"}</button>
       ${it ? `<button class="btn gray" type="button" id="cancel-edit" style="width:100%;padding:14px;margin-top:10px">Cancelar e voltar para minha área</button>` : ""}
     </form>
@@ -2598,6 +2602,13 @@ function bindPortal() {
         window.scrollTo(0, 0);
         return;
       }
+      const galCount = imgs.gallery.filter((e) => e.url).length;
+      if (!sf.dataset.editId && (galCount < 3 || galCount > 5)) {
+        $("#send-err").innerHTML = `<div class="err">Selecione de 3 a 5 fotos na Galeria de imagens (agora: ${galCount}).</div>`;
+        const gw = document.querySelector('[data-upload-widget="form:gallery"]');
+        if (gw) gw.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
       const payload = {
         type,
         name: fd.get("name"), creator: fd.get("creator"), category: fd.get("category"), version: fd.get("version"),
@@ -3095,7 +3106,7 @@ function admDashboard() {
 function admEditForm(it) {
   if (!adm.images || adm.images.key !== it.id) {
     adm.images = { key: it.id, cover: imgEntry(it.cover), icon: imgEntry(it.icon),
-      gallery: (it.gallery || []).filter(Boolean).slice(0, 6).map(imgEntry) };
+      gallery: (it.gallery || []).filter(Boolean).slice(0, 5).map(imgEntry) };
   }
   const cats = adm.data.categories || [];
   const sel = (a, b) => a === b ? " selected" : "";

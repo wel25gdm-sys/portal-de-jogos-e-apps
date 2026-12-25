@@ -2046,7 +2046,7 @@ const server = http.createServer(async (req, res) => {
       name: clean(b.name, 80), creator: user ? user.name : clean(b.creator, 60),
       category: normalizeCategory(b.category),
       desc: clean(b.desc, 1200), cover: clean(b.cover, 500), icon: clean(b.icon, 500),
-      gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(Boolean).slice(0, 6) : [],
+      gallery: Array.isArray(b.gallery) ? [...new Set(b.gallery.map((g) => clean(g, 500)).filter(Boolean))].slice(0, 5) : [],
       // Cadastro simplificado: sem Grátis/Pago, preço ou destaque no envio.
       // Todo projeto novo entra Base; preço/plano antigos são preservados
       // na edição (ver update), nunca vindos deste formulário.
@@ -2069,6 +2069,10 @@ const server = http.createServer(async (req, res) => {
         return "O ícone quadrado precisa ser uma imagem enviada da galeria, ou deixe sem ícone.";
       if (f.gallery.some((g) => !imageRefAllowed(g, user, admin, current)))
         return "Uma imagem da galeria não é válida. Remova e envie de novo pela galeria do celular.";
+      // Envio novo: galeria de 3 a 5 fotos. Edição de projeto antigo com
+      // menos fotos não trava (current existe) e o ADM também não é barrado.
+      if (!current && !admin && (f.gallery.length < 3 || f.gallery.length > 5))
+        return "Selecione de 3 a 5 fotos na Galeria de imagens para a ficha do jogo/app.";
       if (f.videoUpload && !videoRefAllowed(f.videoUpload, user, admin, current))
         return "O vídeo precisa ser enviado da galeria do celular (MP4 ou MOV, até 60 segundos). Envie de novo ou remova o vídeo.";
       if (f.video && !videoEmbed(f.video)) return VIDEO_ERROR;
@@ -2820,7 +2824,7 @@ const server = http.createServer(async (req, res) => {
             name: clean(b.name, 80), creator: clean(b.creator, 60) || it.creator,
             category: normalizeCategory(b.category),
             desc: clean(b.desc, 1200), cover: clean(b.cover, 500), icon: clean(b.icon, 500),
-            gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(Boolean).slice(0, 6) : [],
+            gallery: Array.isArray(b.gallery) ? [...new Set(b.gallery.map((g) => clean(g, 500)).filter(Boolean))].slice(0, 5) : [],
             priceType: b.priceType === "pago" ? "pago" : "gratis",
             price: clean(b.price, 30), link: clean(b.link, 500),
             linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
