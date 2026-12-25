@@ -270,3 +270,27 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   associação (mostrado uma vez, guardado só como hash) para ligar o
   projeto à conta depois na Área do criador. Anti-spam: limite por IP,
   duplicado pendente recusado e campo armadilha.
+
+## Ajuste 25/12/2026 (carrossel largo, Explorar único, Enviar simples)
+
+- Carrossel de destaque preenchendo melhor a largura do celular (margens
+  de 10px, card largo com espiada limpa do próximo, snap alinhado, selos
+  sem espremer e botão Jogar/Baixar inteiro). Radar de Vagas bem visível
+  logo após os destaques, com planos de 7 e 30 dias (preço "valor a
+  combinar" até o Daniel definir), contagem sincronizada com o destaque
+  ativo e aviso de Pix com confirmação manual do ADM.
+- Explorar sem duplicação: uma única seção de Categorias populares (todas
+  as categorias com projeto aprovado, por visualizações/cliques reais),
+  sem grade repetida, sem categoria vazia e sem espaço vazio.
+- Enviar simplificado: essenciais visíveis (tipo, nome, criador,
+  categoria, descrição, capa, link, grátis/pago, plano, contato) e
+  extras recolhidos em "Mais opções (opcional)" (galeria, vídeo, versão,
+  orientação, requisitos). Aprovação manual do ADM mantida (Pendente).
+- Código privado de acompanhamento em todo envio (mostrado uma vez,
+  guardado só como hash): consulta o andamento do próprio envio em
+  POST /api/submit/status (pendente/aprovado/recusado/em correção +
+  motivo), sem conta e sem expor dados ou envios de outros; tentativas
+  limitadas e erro genérico. Sem conta, o mesmo código associa o projeto
+  à Área do criador depois (associar não consome o acompanhamento).
+  Aviso de link externo e Reportar link mantidos. Cache app.js?v=21 /
+  service worker mundo-app-v21.

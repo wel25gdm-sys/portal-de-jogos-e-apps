@@ -110,7 +110,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null };
+const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -231,8 +231,10 @@ function popularCategories(items) {
     .sort((a, b) => (b.views + 2 * b.clicks) - (a.views + 2 * a.clicks) || b.n - a.n);
 }
 function popularCatsSection(items) {
-  const pops = popularCategories(items).slice(0, 6);
-  if (pops.length < 2) return "";
+  // Única seção de categorias do app (só no Explorar): todas as categorias
+  // com projeto aprovado, ordenadas por visualizações/cliques reais.
+  const pops = popularCategories(items);
+  if (!pops.length) return "";
   return `<section><div class="wrap"><h2 class="sec">Categorias populares</h2>
     <p class="sec-sub">Pelas visualizações e cliques reais de cada categoria. Toque para ver os projetos.</p>
     <div class="popcats">${pops.map((e) => `<button data-cat="${esc(e.c)}"><b>${esc(e.c)}</b>
@@ -261,6 +263,20 @@ function pickDiscover(pool) {
   state.discoverId = chosen.id;
   if (!state.discoverSeen.includes(chosen.id)) state.discoverSeen.push(chosen.id);
   return chosen;
+}
+function radarSection(radar) {
+  return `<section><div class="wrap">
+    <div class="radar"><b>⭐ Radar de Vagas de Destaque</b>
+      <p><b>${radar.livres} de ${radar.vagas} vagas livres</b> (${radar.ocupadas} em destaque agora) para destacar seu jogo ou app no carrossel da vitrine.</p>
+      <div class="bar"><i style="width:${radar.vagas ? Math.round(radar.ocupadas / radar.vagas * 100) : 0}%"></i></div>
+      <div class="radar-plans">
+        <div class="radar-plan"><b>Destaque 7 dias</b><span>Carrossel de destaques + selo Patrocinado por 7 dias.</span><span class="pr">${esc(planPrice("d7"))}</span></div>
+        <div class="radar-plan"><b>Destaque 30 dias</b><span>Carrossel de destaques + selo Patrocinado por 30 dias.</span><span class="pr">${esc(planPrice("d30"))}</span></div>
+      </div>
+      <p>Destaque pago é no <b>Pix</b>, sem cobrança automática: só entra depois da <b>confirmação manual do Daniel</b> e da aprovação do projeto.</p>
+      <button type="button" class="btn" id="radar-send">Enviar meu jogo ou app</button>
+    </div>
+  </div></section>`;
 }
 function discoverySections(items, featured, sponsored) {
   const used = new Set([...featured, ...sponsored].map((i) => i.id));
@@ -510,30 +526,20 @@ function renderPortal() {
           </div>`).join("")}</div></section>` : ""}
       ${sponsored.length ? `<section><div class="wrap"><h2 class="sec">Patrocinados</h2>
         <div class="list">${sponsored.map(rowCard).join("")}</div></div></section>` : ""}
+      ${radarSection(radar)}
       ${discoverySections(items, featured, sponsored)}
       ${!items.length ? `<section><div class="wrap"><div class="empty">Ainda não há ${state.filter === "apps" ? "aplicativos" : "itens"} por aqui.<br>Criadores podem enviar o seu na aba <b>Enviar</b>.</div></div></section>` : ""}
       <section><div class="wrap">
-        <div class="radar"><b>Radar de Vagas de Destaque</b>
-          <p>${radar.livres} de ${radar.vagas} vagas livres (${radar.ocupadas} em destaque agora) para destacar seu jogo ou app na vitrine. Envie o seu e escolha Destaque de 7 ou 30 dias.</p>
-          <div class="bar"><i style="width:${radar.vagas ? Math.round(radar.ocupadas / radar.vagas * 100) : 0}%"></i></div>
-        </div>
         <div class="cover-sig"><img src="/capa.png" alt="Capa do MUNDO APP">
           <p><b>Descubra. Jogue. Explore.</b> Um universo de jogos e aplicativos para você se divertir! · MUNDO APP, criado por Daniel</p>
           <p><button type="button" class="creator-access" id="creator-access">Área do criador${state.user && state.unread ? ` (${state.unread} aviso${state.unread > 1 ? "s" : ""})` : ""}</button></p></div>
       </div></section>`;
     }
   } else if (state.view === "explorar") {
-    // Só categorias com projeto aprovado aparecem (nada de "Em breve").
-    // Categorias populares ficam só aqui no Explorar, sem repetir na Vitrine.
-    const byCat = state.data.categories.map((c) => ({
-      c, n: state.data.items.filter((i) => i.category === c).length,
-    })).filter(({ n }) => n > 0);
+    // Só categorias com projeto aprovado aparecem (nada de "Em breve") e
+    // numa seção única: Categorias populares, sem repetir grade nem deixar
+    // espaço vazio. Na Vitrine ela não aparece.
     main = `${popularCatsSection(state.data.items)}
-      <section><div class="wrap"><h2 class="sec">Explorar categorias</h2>
-      ${byCat.length ? `<div class="catgrid">${byCat.map(({ c, n }) =>
-        `<button data-cat="${esc(c)}">${esc(c)}<span>${n} ${n === 1 ? "item" : "itens"}</span></button>`).join("")}
-      </div>` : `<div class="empty">Ainda não há categorias com projetos publicados.</div>`}
-      </div></section>
       <section><div class="wrap"><h2 class="sec">Tudo no MUNDO APP</h2>
       ${items.length ? `<div class="grid">${items.map((it) => `
         <div class="gcard" data-open="${it.id}"><img src="${esc(it.cover)}" alt="" loading="lazy" onerror="this.src='/capa.png'">
@@ -741,15 +747,39 @@ function renderEnviar() {
     return `<section><div class="wrap">
       <h2 class="sec">Projeto enviado! 🎉</h2>
       <div class="ok-note"><b>${esc(c.name)}</b> entrou como <b>Pendente</b> e aparece na vitrine depois da aprovação manual do Daniel.</div>
-      <p style="color:var(--mut);line-height:1.55">Guarde seu <b>código de associação</b>: ele aparece só agora. Depois, crie sua conta gratuita de criador (ou entre na Área do criador) e use o código para o projeto ficar ligado à sua conta, acompanhar a aprovação e gerenciar só os seus projetos. Não compartilhe o código com ninguém.</p>
+      <p style="color:var(--mut);line-height:1.55">Guarde seu <b>código privado de acompanhamento</b>: ele aparece só agora e é só seu. Com ele você consulta o andamento do envio (pendente, aprovado, recusado ou em correção) na aba Enviar, sem precisar de conta${state.user ? "" : ", e também associa o projeto à sua conta de criador depois"}. Não compartilhe o código com ninguém.</p>
       <div class="code-box" id="claim-code">${esc(c.code)}</div>
-      <button class="btn ghost" id="copy-claim" style="width:100%;padding:14px;margin-bottom:10px">Copiar código de associação</button>
-      <button class="btn" id="go-register" style="width:100%;padding:15px">Criar conta de criador grátis</button>
-      <button class="btn ghost" id="go-login" style="width:100%;padding:15px;margin-top:10px">Já tenho conta — Área do criador</button>
+      <button class="btn ghost" id="copy-claim" style="width:100%;padding:14px;margin-bottom:10px">Copiar código de acompanhamento</button>
+      ${state.user
+        ? `<button class="btn" id="go-login" style="width:100%;padding:15px">Acompanhar na Área do criador</button>`
+        : `<button class="btn" id="go-register" style="width:100%;padding:15px">Criar conta de criador grátis</button>
+      <button class="btn ghost" id="go-login" style="width:100%;padding:15px;margin-top:10px">Já tenho conta — Área do criador</button>`}
       <button class="btn gray" id="send-another" style="width:100%;padding:14px;margin-top:10px">Enviar outro projeto</button>
     </div></section>`;
   }
-  return renderProjectForm(state.editing);
+  return renderProjectForm(state.editing) + (state.editing ? "" : trackBoxHtml());
+}
+function trackBoxHtml() {
+  const r = state.trackResult;
+  const statusTxt = r ? ({
+    pending: "⏳ Pendente — aguardando a aprovação manual do Daniel.",
+    approved: r.paused ? "⏸️ Aprovado, mas pausado no momento (fora da vitrine)." : "✅ Aprovado — já está publicado na vitrine!",
+    rejected: "❌ Recusado nesta análise.",
+    changes_requested: "✏️ Em correção — o Daniel pediu ajustes antes de aprovar.",
+  }[r.status] || esc(r.status)) : "";
+  return `<section><div class="wrap"><div class="track-box">
+    <b>Acompanhar meu envio</b>
+    <p>Enviou um projeto e guardou o <b>código privado de acompanhamento</b>? Cole aqui para ver só o andamento do seu envio. Ninguém vê dados ou envios de outra pessoa.</p>
+    <div id="track-err">${state.trackError ? `<div class="err">${esc(state.trackError)}</div>` : ""}</div>
+    <form id="track-form" style="display:flex;gap:8px;flex-wrap:wrap">
+      <input class="in" name="code" required maxlength="30" placeholder="MP-XXXX-XXXX-XXXX" autocomplete="off"
+        style="flex:1;min-width:200px;text-transform:uppercase" value="${esc(state.trackCode || "")}">
+      <button class="btn" type="submit" style="padding:13px 22px">Consultar</button>
+    </form>
+    ${r ? `<div class="ok-note" style="margin-top:14px"><b>${esc(r.name)}</b><br>${statusTxt}
+      ${r.reason ? `<br><b>Motivo:</b> ${esc(r.reason)}` : ""}
+      ${r.updatedAt ? `<br><small>Última atualização: ${esc(fmtDateTime(r.updatedAt))}</small>` : ""}</div>` : ""}
+  </div></div></section>`;
 }
 
 function renderProjectForm(it) {
@@ -766,8 +796,8 @@ function renderProjectForm(it) {
           ? "Corrija o que o Daniel apontou abaixo e toque em <b>Corrigir e reenviar</b>: o projeto volta para <b>Pendente</b> e passa por nova análise."
           : "Salve as correções. O projeto continua aguardando a análise do Daniel.")
       : state.user
-        ? "Preencha e envie. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação manual do Daniel."
-        : "Envie direto, sem conta. Seu item entra como <b>Pendente</b> para aprovação manual do Daniel e você recebe um <b>código de associação</b> para ligar o projeto à sua conta de criador depois. Já tem conta? <button type=\"button\" class=\"creator-access\" id=\"go-login\">Entrar na Área do criador</button>"} Contato e comprovante ficam só no painel dele, nunca públicos.</p>
+        ? "Preencha o essencial e envie — extras ficam em <b>Mais opções</b>. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação manual do Daniel."
+        : "Envie direto, sem conta. Seu item entra como <b>Pendente</b> para aprovação manual do Daniel e você recebe um <b>código privado de acompanhamento</b> para consultar o andamento e ligar o projeto à sua conta de criador depois. Já tem conta? <button type=\"button\" class=\"creator-access\" id=\"go-login\">Entrar na Área do criador</button>"} Contato e comprovante ficam só no painel dele, nunca públicos.</p>
     ${it && it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
       ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}" style="margin-bottom:16px"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que o Daniel pediu para corrigir"}:</b><br>${esc(it.decision.reason)}</div>` : ""}
     <div id="send-err"></div>
@@ -783,14 +813,10 @@ function renderProjectForm(it) {
       <div class="field"><label class="lb">${state.user ? "Criador (sua conta)" : "Seu nome de criador/estúdio *"}</label><input class="in" name="creator" maxlength="60" ${state.user ? `value="${esc(state.user.name)}" readonly` : `required placeholder="Nome que aparece no projeto"`}></div>
       <div class="field"><label class="lb">Categoria</label>
         <select class="in" name="category">${state.data.categories.map((c) => `<option${sel(c, v.category)}>${esc(c)}</option>`).join("")}</select></div>
-      <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" placeholder="Ex.: 1.0.0" value="${esc(v.version || "1.0.0")}"></div>
       <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200" placeholder="Conte o que é, como joga/usa, o que tem de legal...">${esc(v.desc || "")}</textarea></div>
       </fieldset>
       <fieldset class="form-sec"><legend>2 · Imagens, preço e link</legend>
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" placeholder="https://.../capa.jpg" value="${esc(v.cover || "")}"></div>
-      <div class="field"><label class="lb">Galeria <small>(links de imagens, um por linha — opcional)</small></label>
-        <textarea class="in" name="gallery" placeholder="https://.../foto1.jpg&#10;https://.../foto2.jpg">${esc((v.gallery || []).join("\n"))}</textarea></div>
-      <div class="field"><label class="lb">Vídeo de apresentação <small>(link do YouTube, Vimeo ou .mp4 — opcional)</small></label><input class="in" name="video" inputmode="url" maxlength="500" placeholder="https://www.youtube.com/watch?v=..." value="${esc(v.video || "")}"></div>
       <div class="field"><label class="lb">Preço</label>
         <div class="seg" style="margin:0">
           <button type="button" data-price="gratis" class="${priceType === "gratis" ? "on" : ""}">Grátis</button>
@@ -801,10 +827,19 @@ function renderProjectForm(it) {
       <div class="note" style="margin-bottom:16px">⚠️ O botão <b>Jogar/Baixar</b> abre esse endereço <b>fora do MUNDO APP</b> (link externo), e o visitante é avisado antes de sair. Confira se o link abre o seu jogo/app de verdade.</div>
       <div class="field"><label class="lb">Tipo de link</label>
         <select class="in" name="linkType"><option value="web"${sel("web", v.linkType)}>Web (abre no navegador)</option><option value="apk"${sel("apk", v.linkType)}>APK (baixar Android)</option><option value="externo"${sel("externo", v.linkType)}>Externo (loja/site)</option></select></div>
-      <div class="field"><label class="lb">Orientação</label>
-        <select class="in" name="orientation"><option${sel("Em pé", v.orientation)}>Em pé</option><option${sel("Deitado", v.orientation)}>Deitado</option><option${sel("Deitado ou em pé", v.orientation)}>Deitado ou em pé</option></select></div>
-      <div class="field"><label class="lb">Requisitos <small>(opcional)</small></label><input class="in" name="requirements" maxlength="200" placeholder="Ex.: Android 8+, internet" value="${esc(v.requirements || "")}"></div>
       </fieldset>
+      <details class="more-options"${it && ((v.gallery || []).length > 1 || v.video || v.requirements || (v.orientation && v.orientation !== "Em pé") || (v.version && v.version !== "1.0.0")) ? " open" : ""}>
+        <summary>Mais opções (opcional)</summary>
+        <div class="more-body">
+        <div class="field"><label class="lb">Galeria <small>(links de imagens, um por linha)</small></label>
+          <textarea class="in" name="gallery" placeholder="https://.../foto1.jpg&#10;https://.../foto2.jpg">${esc((v.gallery || []).join("\n"))}</textarea></div>
+        <div class="field"><label class="lb">Vídeo de apresentação <small>(link do YouTube, Vimeo ou .mp4)</small></label><input class="in" name="video" inputmode="url" maxlength="500" placeholder="https://www.youtube.com/watch?v=..." value="${esc(v.video || "")}"></div>
+        <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" placeholder="Ex.: 1.0.0" value="${esc(v.version || "1.0.0")}"></div>
+        <div class="field"><label class="lb">Orientação</label>
+          <select class="in" name="orientation"><option${sel("Em pé", v.orientation)}>Em pé</option><option${sel("Deitado", v.orientation)}>Deitado</option><option${sel("Deitado ou em pé", v.orientation)}>Deitado ou em pé</option></select></div>
+        <div class="field"><label class="lb">Requisitos</label><input class="in" name="requirements" maxlength="200" placeholder="Ex.: Android 8+, internet" value="${esc(v.requirements || "")}"></div>
+        </div>
+      </details>
       <fieldset class="form-sec"><legend>3 · Plano e contato</legend>
       <div class="field"><label class="lb">Plano de divulgação</label>
         <div class="planos">
@@ -1067,6 +1102,22 @@ function bindPortal() {
   };
   const codeSaved = $("#code-saved");
   if (codeSaved) codeSaved.onclick = () => { state.recoveryCode = null; state.view = "conta"; renderPortal(); };
+  const radarSend = $("#radar-send");
+  if (radarSend) radarSend.onclick = () => {
+    state.view = "enviar"; state.editing = null; state.submittedClaim = null;
+    window.scrollTo(0, 0); renderPortal();
+  };
+  const trackForm = $("#track-form");
+  if (trackForm) trackForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const code = String(new FormData(trackForm).get("code") || "").trim().toUpperCase();
+    state.trackCode = code;
+    try {
+      state.trackResult = await api("/api/submit/status", { method: "POST", body: JSON.stringify({ code }) });
+      state.trackError = "";
+    } catch (err) { state.trackResult = null; state.trackError = err.message; }
+    renderPortal();
+  };
   const copyClaim = $("#copy-claim");
   if (copyClaim) copyClaim.onclick = async () => {
     const code = state.submittedClaim ? state.submittedClaim.code : "";
@@ -1400,9 +1451,10 @@ function bindPortal() {
           { method: "POST", body: JSON.stringify(editId ? { ...payload, id: editId } : payload) });
         state.editing = null;
         if (!editId && r.claimCode) {
-          // Envio sem conta: mostra o código de associação uma única vez.
+          // Código privado de acompanhamento (e associação, sem conta):
+          // mostrado uma única vez, logo após o envio.
           state.submittedClaim = { code: r.claimCode, name: payload.name };
-          state.pendingClaimCode = r.claimCode;
+          if (!state.user) state.pendingClaimCode = r.claimCode;
           window.scrollTo(0, 0); renderPortal();
           return;
         }

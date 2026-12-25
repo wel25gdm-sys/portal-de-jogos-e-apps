@@ -1372,7 +1372,9 @@ const server = http.createServer(async (req, res) => {
       }
       item.ownerId = user.id;
       item.creator = user.name;
-      delete item.claimHash; delete item.claimSalt;
+      // O hash fica: o mesmo código continua servindo para o criador
+      // consultar o andamento em /api/submit/status. Associar de novo não
+      // funciona, porque esta rota só aceita projeto ainda sem dono.
       item.updatedAt = now.toISOString();
       addHistory(item, "associado", "Projeto associado à sua conta de criador com o código de associação.", "desenvolvedor");
       await save();
@@ -1406,19 +1408,44 @@ const server = http.createServer(async (req, res) => {
         sponsored: false, pixConfirmed: false, tested: false,
         decision: null, history: [], createdAt: now.toISOString(), updatedAt: now.toISOString(),
       };
-      let claimCode = null;
-      if (!user) {
-        const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-        const pick = () => Array.from(crypto.randomBytes(4)).map((x) => alphabet[x % alphabet.length]).join("");
-        claimCode = `MP-${pick()}-${pick()}-${pick()}`;
-        item.claimSalt = crypto.randomBytes(16).toString("hex");
-        item.claimHash = hashPass(claimCode, item.claimSalt);
-      }
+      // Código privado de acompanhamento para todo envio (mostrado uma
+      // vez, guardado só como hash): consulta o status sem conta e, no
+      // envio sem conta, também associa o projeto ao criador depois.
+      const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      const pick = () => Array.from(crypto.randomBytes(4)).map((x) => alphabet[x % alphabet.length]).join("");
+      const claimCode = `MP-${pick()}-${pick()}-${pick()}`;
+      item.claimSalt = crypto.randomBytes(16).toString("hex");
+      item.claimHash = hashPass(claimCode, item.claimSalt);
       addHistory(item, "enviado", `Projeto enviado para aprovação (versão ${item.version}).`, user ? "desenvolvedor" : "criador sem conta");
       data.items.push(item);
       tries.push(Date.now()); loginTries.set(key, tries);
       await save();
       return sendJson(res, 200, { ok: true, id: item.id, claimCode });
+    }
+
+    // Acompanhamento do próprio envio pelo código privado: devolve só o
+    // andamento daquele projeto (nome, status e motivo), sem contato,
+    // Pix, dono ou qualquer dado de outro envio. Erro é genérico.
+    if (p === "/api/submit/status" && req.method === "POST") {
+      const b = await readBody(req);
+      const code = clean(b.code, 30).toUpperCase();
+      const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+      const key = "track:" + ip;
+      const tries = (loginTries.get(key) || []).filter((t) => Date.now() - t < 10 * 60 * 1000);
+      if (tries.length >= 10) return sendJson(res, 429, { error: "Muitas consultas. Aguarde alguns minutos e tente de novo." });
+      const item = code ? data.items.find((i) => i.claimHash && i.claimSalt &&
+        safeEqual(hashPass(code, i.claimSalt), i.claimHash)) : null;
+      if (!item) {
+        tries.push(Date.now()); loginTries.set(key, tries);
+        return sendJson(res, 404, { error: "Código não encontrado. Confira se copiou o código de acompanhamento inteiro." });
+      }
+      const showReason = item.decision && item.decision.reason &&
+        (item.status === "rejected" || item.status === "changes_requested");
+      return sendJson(res, 200, {
+        ok: true, name: item.name, status: item.status, paused: !!item.paused,
+        reason: showReason ? item.decision.reason : "",
+        updatedAt: item.updatedAt || item.createdAt || null,
+      });
     }
 
     if (p === "/api/track" && req.method === "POST") {
