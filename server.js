@@ -160,6 +160,7 @@ function defaultData() {
     pushSubscriptions: [], // assinaturas Web Push por aparelho (visitante ou criador)
     pushVapid: null, // chaves VAPID geradas uma vez e guardadas só no banco
     pushEvents: [], // deduplicação de disparos push já enviados
+    uploads: {}, // imagens enviadas da galeria (capa/ícone/galeria/comprovante), no banco permanente
     adminProfile: null, // etapa 11: perfil público do Daniel (editável no ADM)
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
@@ -223,6 +224,11 @@ function normalizeData(raw) {
       !out.pushVapid.publicKey || !out.pushVapid.privateKey) out.pushVapid = null;
   if (!Array.isArray(out.pushEvents)) out.pushEvents = [];
   out.pushEvents = out.pushEvents.filter((x) => x && x.key).slice(-1000);
+  if (!out.uploads || typeof out.uploads !== "object" || Array.isArray(out.uploads)) out.uploads = {};
+  for (const [id, up] of Object.entries(out.uploads)) {
+    if (!up || typeof up !== "object" || typeof up.data !== "string" ||
+        !["image/jpeg", "image/png", "image/webp"].includes(up.mime)) delete out.uploads[id];
+  }
   if (!Array.isArray(out.announcements)) out.announcements = [];
   out.announcements = out.announcements.filter((a) => a && typeof a === "object" && a.id);
   if (!out.adminProfile || typeof out.adminProfile !== "object" || Array.isArray(out.adminProfile))
@@ -376,6 +382,7 @@ function allItems() {
     if (!merged.version) merged.version = "1.0.0";
     if (typeof merged.video !== "string") merged.video = "";
     if (typeof merged.icon !== "string") merged.icon = "";
+    if (typeof merged.pixProofImage !== "string") merged.pixProofImage = "";
     if (!Array.isArray(merged.history)) merged.history = [];
     byId.set(it.id, merged);
   }
@@ -1274,17 +1281,120 @@ function send(res, code, body, type, opts) {
   res.end(req && req.method === "HEAD" ? undefined : buf);
 }
 function sendJson(res, code, obj, opts) { send(res, code, JSON.stringify(obj), "application/json; charset=utf-8", opts); }
-function readBody(req) {
+function readBody(req, maxBytes) {
+  const limit = maxBytes || 2_000_000;
   return new Promise((resolve) => {
-    let raw = "";
-    req.on("data", (c) => { raw += c; if (raw.length > 2_000_000) req.destroy(); });
-    req.on("end", () => { try { resolve(JSON.parse(raw || "{}")); } catch (e) { resolve({}); } });
-    req.on("error", () => resolve({}));
+    const chunks = [];
+    let size = 0, done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > limit) { finish({ _tooLarge: true }); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      try { finish(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}")); }
+      catch (e) { finish({}); }
+    });
+    req.on("error", () => finish({}));
   });
 }
 const clean = (v, max) => String(v == null ? "" : v).trim().slice(0, max || 500);
 const isUrl = (v) => /^https?:\/\/[^\s]+\.[^\s]+/i.test(v || "");
-const isCoverUrl = (v) => isUrl(v) || /^\/capas\/[a-z0-9-]+\.jpg(\?v=\d+)?$/.test(v || "");
+const isCoverUrl = (v) => isUrl(v) || /^\/capas\/[a-z0-9-]+\.jpg(\?v=\d+)?$/.test(v || "") ||
+  /^\/img\/[a-z0-9-]{8,60}\.(jpg|png|webp)$/.test(v || "");
+
+// ---------- Upload de imagens da galeria do celular ----------
+// A imagem é comprimida no aparelho e guardada no banco permanente (mesmo
+// estado JSONB do backup). A rota /img/<id> só libera para o público quando
+// a imagem pertence a projeto aprovado e ativo; pendente/pausado só o dono
+// ou a administração veem. Comprovante Pix nunca é público.
+const UPLOAD_MAX_BYTES = 900 * 1024;
+const UPLOAD_OWNER_MAX_BYTES = 30 * 1024 * 1024;
+function uploadIdOf(ref) {
+  const m = String(ref || "").match(/^\/img\/([a-z0-9-]{8,60})\.(jpg|png|webp)$/);
+  return m ? m[1] : "";
+}
+function imageKindOf(buf) {
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+  if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "image/png";
+  if (buf.length > 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
+  return "";
+}
+function imageDimensions(buf, mime) {
+  try {
+    if (mime === "image/png" && buf.length >= 24)
+      return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+    if (mime === "image/jpeg") {
+      let i = 2;
+      while (i + 9 < buf.length) {
+        if (buf[i] !== 0xff) { i++; continue; }
+        const marker = buf[i + 1];
+        if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc)
+          return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+        const len = buf.readUInt16BE(i + 2);
+        if (len < 2) break;
+        i += 2 + len;
+      }
+    }
+    if (mime === "image/webp" && buf.length >= 30) {
+      const fmt = buf.subarray(12, 16).toString("ascii");
+      if (fmt === "VP8X") return { w: 1 + buf.readUIntLE(24, 3), h: 1 + buf.readUIntLE(27, 3) };
+      if (fmt === "VP8L") {
+        const bits = buf.readUInt32LE(21);
+        return { w: 1 + (bits & 0x3fff), h: 1 + ((bits >> 14) & 0x3fff) };
+      }
+      if (fmt === "VP8 ") return { w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff };
+    }
+  } catch (e) { /* dimensão ilegível: tamanho em bytes continua valendo */ }
+  return null;
+}
+function parseUploadedImage(dataUrl) {
+  const m = String(dataUrl || "").match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!m) return { error: "Escolha uma imagem JPG, PNG ou WebP da galeria do celular." };
+  let buf;
+  try { buf = Buffer.from(m[2].replace(/\s/g, ""), "base64"); } catch (e) { buf = Buffer.alloc(0); }
+  if (!buf.length) return { error: "Não consegui ler essa imagem. Tente outra foto da galeria." };
+  if (buf.length > UPLOAD_MAX_BYTES)
+    return { error: "Essa imagem ficou grande demais mesmo depois de otimizar (limite de 900 KB). Escolha uma foto menor." };
+  const mime = imageKindOf(buf);
+  if (!mime || mime !== m[1])
+    return { error: "Esse arquivo não é uma imagem JPG, PNG ou WebP válida. Escolha uma foto da galeria." };
+  const dim = imageDimensions(buf, mime);
+  if (dim && (dim.w > 2400 || dim.h > 2400))
+    return { error: "Essa imagem é grande demais (máximo 2400px). O app otimiza na hora de enviar; tente de novo." };
+  return { buf, mime, ext: mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg" };
+}
+function uploadOwnerBytes(ownerId) {
+  return Object.values(data.uploads || {})
+    .filter((u) => u.ownerId === ownerId)
+    .reduce((a, u) => a + (u.bytes || 0), 0);
+}
+function imageRefAllowed(ref, user, admin, current) {
+  const id = uploadIdOf(ref);
+  if (!id) return isCoverUrl(ref);
+  const up = (data.uploads || {})[id];
+  if (!up || up.kind !== "project") return false;
+  if (admin) return true;
+  if (user && up.ownerId === user.id) return true;
+  // Imagem que já estava no projeto (ex.: enviada pela administração)
+  // continua válida na edição do dono, sem abrir upload alheio novo.
+  const currentRefs = current ? [current.cover, current.icon, ...(current.gallery || [])] : [];
+  return currentRefs.includes(ref);
+}
+function proofRefAllowed(ref, user) {
+  const id = uploadIdOf(ref);
+  if (!id) return !ref;
+  const up = (data.uploads || {})[id];
+  return !!(up && up.kind === "proof" && user && up.ownerId === user.id);
+}
+function uploadedImageIsPublic(id) {
+  const ref = (data.uploads || {})[id];
+  if (!ref || ref.kind !== "project") return false;
+  return allItems().some((it) => it.status === "approved" && !it.paused &&
+    [it.cover, it.icon, ...(it.gallery || [])].some((r) => uploadIdOf(r) === id));
+}
 
 const STATIC = {};
 for (const name of ["index.html", "app.js", "sw.js"]) {
@@ -1361,6 +1471,50 @@ const server = http.createServer(async (req, res) => {
         { cache: "no-cache", gzipped: st.gzipped, etagValue: st.etag });
     }
     if (p === "/health") return send(res, 200, "ok");
+
+    // Imagem enviada da galeria: pública só se o projeto está aprovado e
+    // ativo; antes disso, só o dono ou a administração (sem vazar pendente).
+    const imgRoute = p.match(/^\/img\/([a-z0-9-]{8,60})\.(jpg|png|webp)$/);
+    if (imgRoute && (req.method === "GET" || req.method === "HEAD")) {
+      const up = (data.uploads || {})[imgRoute[1]];
+      if (!up) return send(res, 404, "Imagem não encontrada.");
+      const user = currentDeveloper(req);
+      const isPublic = uploadedImageIsPublic(imgRoute[1]);
+      const allowed = isPublic || isAdmin(req) || (user && up.ownerId === user.id);
+      if (!allowed) return send(res, 404, "Imagem não encontrada.");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return send(res, 200, Buffer.from(up.data, "base64"), up.mime,
+        { cache: isPublic ? LONG_CACHE : "private, no-store" });
+    }
+    if (p === "/api/upload" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      const admin = isAdmin(req);
+      if (!user && !admin)
+        return sendJson(res, 401, { error: "Entre na sua conta de criador para enviar imagens." });
+      const b = await readBody(req, 1_700_000);
+      if (b._tooLarge)
+        return sendJson(res, 413, { error: "Essa imagem é grande demais. Escolha uma foto menor da galeria." });
+      const kind = b.kind === "proof" ? "proof" : "project";
+      if (kind === "proof" && !user)
+        return sendJson(res, 401, { error: "Entre na sua conta de criador para enviar o comprovante." });
+      const ownerId = user ? user.id : "admin";
+      const key = "upload:" + ownerId;
+      const tries = (loginTries.get(key) || []).filter((t) => Date.now() - t < 60 * 60 * 1000);
+      if (tries.length >= 60)
+        return sendJson(res, 429, { error: "Muitas imagens enviadas seguidas. Aguarde um pouco e tente de novo." });
+      const parsed = parseUploadedImage(b.dataUrl);
+      if (parsed.error) return sendJson(res, 400, { error: parsed.error });
+      if (uploadOwnerBytes(ownerId) + parsed.buf.length > UPLOAD_OWNER_MAX_BYTES)
+        return sendJson(res, 413, { error: "Você atingiu o limite de imagens guardadas nesta conta. Remova imagens de projetos antigos ou fale com a administração." });
+      const id = "img-" + Date.now().toString(36) + crypto.randomBytes(6).toString("hex");
+      data.uploads[id] = {
+        id, ownerId, kind, mime: parsed.mime, bytes: parsed.buf.length,
+        data: parsed.buf.toString("base64"), createdAt: now.toISOString(),
+      };
+      tries.push(Date.now()); loginTries.set(key, tries);
+      await save();
+      return sendJson(res, 200, { ok: true, url: `/img/${id}.${parsed.ext}`, bytes: parsed.buf.length });
+    }
 
     // ----- API pública -----
     if (p === "/api/catalog/version" && req.method === "GET") {
@@ -1766,24 +1920,29 @@ const server = http.createServer(async (req, res) => {
       name: clean(b.name, 80), creator: user ? user.name : clean(b.creator, 60),
       category: normalizeCategory(b.category),
       desc: clean(b.desc, 1200), cover: clean(b.cover, 500), icon: clean(b.icon, 500),
-      gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isCoverUrl).slice(0, 6) : [],
-      priceType: b.priceType === "pago" ? "pago" : "gratis",
-      price: clean(b.price, 30), link: clean(b.link, 500),
+      gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(Boolean).slice(0, 6) : [],
+      // Cadastro simplificado: sem Grátis/Pago, preço ou destaque no envio.
+      // Todo projeto novo entra Base; preço/plano antigos são preservados
+      // na edição (ver update), nunca vindos deste formulário.
+      priceType: "gratis", price: "", plan: "base", pixProof: "", pixProofImage: "",
+      link: clean(b.link, 500),
       linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
       orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
-      plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
       version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || "1.0.0",
       video: clean(b.video, 500),
-      contact: clean(b.contact, 200) || (user ? user.email : ""), pixProof: clean(b.pixProof, 500),
+      contact: clean(b.contact, 200) || (user ? user.email : ""),
     });
-    const projectError = (f, user) => {
-      if (!user && (!f.creator || !f.contact))
-        return "Informe seu nome de criador e um contato (WhatsApp ou e-mail). É por ele que o Daniel fala com você sobre a aprovação e o Pix do destaque.";
-      if (!f.name || !isUrl(f.link) || !isCoverUrl(f.cover))
-        return "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://).";
-      if (f.icon && !httpsUrlOrEmpty(f.icon))
-        return "O ícone quadrado precisa ser um link de imagem https:// válido, ou deixe o campo vazio.";
-      if (f.priceType === "pago" && !f.price) return "Informe o preço ou marque como Grátis.";
+    const projectError = (f, user, current, admin) => {
+      if (!user && !admin && (!f.creator || !f.contact))
+        return "Informe seu nome de criador e um contato (WhatsApp ou e-mail). É por ele que a administração fala com você sobre a aprovação.";
+      if (!f.name || !isUrl(f.link))
+        return "Preencha o nome e o link do jogo/app (endereço completo, começando com https://).";
+      if (!f.cover || !imageRefAllowed(f.cover, user, admin, current))
+        return "Escolha a imagem de capa na galeria do celular.";
+      if (f.icon && !imageRefAllowed(f.icon, user, admin, current))
+        return "O ícone quadrado precisa ser uma imagem enviada da galeria, ou deixe sem ícone.";
+      if (f.gallery.some((g) => !imageRefAllowed(g, user, admin, current)))
+        return "Uma imagem da galeria não é válida. Remova e envie de novo pela galeria do celular.";
       if (f.video && !videoEmbed(f.video)) return VIDEO_ERROR;
       return null;
     };
@@ -1872,6 +2031,12 @@ const server = http.createServer(async (req, res) => {
           data.items[idx] = { ...current, status: "rejected", paused: true,
             featured: false, sponsored: false, featuredUntil: null };
         else data.items.splice(idx, 1);
+        for (const ref of [current.cover, current.icon, current.pixProofImage, ...(current.gallery || [])]) {
+          const uid = uploadIdOf(ref);
+          if (uid && !allItems().some((x) => x.id !== current.id &&
+              [x.cover, x.icon, x.pixProofImage, ...(x.gallery || [])].some((r) => uploadIdOf(r) === uid)))
+            delete data.uploads[uid];
+        }
         delete data.itemStats[current.id]; delete data.ratings[current.id]; dropItemStatEvents(current.id);
         data.reviews = (data.reviews || []).filter((r) => r.itemId !== current.id);
         data.notifications = data.notifications.filter((n) => n.itemId !== current.id);
@@ -1879,15 +2044,21 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true });
       }
       const fields = projectFields(b, user);
-      const err = projectError(fields, user);
+      const err = projectError(fields, user, current, false);
       if (err) return sendJson(res, 400, { error: err });
       if (!fields.gallery.length) fields.gallery = [fields.cover];
       const wasApproved = current.status === "approved";
       const resubmitting = current.status === "changes_requested" || current.status === "rejected";
-      const it = { ...current, ...fields, ownerId: user.id, updatedAt: now.toISOString() };
+      const it = { ...current, ...fields, ownerId: user.id, updatedAt: now.toISOString(),
+        // Edição comum não apaga preço antigo nem destaque/pedido já
+        // existente: divulgação paga mora na área Impulsione.
+        priceType: current.priceType || "gratis", price: current.price || "",
+        plan: current.plan || "base", pixProof: current.pixProof || "",
+        pixProofImage: current.pixProofImage || "",
+        pixConfirmed: !!current.pixConfirmed,
+        featuredRequest: current.featuredRequest || null };
       // Guarda qual versão estava publicada (histórico/última atualização).
       if (!it.publishedVersion && wasApproved) it.publishedVersion = current.version || "1.0.0";
-      if (fields.plan !== current.plan) it.pixConfirmed = false;
       if (wasApproved || resubmitting) {
         // Edição de aprovado volta para aprovação (protege a vitrine);
         // correção de recusado/em correção é reenviada para nova análise.
@@ -1897,7 +2068,7 @@ const server = http.createServer(async (req, res) => {
       addHistory(it, resubmitting ? "reenviado" : "editado", wasApproved
         ? "Você editou o projeto; ele voltou para Pendente aguardando aprovação."
         : resubmitting
-          ? "Você corrigiu e reenviou o projeto para nova análise do Daniel."
+          ? "Você corrigiu e reenviou o projeto para nova análise da administração."
           : "Você editou o projeto.", "desenvolvedor");
       if (fields.version !== (current.version || "1.0.0"))
         addHistory(it, "versao", `Versão atualizada para ${fields.version}.`, "desenvolvedor");
@@ -1918,24 +2089,29 @@ const server = http.createServer(async (req, res) => {
       if (current.ownerId !== user.id || idx < 0)
         return sendJson(res, 403, { error: "Você só pode pedir destaque para os seus próprios projetos." });
       if (current.status !== "approved" || current.paused)
-        return sendJson(res, 400, { error: "Só projeto aprovado e publicado pode pedir destaque. Aguarde a aprovação do Daniel." });
+        return sendJson(res, 400, { error: "Só projeto aprovado e publicado pode impulsionar. Aguarde a aprovação da administração." });
       const plan = ["d7", "d30"].includes(b.plan) ? b.plan : "";
       if (!plan) return sendJson(res, 400, { error: "Escolha Destaque 7 dias ou Destaque 30 dias." });
       if (current.sponsored && featuredActive(current, now))
         return sendJson(res, 409, { error: "Este projeto já está em destaque pago ativo. Quando a validade acabar, você pode pedir de novo." });
       const contact = clean(b.contact, 200) || current.contact || user.email;
       const pixProof = clean(b.pixProof, 500);
+      const pixProofImage = clean(b.pixProofImage, 500);
+      if (!pixProof && !pixProofImage)
+        return sendJson(res, 400, { error: "Envie o comprovante do Pix (imagem da galeria ou link/ID) para a administração conferir." });
+      if (pixProofImage && !proofRefAllowed(pixProofImage, user))
+        return sendJson(res, 400, { error: "O comprovante precisa ser uma imagem enviada da sua galeria. Envie de novo." });
       const it = {
-        ...current, plan, contact, pixProof,
+        ...current, plan, contact, pixProof, pixProofImage,
         pixConfirmed: false,
         featuredRequest: {
           plan, status: "aguardando_confirmacao_pix",
-          requestedAt: now.toISOString(),
+          requestedAt: now.toISOString(), pixProof, pixProofImage,
         },
         updatedAt: now.toISOString(),
       };
       addHistory(it, "destaque_pedido",
-        `Pedido de Destaque ${plan === "d30" ? "30" : "7"} dias enviado. Aguardando confirmação manual do Pix pelo Daniel.`,
+        `Pedido de Destaque ${plan === "d30" ? "30" : "7"} dias enviado. Aguardando confirmação manual do Pix pela administração.`,
         "desenvolvedor");
       data.items[idx] = it;
       await save();
@@ -2030,7 +2206,8 @@ const server = http.createServer(async (req, res) => {
       // Formulário só dentro da conta do criador: visitante não envia.
       // Envios antigos sem conta continuam existindo e podem ser associados
       // pelo código; nenhum envio anônimo novo é aceito. Aprovação é sempre
-      // manual do ADM; destaque pago só após Pix confirmado por ele.
+      // manual da administração; todo envio novo entra Base (destaque pago
+      // só depois, na área Impulsione, com Pix confirmado manualmente).
       const user = currentDeveloper(req);
       if (!user) return sendJson(res, 401, { error: "Crie sua conta de criador ou entre na sua conta para enviar um jogo ou aplicativo." });
       const b = await readBody(req);
@@ -2515,7 +2692,7 @@ const server = http.createServer(async (req, res) => {
             name: clean(b.name, 80), creator: clean(b.creator, 60) || it.creator,
             category: normalizeCategory(b.category),
             desc: clean(b.desc, 1200), cover: clean(b.cover, 500), icon: clean(b.icon, 500),
-            gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isCoverUrl).slice(0, 6) : [],
+            gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(Boolean).slice(0, 6) : [],
             priceType: b.priceType === "pago" ? "pago" : "gratis",
             price: clean(b.price, 30), link: clean(b.link, 500),
             linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
@@ -2523,12 +2700,18 @@ const server = http.createServer(async (req, res) => {
             plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
             version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || it.version || "1.0.0",
             video: clean(b.video, 500),
-            contact: clean(b.contact, 200), pixProof: clean(b.pixProof, 500),
+            contact: clean(b.contact, 200),
+            pixProof: b.pixProof == null ? (it.pixProof || "") : clean(b.pixProof, 500),
+            pixProofImage: b.pixProofImage == null ? (it.pixProofImage || "") : clean(b.pixProofImage, 500),
           };
-          if (!f.name || !isUrl(f.link) || !isCoverUrl(f.cover))
-            return sendJson(res, 400, { error: "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://)." });
-          if (f.icon && !httpsUrlOrEmpty(f.icon))
-            return sendJson(res, 400, { error: "O ícone quadrado precisa ser um link de imagem https:// válido, ou deixe o campo vazio." });
+          if (!f.name || !isUrl(f.link))
+            return sendJson(res, 400, { error: "Preencha o nome e o link do jogo/app (endereço completo, começando com https://)." });
+          if (!f.cover || !imageRefAllowed(f.cover, null, true, current))
+            return sendJson(res, 400, { error: "Escolha a imagem de capa na galeria do celular." });
+          if (f.icon && !imageRefAllowed(f.icon, null, true, current))
+            return sendJson(res, 400, { error: "O ícone quadrado precisa ser uma imagem enviada da galeria, ou deixe sem ícone." });
+          if (f.gallery.some((g) => !imageRefAllowed(g, null, true, current)))
+            return sendJson(res, 400, { error: "Uma imagem da galeria não é válida. Remova e envie de novo." });
           if (f.priceType === "pago" && !f.price) return sendJson(res, 400, { error: "Informe o preço ou marque como Grátis." });
           if (f.video && !videoEmbed(f.video)) return sendJson(res, 400, { error: VIDEO_ERROR });
           if (!f.gallery.length) f.gallery = [f.cover];
@@ -2551,8 +2734,14 @@ const server = http.createServer(async (req, res) => {
           }
           await save(); return sendJson(res, 200, { ok: true });
         } else if (action === "delete") {
-          notifyOwner(it, "excluido", "Projeto removido", `O Daniel removeu "${it.name}" do MUNDO APP.`);
+          notifyOwner(it, "excluido", "Projeto removido", `A administração removeu "${it.name}" do MUNDO APP.`);
           data.items = data.items.filter((i) => i.id !== it.id);
+          for (const ref of [it.cover, it.icon, it.pixProofImage, ...(it.gallery || [])]) {
+            const uid = uploadIdOf(ref);
+            if (uid && !allItems().some((x) => x.id !== it.id &&
+                [x.cover, x.icon, x.pixProofImage, ...(x.gallery || [])].some((r) => uploadIdOf(r) === uid)))
+              delete data.uploads[uid];
+          }
           delete data.itemStats[it.id]; delete data.ratings[it.id]; dropItemStatEvents(it.id);
           data.reviews = (data.reviews || []).filter((r) => r.itemId !== it.id);
           if (SEED.some((s) => s.id === it.id))
@@ -2813,7 +3002,8 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { portalBackup: 1, exportedAt: now.toISOString(), data: rest });
       }
       if (p === "/api/admin/restore" && req.method === "POST") {
-        const b = await readBody(req);
+        const b = await readBody(req, 40_000_000);
+        if (b._tooLarge) return sendJson(res, 413, { error: "Arquivo de backup grande demais." });
         const incoming = b && b.data ? b.data : b;
         if (!incoming || !Array.isArray(incoming.items))
           return sendJson(res, 400, { error: "Arquivo de backup inválido." });

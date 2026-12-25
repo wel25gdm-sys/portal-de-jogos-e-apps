@@ -446,3 +446,29 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   cache-first no estático versionado e rede-primeiro no HTML; vitrine
   pinta antes de conta/avisos/push; imagens lazy/decoding. Proxy do
   endereço curto com keep-alive. Cache app.js?v=34 / SW mundo-app-v34.
+
+- Navegação do formulário do criador (25/12): Cadastrar/Editar projeto com
+  cabeçalho Voltar ao painel do criador / Meus projetos / Sair, botão Voltar
+  do celular fechando o formulário para o painel, textos com
+  "administração" e aviso de Pendente até a revisão. Cache app.js?v=35 /
+  SW mundo-app-v35.
+
+- Cadastro simples + upload + Impulsione (25/12): formulário de envio/edição
+  sem Grátis/Pago, sem Preço e sem cartões de destaque — todo projeto novo
+  entra Base após aprovação (servidor força plan=base/preço vazio e ignora
+  forja; edição comum preserva destaque/Pix já confirmados). Capa, ícone
+  1:1 e galeria (até 6) por upload direto da galeria do celular com prévia
+  imediata e trocar/remover; só o link do jogo/app continua URL. Cliente
+  otimiza (capa até 1200px, ícone 512, galeria 1000px, WebP/JPEG) e o
+  servidor valida tipo real/tamanho (900 KB por imagem, 2400px, 30 MB por
+  conta), guardando no banco permanente (entra no backup) e servindo em
+  /img/<id> com cache longo quando o projeto está aprovado/ativo; imagem
+  pendente/pausada e comprovante Pix nunca são públicos (só dono/ADM,
+  no-store, fora do service worker). Capa externa antiga continua válida na
+  edição; ADM também troca imagem por upload. Divulgação paga separada na
+  aba "🚀 Impulsione seu projeto": banner azul/amarelo, escolha de projeto
+  aprovado próprio + Destaque 7/30 dias, preço ou "valor a combinar",
+  copiar chave Pix/dados do pagamento, comprovante por imagem ou link/ID
+  só para conferência manual no ADM — destaque nunca ativa sozinho, só após
+  confirmação manual do Pix, com status visível ao criador. Cache
+  app.js?v=36 / SW mundo-app-v36.
