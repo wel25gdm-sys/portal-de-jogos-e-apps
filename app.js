@@ -846,6 +846,9 @@ function renderPortal() {
     main = renderConta();
   }
 
+  // Área do criador (Enviar/conta): sem a barra fixa de busca/filtros da
+  // vitrine, que cobria o selo "Portal do Criador" ao rolar (print 25/12).
+  const inCreatorArea = state.view === "enviar" || state.view === "conta";
   const headerTools = `<div class="search">${ICONS.search}<input id="q" type="search" placeholder="Pesquisar jogos e apps" value="${esc(state.search)}" autocomplete="off"></div>
     <div class="seg" role="tablist" aria-label="Filtrar por tipo">
       <button data-filter="tudo" class="${state.filter === "tudo" ? "on" : ""}">Tudo</button>
@@ -859,12 +862,12 @@ function renderPortal() {
       ${dotsMenuHtml()}
     </div>
   </div></header>
-  <div class="sticky-tools"><div class="wrap">${headerTools}</div></div>
+  ${inCreatorArea ? "" : `<div class="sticky-tools"><div class="wrap">${headerTools}</div></div>`}
   ${state.view === "vitrine" ? `<div class="chips">${cats.map((c) => {
     const n = (c === "Em alta" || c === "Destaques") ? null : (categoryCounts().get(c) || 0);
     return `<button data-chip="${esc(c)}" class="${state.category === c ? "on" : ""}">${esc(catLabel(c))}${n != null ? ` <small>${n}</small>` : ""}</button>`;
   }).join("")}</div>` : ""}
-  <main>${main}</main>
+  <main${inCreatorArea ? ` class="creator-main"` : ""}>${main}</main>
   <nav class="bottom">
     <button data-view="vitrine" class="${state.view === "vitrine" ? "on" : ""}">${ICONS.grid}Vitrine</button>
     <button data-view="explorar" class="${state.view === "explorar" ? "on" : ""}">${ICONS.compass}Explorar</button>

@@ -394,3 +394,10 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   quadrado limpo. Banner grande intacto. Cabeçalho com slogan
   "Descubra. Jogue. Explore. · por Daniel" em linha própria, sem quebrar
   em duas linhas nem reticências. Cache app.js?v=29 / SW mundo-app-v29.
+
+- Selo do criador sem corte (25/12): na área do criador (Enviar/conta,
+  porta, Entrar/Criar conta/Recuperar e painel) a barra fixa de
+  busca/filtros da vitrine não aparece, então ela não cobre mais o selo
+  "Portal do Criador" nem o card ao abrir ou rolar; card com respiro
+  extra no topo. Nas demais telas a barra fina ao rolar continua igual.
+  Cache app.js?v=30 / SW mundo-app-v30.
