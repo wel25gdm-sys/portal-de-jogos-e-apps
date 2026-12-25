@@ -380,3 +380,9 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   status/destaque/métricas/avaliações e o perfil /dev/daniel (slug antigo
   da conta continua abrindo). A conta não vira ADM e nenhum outro criador
   vê/edita esses projetos. Cache app.js?v=27 / SW mundo-app-v27.
+
+- Miniaturas dos cards em paisagem compacta 16:10 com preenchimento total
+  (object-cover/center, sem espaços brancos); ícone quadrado 1:1 só quando o
+  criador envia ícone próprio. Tela de conta do criador redesenhada como card
+  SaaS "Portal do Criador" (abas Entrar/Criar conta/Recuperar, ícones nos
+  campos), sem mudar lógica de contas. Cache app.js?v=28 / SW mundo-app-v28.

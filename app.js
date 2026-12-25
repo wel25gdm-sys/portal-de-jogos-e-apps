@@ -145,6 +145,22 @@ function passField(label, name, attrs) {
     <div class="pass-wrap"><input class="in" name="${name}" type="password" ${attrs || ""}>
     <button type="button" class="eye" data-eye aria-label="Mostrar senha" title="Mostrar/ocultar senha">${EYE}</button></div></div>`;
 }
+// Tela do criador (visual SaaS): campos com ícone discreto padronizado.
+const AUTH_ICONS = {
+  user: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>',
+  mail: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>',
+  lock: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  key: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M17 6l2.5 2.5M14 9l2 2"/></svg>',
+};
+function authField(label, icon, inputHtml) {
+  return `<div class="field auth-field"><label class="lb">${label}</label>
+    <div class="auth-input"><span class="auth-ic" aria-hidden="true">${AUTH_ICONS[icon]}</span>${inputHtml}</div></div>`;
+}
+function authPassField(label, name, attrs, icon) {
+  return `<div class="field auth-field"><label class="lb">${label}</label>
+    <div class="auth-input pass-wrap"><span class="auth-ic" aria-hidden="true">${AUTH_ICONS[icon || "lock"]}</span><input class="in" name="${name}" type="password" ${attrs || ""}>
+    <button type="button" class="eye" data-eye aria-label="Mostrar senha" title="Mostrar/ocultar senha">${EYE}</button></div></div>`;
+}
 document.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-eye]");
   if (!btn) return;
@@ -354,7 +370,7 @@ function discoverSection(items) {
     <b>Descobrir algo novo</b>
     <p>Um projeto aprovado sorteado para você conhecer.</p>
     ${chosen ? `<div class="list"><div class="rowcard disc-rowcard">
-      <img class="ic" src="${esc(thumbSrc(chosen))}" alt="" loading="lazy" data-open="${chosen.id}" onerror="this.src='/icon-192.png'">
+      ${thumbImg(chosen, 'loading="lazy" data-open="' + chosen.id + '"')}
       <div class="tt" data-open="${chosen.id}"><b>${esc(chosen.name)}</b>
         <span>${creatorLink(chosen)} · ${esc(catLabel(chosen.category))} · ${ratingText(chosen)}</span></div>
       ${badges(chosen)}
@@ -407,14 +423,18 @@ function creatorLink(it) {
     ? `<button type="button" class="creator-link" data-dev="${esc(it.devSlug)}" title="Ver perfil de ${name}">${name}</button>`
     : name;
 }
-// Miniatura quadrada ao lado do título: prioriza o ícone quadrado (1:1)
-// quando o criador preencheu; sem ícone, mostra a capa INTEIRA em
-// object-contain (CSS), sem zoom cortando o texto da arte. O banner
-// grande horizontal continua usando a capa como sempre.
+// Miniatura ao lado do título: sem ícone próprio, paisagem compacta 16:10
+// com a capa preenchendo tudo (object-cover/center, sem espaços brancos).
+// Com ícone quadrado (1:1) enviado pelo criador, exibe quadrado limpo.
+// O banner grande horizontal continua usando a capa como sempre.
 function thumbSrc(it) { return (it && it.icon) || (it && it.cover) || "/icon-192.png"; }
+function thumbClass(it) { return it && it.icon ? "ic has-icon" : "ic is-cover"; }
+function thumbImg(it, attrs) {
+  return `<img class="${thumbClass(it)}" src="${esc(thumbSrc(it))}" alt="" ${attrs || ""} onerror="this.src='/icon-192.png'">`;
+}
 function rowCard(it) {
   return `<div class="rowcard">
-    <img class="ic" src="${esc(thumbSrc(it))}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
+    ${thumbImg(it, 'loading="lazy" data-open="' + it.id + '"')}
     <div class="tt" data-open="${it.id}"><b>${esc(it.name)}</b>
       <span>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</span></div>
     <button class="btn small play-btn" data-play="${it.id}">${actionLabel(it)}</button>
@@ -901,7 +921,7 @@ function renderCreatorPlans() {
     ${approved.length ? approved.map((it) => `
       <div class="adm-card">
         <div class="rowcard">
-          <img class="ic" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
+          ${thumbImg(it)}
           <div class="tt"><b>${esc(it.name)}</b><span>${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
           ${statusBadge(it)}
         </div>
@@ -950,7 +970,7 @@ function renderCreatorPerformance() {
     ${perf.projects && perf.projects.length ? perf.projects.map((project) => `
       <div class="adm-card">
         <div class="rowcard">
-          <img class="ic" src="${esc(thumbSrc(project))}" alt="" onerror="this.src='/icon-192.png'">
+          ${thumbImg(project)}
           <div class="tt"><b>${esc(project.name)}</b><span>${esc(catLabel(project.category))} · ${ratingText(project)}</span></div>
           ${statusBadge(project)}
         </div>
@@ -1073,7 +1093,7 @@ function renderConta() {
       ${list.length ? list.map((it) => `
         <div class="adm-card">
           <div class="rowcard">
-            <img class="ic" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
+            ${thumbImg(it)}
             <div class="tt"><b>${esc(it.name)}</b><span>${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
             ${statusBadge(it)}
           </div>
@@ -1113,39 +1133,45 @@ function renderConta() {
     </div></section>`;
   }
   const mode = state.authMode;
-  const tabs = [["register", "Criar conta de criador"], ["login", "Entrar na minha conta"], ["recover", "Esqueci a senha"]];
+  const tabs = [["login", "Entrar"], ["register", "Criar conta"], ["recover", "Recuperar"]];
   let form = "";
   if (mode === "register") {
     form = `<form id="auth-form" data-mode="register">
-      <div class="field"><label class="lb">Seu nome *</label><input class="in" name="name" required maxlength="60" autocomplete="name" placeholder="Nome que aparece nos seus projetos"></div>
-      <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
-      ${passField("Crie uma senha *", "password", 'required autocomplete="new-password" placeholder="Pelo menos 6 caracteres"')}
-      ${passField("Repita a senha *", "password2", 'required autocomplete="new-password"')}
-      <button class="btn" type="submit" style="width:100%;padding:15px">Criar minha conta grátis</button>
-      <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao criar a conta, você recebe um <b>código de recuperação</b> para guardar. É ele que permite criar uma senha nova se você esquecer.</p>
+      ${authField("Seu nome *", "user", `<input class="in" name="name" required maxlength="60" autocomplete="name" placeholder="Nome que aparece nos seus projetos">`)}
+      ${authField("E-mail *", "mail", `<input class="in" name="email" type="email" required autocomplete="email" placeholder="voce@exemplo.com">`)}
+      ${authPassField("Crie uma senha *", "password", 'required autocomplete="new-password" placeholder="Pelo menos 6 caracteres"')}
+      ${authPassField("Repita a senha *", "password2", 'required autocomplete="new-password" placeholder="Repita a senha"')}
+      <button class="btn auth-submit" type="submit">Criar minha conta grátis</button>
+      <p class="auth-foot">Ao criar a conta, você recebe um <b>código de recuperação</b> para guardar: é ele que permite criar uma senha nova se esquecer.</p>
     </form>`;
   } else if (mode === "recover") {
     form = `<form id="auth-form" data-mode="recover">
-      <div class="field"><label class="lb">E-mail da conta *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
-      ${passField("Código de recuperação *", "recoveryCode", 'required placeholder="Ex.: MA-XXXX-XXXX-XXXX" autocomplete="off"')}
-      ${passField("Nova senha *", "password", 'required autocomplete="new-password" placeholder="Pelo menos 6 caracteres"')}
-      <button class="btn" type="submit" style="width:100%;padding:15px">Criar nova senha e entrar</button>
-      <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Perdeu o código também? Fale com o Daniel: ele gera um código novo para você pelo painel.</p>
+      ${authField("E-mail da conta *", "mail", `<input class="in" name="email" type="email" required autocomplete="email" placeholder="voce@exemplo.com">`)}
+      ${authPassField("Código de recuperação *", "recoveryCode", 'required placeholder="Ex.: MA-XXXX-XXXX-XXXX" autocomplete="off"', "key")}
+      ${authPassField("Nova senha *", "password", 'required autocomplete="new-password" placeholder="Pelo menos 6 caracteres"')}
+      <button class="btn auth-submit" type="submit">Criar nova senha e entrar</button>
+      <p class="auth-foot">Perdeu o código também? Fale com o Daniel: ele gera um código novo para você pelo painel.</p>
     </form>`;
   } else {
     form = `<form id="auth-form" data-mode="login">
-      <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
-      ${passField("Senha *", "password", 'required autocomplete="current-password"')}
-      <button class="btn" type="submit" style="width:100%;padding:15px">Entrar</button>
+      ${authField("E-mail *", "mail", `<input class="in" name="email" type="email" required autocomplete="email" placeholder="voce@exemplo.com">`)}
+      ${authPassField("Senha *", "password", 'required autocomplete="current-password" placeholder="Sua senha"')}
+      <button class="btn auth-submit" type="submit">Entrar</button>
+      <p class="auth-foot">Esqueceu a senha? Use a aba <b>Recuperar</b> com seu código de recuperação.</p>
     </form>`;
   }
   return `<section><div class="wrap">
-    <h2 class="sec">${mode === "login" ? "Entrar na minha conta" : mode === "recover" ? "Recuperar minha conta" : "Criar conta de criador"}</h2>
-    <p style="color:var(--mut);line-height:1.55;margin-top:0">Você é criador de jogos ou aplicativos? Dentro da conta você cadastra projetos, pede destaque e acompanha avaliações. Visitante não precisa de conta para usar a loja.</p>
-    <div class="seg" style="margin:0 0 18px">${tabs.map(([k, label]) =>
-      `<button type="button" data-authmode="${k}" class="${mode === k ? "on" : ""}">${label}</button>`).join("")}</div>
-    <div id="auth-err"></div>
-    ${form}
+    <div class="auth-card">
+      <div class="auth-head">
+        <span class="auth-badge">Portal do Criador</span>
+        <h2>${mode === "login" ? "Entrar na minha conta" : mode === "recover" ? "Recuperar minha conta" : "Criar conta de criador"}</h2>
+        <p>Cadastre projetos, peça destaque e acompanhe avaliações. Visitante não precisa de conta para usar a loja.</p>
+      </div>
+      <div class="auth-tabs" role="tablist" aria-label="Conta do criador">${tabs.map(([k, label]) =>
+        `<button type="button" role="tab" aria-selected="${mode === k}" data-authmode="${k}" class="${mode === k ? "on" : ""}">${label}</button>`).join("")}</div>
+      <div id="auth-err"></div>
+      ${form}
+    </div>
   </div></section>`;
 }
 
@@ -1255,7 +1281,7 @@ function renderProjectForm(it) {
       </fieldset>
       <fieldset class="form-sec"><legend>2 · Imagens, preço e link</legend>
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" placeholder="https://.../capa.jpg" value="${esc(v.cover || "")}"></div>
-      <div class="field"><label class="lb">Ícone quadrado (1:1) <small>(opcional — miniatura ao lado do título; sem ele, a capa aparece inteira sem corte)</small></label><input class="in" name="icon" inputmode="url" maxlength="500" placeholder="https://.../icone.png" value="${esc(v.icon || "")}"></div>
+      <div class="field"><label class="lb">Ícone quadrado (1:1) <small>(opcional — miniatura ao lado do título; sem ele, a miniatura usa a capa em paisagem)</small></label><input class="in" name="icon" inputmode="url" maxlength="500" placeholder="https://.../icone.png" value="${esc(v.icon || "")}"></div>
       <div class="field"><label class="lb">Preço</label>
         <div class="seg" style="margin:0">
           <button type="button" data-price="gratis" class="${priceType === "gratis" ? "on" : ""}">Grátis</button>
@@ -1433,7 +1459,7 @@ function renderDetail(it) {
     <div class="proj-wrap">
       <div class="proj-hero"><img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" onerror="this.src='/capa.png'"></div>
       <div class="proj-head">
-        <img class="proj-icon" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
+        <img class="proj-icon ${it.icon ? "has-icon" : "is-cover"}" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
         <div class="proj-title">
           <h1>${esc(it.name)}</h1>
           <p>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</p>
@@ -2307,7 +2333,7 @@ function admCard(it) {
   const planTxt = it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base";
   return `<div class="adm-card">
     <div class="rowcard">
-      <img class="ic" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
+      ${thumbImg(it)}
       <div class="tt"><b>${esc(it.name)}</b><span>${esc(it.creator)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
       ${statusBadge(it)}
     </div>
@@ -2529,7 +2555,7 @@ function statsRanking(title, list, format) {
     ${list && list.length ? list.map((r, idx) => `
       <button class="rank-row" data-analyze="${r.id}">
         <span class="rank-pos">${idx + 1}º</span>
-        <img src="${esc(thumbSrc(r))}" alt="" onerror="this.src='/icon-192.png'">
+        <img class="${r.icon ? "has-icon" : "is-cover"}" src="${esc(thumbSrc(r))}" alt="" onerror="this.src='/icon-192.png'">
         <span class="rank-name"><b>${esc(r.name)}</b><small>${r.type === "app" ? "Aplicativo" : "Jogo"}${r.paused ? " · pausado" : r.status !== "approved" ? " · fora da vitrine" : ""}</small></span>
         <span class="rank-val">${format(r)}</span>
       </button>`).join("")

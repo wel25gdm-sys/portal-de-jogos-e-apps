@@ -80,10 +80,11 @@
   .feat .banner img{width:100%;aspect-ratio:1200/630;height:auto;object-fit:cover;object-position:center;display:block;background:#0b1e4b}
   .feat .tag{position:absolute;top:10px;left:10px;background:var(--green);color:#fff;font-size:11px;font-weight:800;letter-spacing:.4px;padding:5px 10px;border-radius:999px}
   .feat .tag.paid{background:var(--yellow);color:#4a3200}
-  .rowcard{display:grid;grid-template-columns:52px minmax(0,1fr) auto;column-gap:10px;row-gap:4px;align-items:center;padding:12px 2px;max-width:100%}
+  .rowcard{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;row-gap:4px;align-items:center;padding:12px 2px;max-width:100%}
   .rowcard .ic{grid-row:1/3}
   .rowcard>.badges{grid-column:2/4;margin-top:0}
-  .rowcard .ic{width:52px;height:52px;border-radius:14px;object-fit:contain;flex:none;background:var(--soft);cursor:pointer}
+  .rowcard .ic{width:76px;aspect-ratio:16/10;height:auto;border-radius:12px;object-fit:cover;object-position:center;flex:none;background:var(--soft);cursor:pointer;display:block}
+  .rowcard .ic.has-icon{width:52px;height:52px;aspect-ratio:1/1}
   .rowcard .tt{min-width:0;cursor:pointer}
   .rowcard .tt b{display:block;font-size:16.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .rowcard .tt span{color:var(--mut);font-size:13.5px}
@@ -104,7 +105,7 @@
   .list .rowcard{border-bottom:1px solid var(--line)}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
   .gcard{cursor:pointer}
-  .gcard img{width:100%;aspect-ratio:1200/630;object-fit:contain;background:#0b1e4b;border-radius:14px;display:block}
+  .gcard img{width:100%;aspect-ratio:1200/630;object-fit:cover;object-position:center;background:#0b1e4b;border-radius:14px;display:block}
   .gcard b{display:block;margin-top:8px;font-size:15px;line-height:1.25}
   .gcard span{color:var(--mut);font-size:13px}
   .empty{background:var(--soft);border-radius:16px;padding:22px;text-align:center;color:var(--mut);font-size:15px;line-height:1.5}
@@ -151,7 +152,8 @@
   .proj-hero{margin:16px 0 0;border-radius:20px;overflow:hidden;background:#0b1e4b;box-shadow:0 10px 30px rgba(11,94,215,.22)}
   .proj-hero img{width:100%;aspect-ratio:1200/630;object-fit:contain;display:block}
   .proj-head{display:flex;gap:16px;align-items:flex-start;margin-top:20px}
-  .proj-icon{width:84px;height:84px;border-radius:20px;object-fit:contain;flex:none;background:var(--soft);box-shadow:0 6px 18px rgba(15,23,42,.16)}
+  .proj-icon{width:112px;aspect-ratio:16/10;height:auto;border-radius:16px;object-fit:cover;object-position:center;flex:none;background:var(--soft);box-shadow:0 6px 18px rgba(15,23,42,.16)}
+  .proj-icon.has-icon{width:84px;height:84px;aspect-ratio:1/1;border-radius:20px}
   .proj-title{flex:1;min-width:0}
   .proj-title h1{margin:0;font-size:clamp(24px,6vw,36px);line-height:1.15;word-break:break-word}
   .proj-title p{margin:6px 0 0;color:var(--mut);font-size:15px;line-height:1.45}
@@ -172,7 +174,7 @@
     .proj-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:34px;align-items:start}
     .proj-side{position:sticky;top:76px}
     .proj-meta{grid-template-columns:1fr}
-    .proj-icon{width:104px;height:104px}
+    .proj-icon{width:144px}.proj-icon.has-icon{width:104px;height:104px}
     .detail .back{padding-left:max(16px,calc((100vw - 980px)/2));padding-right:max(16px,calc((100vw - 980px)/2))}
   }
   /* Formulários */
@@ -285,7 +287,8 @@
   .rank-row{display:flex;align-items:center;gap:12px;width:100%;border:0;border-bottom:1px solid var(--line);background:transparent;padding:11px 2px;text-align:left;color:var(--ink)}
   .rank-row:last-child{border-bottom:0}
   .rank-pos{font-weight:800;color:var(--blue-d);width:34px;flex:none}
-  .rank-row img{width:46px;height:46px;border-radius:12px;object-fit:contain;flex:none;background:var(--soft)}
+  .rank-row img{width:64px;aspect-ratio:16/10;height:auto;border-radius:10px;object-fit:cover;object-position:center;flex:none;background:var(--soft)}
+  .rank-row img.has-icon{width:46px;height:46px;aspect-ratio:1/1}
   .rank-name{flex:1;min-width:0}
   .rank-name b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15.5px}
   .rank-name small{color:var(--mut);font-size:12.5px}
@@ -311,7 +314,7 @@
   .disc-card b{font-size:17px}
   .disc-card p{margin:6px 0 14px;color:var(--mut);font-size:14.5px;line-height:1.55}
   .disc-card .list .rowcard{border-bottom:0;padding-top:2px}
-  .disc-card .disc-rowcard{grid-template-columns:52px minmax(0,1fr);padding-bottom:2px}
+  .disc-card .disc-rowcard{grid-template-columns:auto minmax(0,1fr);padding-bottom:2px}
   .disc-card .disc-rowcard>.badges{grid-column:2/3}
   .disc-card .disc-actions{grid-column:1/3;display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:6px}
   .disc-card .disc-actions .btn{white-space:nowrap}
@@ -496,11 +499,34 @@
   html[data-theme="dark"] .status.paused{background:#333b49;color:#c4d2e4}
   html[data-theme="dark"] .status.correction{background:#45301d;color:#ffc48f}
 
+
+  /* Portal do Criador: card SaaS/app nativo (só visual da tela de conta) */
+  .auth-card{max-width:480px;margin:10px auto 0;background:#fff;border:1px solid var(--line);border-radius:24px;padding:26px 22px 20px;box-shadow:0 14px 36px rgba(11,60,120,.10)}
+  .auth-head{text-align:center;margin-bottom:20px}
+  .auth-badge{display:inline-block;background:#e3efff;color:var(--blue-d);border:1px solid #c7defc;font-size:11.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;border-radius:999px;padding:5px 12px}
+  .auth-head h2{font-size:23px;line-height:1.25;margin:13px 0 7px}
+  .auth-head p{color:var(--mut);font-size:14px;line-height:1.55;margin:0 auto;max-width:380px}
+  .auth-tabs{display:flex;background:var(--soft);border-radius:999px;padding:4px;margin:0 0 20px}
+  .auth-tabs button{flex:1 1 0;min-width:0;border:0;background:transparent;padding:9px 2px;border-radius:999px;font-size:14px;font-weight:700;color:var(--mut);white-space:nowrap}
+  .auth-tabs button.on{background:#fff;color:var(--blue-d);box-shadow:0 2px 8px rgba(15,23,42,.13)}
+  .auth-card form .field{margin-bottom:15px}
+  .auth-input{position:relative}
+  .auth-input .auth-ic{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--mut);display:flex;pointer-events:none}
+  .auth-input .in{padding:14px 15px 14px 45px;border-radius:14px;background:#fbfdff}
+  .auth-input .in:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(18,147,232,.16)}
+  .auth-input.pass-wrap .in{padding-right:56px}
+  .auth-submit{width:100%;padding:15px;font-size:16px;margin-top:4px;box-shadow:0 8px 20px rgba(11,94,215,.25)}
+  .auth-foot{color:var(--mut);font-size:12.5px;line-height:1.5;text-align:center;margin:15px 4px 2px}
+  html[data-theme="dark"] .auth-card{background:#2a2f39;border-color:#3d4452;box-shadow:0 14px 36px rgba(0,0,0,.35)}
+  html[data-theme="dark"] .auth-badge{background:#2c3a52;border-color:#3d5578;color:#bcd7ff}
+  html[data-theme="dark"] .auth-tabs{background:#23272f}
+  html[data-theme="dark"] .auth-tabs button.on{background:#3a4150;color:#cfe5ff}
+  html[data-theme="dark"] .auth-input .in{background:#23272f}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=27"></script>
+<script src="/app.js?v=28"></script>
 </body>
 </html>
