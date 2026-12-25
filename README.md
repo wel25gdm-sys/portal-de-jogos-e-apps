@@ -45,3 +45,12 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
 - Start Command: `npm start`
 - Variável de ambiente `DATABASE_URL` com a connection string do Neon
   (segredo: só na Render, nunca no código/repo/chat). Porta via `PORT`.
+- Painel Individual do Desenvolvedor (etapa 2): dashboard com resumo real,
+  lista só dos próprios projetos, adicionar/editar/excluir, campo Versão
+  (mostrado na ficha), histórico de atualizações com data (envio, edição,
+  aprovação, recusa, pausa, reativação, destaque), estatísticas reais de
+  visualizações da ficha e cliques em Jogar/Abrir/Baixar (mesmo aparelho
+  conta 1x/dia/projeto; dono e ADM não contam; contagem a partir desta
+  etapa) e notificações dentro do painel sobre aprovação/recusa/pausa/
+  reativação, com marcar como lida. Ações do ADM alimentam histórico e
+  notificação do dono. Tudo no mesmo banco Neon, sem serviço externo.

@@ -94,10 +94,18 @@ function ratingText(it) {
 function openExternal(it) {
   const ok = confirm(`Você vai sair do MUNDO APP para abrir "${it.name}" em outro endereço. Continuar?`);
   if (ok) window.open(it.link, "_blank", "noopener");
+  return ok;
+}
+// Estatísticas reais (etapa 2): registra visualização da ficha e clique em
+// Jogar/Abrir/Baixar. O servidor não conta o dono nem repete o mesmo
+// aparelho no mesmo dia. Falha aqui nunca atrapalha a vitrine.
+function trackEvent(it, kind) {
+  if (!it) return;
+  api("/api/track", { method: "POST", body: JSON.stringify({ id: it.id, kind, device: deviceId() }) }).catch(() => {});
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, user: null, authMode: "login", myProjects: [], editing: null, recoveryCode: null };
+const state = { view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, historyFor: null, editing: null, recoveryCode: null };
 
 async function loadCatalog() {
   state.data = await api("/api/catalog");
@@ -189,7 +197,7 @@ function renderPortal() {
   <header class="top"><div class="wrap">
     <div class="brand"><h1><img src="/logo-mundo-app.png?v=4" alt="MUNDO APP"></h1>
       <p><b>Descubra. Jogue. Explore.</b>por Daniel</p>
-      <button class="btn small ${state.user ? "" : "ghost"}" id="account-btn">${state.user ? "Minha área" : "Entrar"}</button>
+      <button class="btn small ${state.user ? "" : "ghost"}" id="account-btn">${state.user ? "Minha área" + (state.unread ? ` (${state.unread})` : "") : "Entrar"}</button>
     </div>
     <div class="search">${ICONS.search}<input id="q" type="search" placeholder="Pesquisar jogos e apps" value="${esc(state.search)}" autocomplete="off"></div>
     <div class="seg">
@@ -229,17 +237,41 @@ function renderConta() {
   }
   if (state.user) {
     const list = state.myProjects;
+    const d = state.dashboard || { total: list.length, pendentes: 0, aprovados: 0, recusados: 0, pausados: 0, visualizacoes: 0, cliques: 0 };
+    const stat = (label, value) => `<div class="stat"><b>${value || 0}</b><span>${label}</span></div>`;
+    const notifs = state.notifications || [];
     return `<section><div class="wrap">
-      <h2 class="sec">Minha área</h2>
+      <h2 class="sec">Painel do desenvolvedor</h2>
       <div class="adm-card" style="margin-bottom:16px">
         <b>${esc(state.user.name)}</b>
         <div class="info"><span>Conta de desenvolvedor:</span> ${esc(state.user.email)}</div>
         <div class="adm-btns">
-          <button class="btn small" id="new-project">Enviar novo projeto</button>
+          <button class="btn small" id="new-project">+ Adicionar novo projeto</button>
           <button class="btn small gray" id="logout-dev">Sair</button>
         </div>
       </div>
-      <h2 class="sec">Meus projetos</h2>
+      <h2 class="sec">Resumo dos meus projetos</h2>
+      <div class="stats">
+        ${stat("Projetos no total", d.total)}
+        ${stat("Aguardando aprovação", d.pendentes)}
+        ${stat("Aprovados na vitrine", d.aprovados)}
+        ${stat("Recusados", d.recusados)}
+        ${stat("Pausados", d.pausados)}
+        ${stat("Visualizações das fichas", d.visualizacoes)}
+        ${stat("Cliques em Jogar/Abrir/Baixar", d.cliques)}
+      </div>
+      <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin-top:0">Visualizações e cliques são contados de verdade a partir desta etapa (o mesmo aparelho conta uma vez por dia em cada projeto, e suas próprias visitas não contam).</p>
+      <h2 class="sec">Notificações${state.unread ? ` (${state.unread} nova${state.unread > 1 ? "s" : ""})` : ""}</h2>
+      ${notifs.length ? `
+        ${state.unread ? `<button class="btn small ghost" id="notif-read-all" style="margin-bottom:12px">Marcar todas como lidas</button>` : ""}
+        ${notifs.map((n) => `
+        <div class="notif ${n.read ? "" : "unread"}">
+          <b>${esc(n.title)}</b>${n.read ? "" : ' <span class="status pending">Nova</span>'}
+          <div class="info">${esc(n.message)}<br><span>${fmtDateTime(n.createdAt)}</span></div>
+          ${n.read ? "" : `<div class="adm-btns"><button class="btn small ghost" data-notif-read="${n.id}">Marcar como lida</button></div>`}
+        </div>`).join("")}`
+        : `<div class="empty">Nenhuma notificação ainda.<br>Quando o Daniel aprovar, recusar, pausar ou reativar um projeto seu, o aviso aparece aqui.</div>`}
+      <h2 class="sec">Meus jogos e aplicativos</h2>
       ${list.length ? list.map((it) => `
         <div class="adm-card">
           <div class="rowcard">
@@ -252,15 +284,24 @@ function renderConta() {
               : it.status === "rejected" ? "Não foi aprovado. Você pode corrigir e editar — ao salvar, volta para aprovação."
               : it.paused ? "Pausado pelo Daniel (link em verificação)."
               : "Na vitrine do MUNDO APP."}
+            <br><span>Versão:</span> ${esc(it.version || "1.0.0")}
+            <br><span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0}
             ${it.featuredActive ? `<br><span>Destaque:</span> ${it.sponsored ? "Patrocinado até " + fmtDate(it.featuredUntil) : "Editorial"}` : ""}
             <br><span>Plano:</span> ${it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base"}
           </div>
           <div class="adm-btns">
             <button class="btn small ghost" data-edit="${it.id}">Editar</button>
+            <button class="btn small ghost" data-history="${it.id}">${state.historyFor === it.id ? "Fechar histórico" : "Histórico"}</button>
             <button class="btn small danger" data-del="${it.id}">Excluir</button>
           </div>
+          ${state.historyFor === it.id ? `<div class="hist">
+            <b>Histórico de atualizações</b>
+            ${(it.history && it.history.length) ? it.history.map((h) =>
+              `<div class="hist-item"><span>${fmtDateTime(h.at)}</span>${esc(h.label)}</div>`).join("")
+              : `<div class="hist-item">Nenhum evento registrado ainda. Envios, edições e decisões do Daniel aparecem aqui com data.</div>`}
+          </div>` : ""}
         </div>`).join("")
-        : `<div class="empty">Você ainda não enviou nenhum projeto.<br>Toque em <b>Enviar novo projeto</b> para começar.</div>`}
+        : `<div class="empty">Você ainda não enviou nenhum projeto.<br>Toque em <b>Adicionar novo projeto</b> para começar.</div>`}
     </div></section>`;
   }
   const mode = state.authMode;
@@ -301,9 +342,12 @@ function renderConta() {
 }
 
 async function loadMyProjects() {
-  if (!state.user) { state.myProjects = []; return; }
+  if (!state.user) { state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; return; }
   const r = await api("/api/dev/projects");
   state.myProjects = r.projects;
+  state.dashboard = r.dashboard || null;
+  state.notifications = r.notifications || [];
+  state.unread = r.unread || 0;
 }
 
 function renderEnviar() {
@@ -342,6 +386,7 @@ function renderProjectForm(it) {
       <div class="field"><label class="lb">Criador (sua conta)</label><input class="in" name="creator" maxlength="60" value="${esc(state.user.name)}" readonly></div>
       <div class="field"><label class="lb">Categoria</label>
         <select class="in" name="category">${state.data.categories.map((c) => `<option${sel(c, v.category)}>${esc(c)}</option>`).join("")}</select></div>
+      <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" placeholder="Ex.: 1.0.0" value="${esc(v.version || "1.0.0")}"></div>
       <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200" placeholder="Conte o que é, como joga/usa, o que tem de legal...">${esc(v.desc || "")}</textarea></div>
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" placeholder="https://.../capa.jpg" value="${esc(v.cover || "")}"></div>
       <div class="field"><label class="lb">Galeria <small>(links de imagens, um por linha — opcional)</small></label>
@@ -395,6 +440,7 @@ function renderDetail(it) {
         <div><small>Categoria</small><b>${esc(it.category)}</b></div>
         <div><small>Tipo</small><b>${it.type === "app" ? "Aplicativo" : "Jogo"} · ${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}</b></div>
         <div><small>Preço</small><b>${esc(priceLabel(it))}</b></div>
+        <div><small>Versão</small><b>${esc(it.version || "1.0.0")}</b></div>
         ${it.orientation ? `<div><small>Orientação</small><b>${esc(it.orientation)}</b></div>` : ""}
         ${it.requirements ? `<div><small>Requisitos</small><b>${esc(it.requirements)}</b></div>` : ""}
         <div><small>Avaliação</small><b>${it.rating.count ? ratingText(it) : "Ainda sem avaliações"}</b></div>
@@ -459,7 +505,7 @@ function bindPortal() {
   const logoutDev = $("#logout-dev");
   if (logoutDev) logoutDev.onclick = async () => {
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
-    state.user = null; state.myProjects = []; state.editing = null; state.view = "vitrine";
+    state.user = null; state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; state.historyFor = null; state.editing = null; state.view = "vitrine";
     toast("Você saiu da sua conta.");
     renderPortal();
   };
@@ -479,6 +525,19 @@ function bindPortal() {
   });
   const cancelEdit = $("#cancel-edit");
   if (cancelEdit) cancelEdit.onclick = () => { state.editing = null; state.view = "conta"; renderPortal(); };
+  document.querySelectorAll("[data-history]").forEach((b) => b.onclick = () => {
+    state.historyFor = state.historyFor === b.dataset.history ? null : b.dataset.history;
+    renderPortal();
+  });
+  const readAll = $("#notif-read-all");
+  if (readAll) readAll.onclick = async () => {
+    try { await api("/api/dev/notifications/read", { method: "POST", body: JSON.stringify({ all: true }) }); await loadMyProjects(); renderPortal(); }
+    catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-notif-read]").forEach((b) => b.onclick = async () => {
+    try { await api("/api/dev/notifications/read", { method: "POST", body: JSON.stringify({ id: b.dataset.notifRead }) }); await loadMyProjects(); renderPortal(); }
+    catch (e) { toast(e.message); }
+  });
   const q = $("#q");
   if (q) q.addEventListener("input", () => {
     state.search = q.value;
@@ -492,12 +551,13 @@ function bindPortal() {
   document.querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { state.category = b.dataset.cat; state.view = "vitrine"; window.scrollTo(0, 0); renderPortal(); });
   document.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => {
     state.detail = state.data.items.find((i) => i.id === el.dataset.open) || null;
+    if (state.detail) trackEvent(state.detail, "view");
     renderPortal();
   });
   document.querySelectorAll("[data-play]").forEach((b) => b.onclick = (e) => {
     e.stopPropagation();
     const it = state.data.items.find((i) => i.id === b.dataset.play);
-    if (it) openExternal(it);
+    if (it && openExternal(it)) trackEvent(it, "click");
   });
   const close = $("#detail-close");
   if (close) close.onclick = () => { state.detail = null; renderPortal(); };
@@ -554,8 +614,8 @@ function bindPortal() {
       const fd = new FormData(sf);
       const payload = {
         type, priceType, plan,
-        name: fd.get("name"), creator: fd.get("creator"), category: fd.get("category"),
-        desc: fd.get("desc"), cover: fd.get("cover"),
+        name: fd.get("name"), creator: fd.get("creator"), category: fd.get("category"), version: fd.get("version"),
+        desc: fd.get("desc"), cover: fd.get("cover"), version: fd.get("version"),
         gallery: String(fd.get("gallery") || "").split(/\n+/).map((s) => s.trim()).filter(Boolean),
         price: fd.get("price"), link: fd.get("link"), linkType: fd.get("linkType"),
         orientation: fd.get("orientation"), requirements: fd.get("requirements"),
@@ -592,7 +652,7 @@ async function bootPortal() {
       if (state.user) await loadMyProjects();
     } catch (e) { state.user = null; }
     const itemId = params.get("item");
-    if (itemId) state.detail = state.data.items.find((i) => i.id === itemId) || null;
+    if (itemId) { state.detail = state.data.items.find((i) => i.id === itemId) || null; if (state.detail) trackEvent(state.detail, "view"); }
     renderPortal();
   } catch (e) {
     $("#app").innerHTML = `<div class="wrap" style="padding-top:60px"><div class="err">Não consegui carregar o MUNDO APP agora. Confira sua internet e <a href="/">toque para tentar de novo</a>.</div></div>`;
@@ -626,6 +686,10 @@ function fmtDate(iso) {
   if (!iso) return "";
   return new Date(iso).toLocaleDateString("pt-BR");
 }
+function fmtDateTime(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
 function admCard(it) {
   const planTxt = it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base";
   return `<div class="adm-card">
@@ -642,6 +706,7 @@ function admCard(it) {
       ${it.ownerName ? `<br><span>Desenvolvedor dono:</span> ${esc(it.ownerName)}${it.ownerEmail ? " · " + esc(it.ownerEmail) : ""}` : ""}
       ${it.contact ? `<br><span>Contato do criador:</span> ${esc(it.contact)}` : ""}
       ${it.pixProof ? `<br><span>Comprovante Pix:</span> ${esc(it.pixProof)}` : ""}
+      <br><span>Versão:</span> ${esc(it.version || "1.0.0")} · <span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0}
       <br><span>Enviado em:</span> ${fmtDate(it.createdAt)}
     </div>
     <div class="adm-btns">
@@ -727,6 +792,7 @@ function admEditForm(it) {
       <div class="field"><label class="lb">Criador</label><input class="in" name="creator" maxlength="60" value="${esc(it.creator)}"></div>
       <div class="field"><label class="lb">Categoria</label>
         <select class="in" name="category">${cats.map((c) => `<option${sel(c, it.category)}>${esc(c)}</option>`).join("")}</select></div>
+      <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" value="${esc(it.version || "1.0.0")}"></div>
       <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200">${esc(it.desc || "")}</textarea></div>
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" value="${esc(it.cover)}"></div>
       <div class="field"><label class="lb">Galeria <small>(links de imagens, um por linha)</small></label>

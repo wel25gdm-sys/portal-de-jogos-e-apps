@@ -55,6 +55,7 @@ const SEED = [
     orientation: "Deitado ou em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
+    version: "1.0.0",
     status: "approved",
     paused: false,
     featured: true,
@@ -81,6 +82,7 @@ const SEED = [
     orientation: "Em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
+    version: "1.0.0",
     status: "approved",
     paused: false,
     featured: true,
@@ -104,6 +106,8 @@ function defaultData() {
     items: [], // envios e edições (itens com id do seed substituem o seed)
     users: [], // contas de desenvolvedores (senha e código só como hash)
     ratings: {}, // itemId -> { deviceId: estrelas }
+    itemStats: {}, // itemId -> { views, clicks, seen } (contagem real, etapa 2)
+    notifications: [], // avisos dentro do painel do desenvolvedor
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
     admin: { passHash: null, salt: null, sessionVersion: 0 },
@@ -119,6 +123,8 @@ function normalizeData(raw) {
   if (!Array.isArray(out.items)) out.items = [];
   if (!Array.isArray(out.reports)) out.reports = [];
   if (!out.ratings || typeof out.ratings !== "object" || Array.isArray(out.ratings)) out.ratings = {};
+  if (!out.itemStats || typeof out.itemStats !== "object" || Array.isArray(out.itemStats)) out.itemStats = {};
+  if (!Array.isArray(out.notifications)) out.notifications = [];
   if (!out.secret) out.secret = base.secret;
   return out;
 }
@@ -226,6 +232,8 @@ function allItems() {
   for (const it of data.items) {
     const merged = { ...(byId.get(it.id) || {}), ...it };
     if (!merged.ownerId) merged.ownerId = "admin";
+    if (!merged.version) merged.version = "1.0.0";
+    if (!Array.isArray(merged.history)) merged.history = [];
     byId.set(it.id, merged);
   }
   return [...byId.values()];
@@ -242,8 +250,28 @@ function ratingOf(id) {
   return { avg: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, count: vals.length };
 }
 function publicItem(it, now) {
-  const { contact, pixProof, ownerId, ...pub } = it;
-  return { ...pub, featuredActive: featuredActive(it, now), rating: ratingOf(it.id) };
+  const { contact, pixProof, ownerId, history, ...pub } = it;
+  return { ...pub, version: it.version || "1.0.0", featuredActive: featuredActive(it, now), rating: ratingOf(it.id) };
+}
+// Etapa 2: histórico por projeto, notificações do dono e estatísticas reais.
+function statsOf(id) {
+  const st = data.itemStats[id] || {};
+  return { views: st.views || 0, clicks: st.clicks || 0 };
+}
+function addHistory(item, type, label, by) {
+  if (!Array.isArray(item.history)) item.history = [];
+  item.history.push({ type, label, by: by || "", at: new Date().toISOString() });
+  if (item.history.length > 100) item.history = item.history.slice(-100);
+}
+function notifyOwner(item, type, title, message) {
+  if (!item.ownerId || item.ownerId === "admin") return;
+  if (!data.users.some((u) => u.id === item.ownerId)) return;
+  data.notifications.push({
+    id: "ntf-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
+    userId: item.ownerId, itemId: item.id, itemName: item.name, type, title, message,
+    read: false, createdAt: new Date().toISOString(),
+  });
+  if (data.notifications.length > 2000) data.notifications = data.notifications.slice(-2000);
 }
 
 // ---------- Autenticação (ADM e desenvolvedores, sessões separadas) ----------
@@ -486,6 +514,7 @@ const server = http.createServer(async (req, res) => {
       linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
       orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
       plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
+      version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || "1.0.0",
       contact: clean(b.contact, 200) || user.email, pixProof: clean(b.pixProof, 500),
     });
     const projectError = (f) => {
@@ -499,8 +528,33 @@ const server = http.createServer(async (req, res) => {
       const user = currentDeveloper(req);
       if (!user) return sendJson(res, 401, { error: "Faça login para ver seus projetos." });
       const projects = allItems().filter((i) => i.ownerId === user.id)
-        .map((i) => ({ ...i, featuredActive: featuredActive(i, now), rating: ratingOf(i.id) }));
-      return sendJson(res, 200, { user: publicUser(user), projects });
+        .map((i) => ({ ...i, version: i.version || "1.0.0", history: (i.history || []).slice().reverse(),
+          stats: statsOf(i.id), featuredActive: featuredActive(i, now), rating: ratingOf(i.id) }));
+      const dashboard = {
+        total: projects.length,
+        pendentes: projects.filter((i) => i.status === "pending").length,
+        aprovados: projects.filter((i) => i.status === "approved" && !i.paused).length,
+        recusados: projects.filter((i) => i.status === "rejected").length,
+        pausados: projects.filter((i) => i.paused && i.status === "approved").length,
+        visualizacoes: projects.reduce((a, i) => a + i.stats.views, 0),
+        cliques: projects.reduce((a, i) => a + i.stats.clicks, 0),
+      };
+      const notifications = data.notifications.filter((n) => n.userId === user.id).slice().reverse().slice(0, 50);
+      return sendJson(res, 200, { user: publicUser(user), projects, dashboard, notifications,
+        unread: notifications.filter((n) => !n.read).length });
+    }
+    if (p === "/api/dev/notifications/read" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para ver suas notificações." });
+      const b = await readBody(req);
+      let changed = 0;
+      for (const n of data.notifications) {
+        if (n.userId !== user.id || n.read) continue;
+        if (b.all === true || n.id === b.id) { n.read = true; changed++; }
+      }
+      if (changed) await save();
+      return sendJson(res, 200, { ok: true, changed,
+        unread: data.notifications.filter((n) => n.userId === user.id && !n.read).length });
     }
     if ((p === "/api/dev/project/update" || p === "/api/dev/project/delete") && req.method === "POST") {
       const user = currentDeveloper(req);
@@ -512,7 +566,10 @@ const server = http.createServer(async (req, res) => {
       if (current.ownerId !== user.id || idx < 0)
         return sendJson(res, 403, { error: "Você só pode gerenciar os seus próprios projetos." });
       if (p.endsWith("delete")) {
-        data.items.splice(idx, 1); await save();
+        data.items.splice(idx, 1);
+        delete data.itemStats[current.id]; delete data.ratings[current.id];
+        data.notifications = data.notifications.filter((n) => n.itemId !== current.id);
+        await save();
         return sendJson(res, 200, { ok: true });
       }
       const fields = projectFields(b, user);
@@ -527,8 +584,13 @@ const server = http.createServer(async (req, res) => {
         it.status = "pending"; it.paused = false;
         it.featured = false; it.sponsored = false; it.featuredUntil = null;
       }
+      addHistory(it, "editado", wasApproved
+        ? "Você editou o projeto; ele voltou para Pendente aguardando aprovação."
+        : "Você editou o projeto.", "desenvolvedor");
+      if (fields.version !== (current.version || "1.0.0"))
+        addHistory(it, "versao", `Versão atualizada para ${fields.version}.`, "desenvolvedor");
       data.items[idx] = it; await save();
-      return sendJson(res, 200, { ok: true, backToPending: wasApproved, project: { ...it, featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
+      return sendJson(res, 200, { ok: true, backToPending: wasApproved, project: { ...it, stats: statsOf(it.id), featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
     }
 
     if (p === "/api/submit" && req.method === "POST") {
@@ -544,10 +606,35 @@ const server = http.createServer(async (req, res) => {
         ...fields, ownerId: user.id,
         status: "pending", paused: false, featured: false, featuredUntil: null,
         sponsored: false, pixConfirmed: false, tested: false,
-        createdAt: now.toISOString(),
+        history: [], createdAt: now.toISOString(),
       };
+      addHistory(item, "enviado", `Projeto enviado para aprovação (versão ${item.version}).`, "desenvolvedor");
       data.items.push(item); await save();
       return sendJson(res, 200, { ok: true, id: item.id });
+    }
+
+    if (p === "/api/track" && req.method === "POST") {
+      const b = await readBody(req);
+      const kind = b.kind === "click" ? "clicks" : b.kind === "view" ? "views" : null;
+      const device = clean(b.device, 80);
+      const item = allItems().find((i) => i.id === b.id && i.status === "approved" && !i.paused);
+      if (!item || !kind || !device) return sendJson(res, 400, { error: "Evento inválido." });
+      // Não conta o próprio dono nem o administrador olhando a ficha.
+      const dev = currentDeveloper(req);
+      if (isAdmin(req) || (dev && dev.id === item.ownerId))
+        return sendJson(res, 200, { ok: true, counted: false, stats: statsOf(item.id) });
+      const st = data.itemStats[item.id] || (data.itemStats[item.id] = { views: 0, clicks: 0, seen: {} });
+      if (!st.seen || typeof st.seen !== "object") st.seen = {};
+      // Proteção simples: o mesmo aparelho conta 1 visualização e 1 clique
+      // por projeto por dia. Chaves antigas são limpas para não crescer sem fim.
+      const day = now.toISOString().slice(0, 10);
+      for (const k of Object.keys(st.seen)) if (!k.endsWith("|" + day)) delete st.seen[k];
+      const key = `${device}|${kind}|${day}`;
+      if (st.seen[key]) return sendJson(res, 200, { ok: true, counted: false, stats: statsOf(item.id) });
+      st.seen[key] = 1;
+      st[kind] = (st[kind] || 0) + 1;
+      await save();
+      return sendJson(res, 200, { ok: true, counted: true, stats: statsOf(item.id) });
     }
 
     if (p === "/api/rate" && req.method === "POST") {
@@ -613,7 +700,7 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/admin/state" && req.method === "GET") {
         const items = allItems().map((i) => {
           const owner = data.users.find((u) => u.id === i.ownerId);
-          return { ...i, featuredActive: featuredActive(i, now), rating: ratingOf(i.id),
+          return { ...i, version: i.version || "1.0.0", history: (i.history || []).slice().reverse(), stats: statsOf(i.id), featuredActive: featuredActive(i, now), rating: ratingOf(i.id),
             ownerName: owner ? owner.name : (i.ownerId === "admin" ? "Daniel (administrador)" : ""),
             ownerEmail: owner ? owner.email : "" };
         });
@@ -697,6 +784,7 @@ const server = http.createServer(async (req, res) => {
             linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
             orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
             plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
+            version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || it.version || "1.0.0",
             contact: clean(b.contact, 200), pixProof: clean(b.pixProof, 500),
           };
           if (!f.name || !isUrl(f.link) || !isUrl(f.cover))
@@ -714,12 +802,31 @@ const server = http.createServer(async (req, res) => {
           }
           await save(); return sendJson(res, 200, { ok: true });
         } else if (action === "delete") {
+          notifyOwner(it, "excluido", "Projeto removido", `O Daniel removeu "${it.name}" do MUNDO APP.`);
           data.items = data.items.filter((i) => i.id !== it.id);
+          delete data.itemStats[it.id];
           if (SEED.some((s) => s.id === it.id))
             data.items.push({ ...it, status: "rejected", paused: true, featured: false, sponsored: false });
           await save(); return sendJson(res, 200, { ok: true });
         } else return sendJson(res, 400, { error: "Ação desconhecida." });
 
+        const EVENTOS = {
+          approve: ["aprovado", "Projeto aprovado pelo Daniel e publicado na vitrine.", "Projeto aprovado! 🎉", `Seu projeto "${it.name}" foi aprovado e já está na vitrine do MUNDO APP.`],
+          reject: ["recusado", "Projeto recusado pelo Daniel.", "Projeto recusado", `Seu projeto "${it.name}" não foi aprovado desta vez. Você pode corrigir e editar — ao salvar, ele volta para aprovação.`],
+          pause: ["pausado", "Projeto pausado pelo Daniel (link em verificação).", "Projeto pausado", `Seu projeto "${it.name}" foi pausado pelo Daniel para verificação do link.`],
+          unpause: ["reativado", "Projeto reativado pelo Daniel.", "Projeto reativado! 🎉", `Seu projeto "${it.name}" voltou para a vitrine do MUNDO APP.`],
+          feature7: ["destaque", "Destaque de 7 dias ativado pelo Daniel.", "Destaque ativado! ⭐", `Seu projeto "${it.name}" entrou em destaque por 7 dias.`],
+          feature30: ["destaque", "Destaque de 30 dias ativado pelo Daniel.", "Destaque ativado! ⭐", `Seu projeto "${it.name}" entrou em destaque por 30 dias.`],
+          featureEditorial: ["destaque", "Destaque editorial ativado pelo Daniel.", "Destaque ativado! ⭐", `Seu projeto "${it.name}" entrou nos destaques do MUNDO APP.`],
+          unfeature: ["destaque", "Destaque removido pelo Daniel.", null, null],
+          edit: ["editado", "Projeto editado pelo Daniel (administrador).", null, null],
+          confirmPix: ["pix", "Pix confirmado pelo Daniel.", "Pix confirmado ✓", `O Daniel confirmou o Pix do destaque de "${it.name}".`],
+        };
+        const ev = EVENTOS[action];
+        if (ev) {
+          addHistory(it, ev[0], ev[1], "administrador");
+          if (ev[2]) notifyOwner(it, ev[0], ev[2], ev[3]);
+        }
         const idx = data.items.findIndex((i) => i.id === it.id);
         if (idx >= 0) data.items[idx] = it; else data.items.push(it);
         await save();
@@ -745,6 +852,8 @@ const server = http.createServer(async (req, res) => {
           } else {
             for (const it of mine) it.ownerId = "admin";
           }
+          data.notifications = data.notifications.filter((n) => n.userId !== user.id);
+          if (b.mode === "deleteProjects") for (const it of mine) delete data.itemStats[it.id];
           data.users = data.users.filter((u) => u.id !== user.id);
           await save();
           return sendJson(res, 200, { ok: true, projects: mine.length, mode: b.mode === "deleteProjects" ? "deleteProjects" : "keepProjects" });
