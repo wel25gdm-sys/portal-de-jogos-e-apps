@@ -215,3 +215,35 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   notificações de lançamentos/atualizações/aprovação/comunicados, painéis
   ADM e do desenvolvedor, aprovação e segurança. Cache app.js?v=18 /
   service worker mundo-app-v18.
+- Zero conta de jogador (25/12/2026, decisão do Daniel): visitante usa a
+  loja sem login. Removidos de verdade, substituindo as partes de jogador
+  das etapas 8–11: botão Entrar e sino do topo, favoritos/coração, Minha
+  Biblioteca (UI, APIs e dados), seguir desenvolvedor/seguidores (botão,
+  contador, dados e avisos), categorias favoritas/seção "Para você" (no
+  lugar entra "Novidades", lançamentos recentes reais; o Radar de Vagas
+  continua no fim da vitrine, sem repetir seção) e notificações de
+  jogador (lançamento geral, favorito atualizado, categoria favorita,
+  seguindo) com suas preferências. Contas existentes viram contas de
+  criador, sem apagar nada: acesso discreto "Área do criador" na aba
+  Enviar e no rodapé da vitrine, onde o criador entra/cria conta, gerencia
+  projetos e perfil público e vê os avisos dos próprios projetos e os
+  comunicados aos criadores (sino só dentro dessa área). ADM segue
+  separado em /?adm=1, sem sinal para visitante. Avaliações/comentários
+  das páginas continuam sem login de jogador: nome de exibição + 1 por
+  aparelho/projeto (editar/excluir a própria pelo mesmo aparelho; só o
+  hash do aparelho é guardado), denúncia sem conta, moderação no ADM,
+  anti-spam por aparelho/rede; avaliações antigas de contas preservadas e
+  exibidas; dono logado como criador não avalia o próprio projeto. Perfis
+  profissionais preservados sem seguir: banner/foto/logo/nome/
+  apresentação/redes, projetos aprovados e números reais de projetos,
+  visualizações e cliques. Estatísticas do ADM sem favoritos/seguidores.
+  Registros exclusivos de jogador (favoritos, follows, categorias
+  favoritas, notificações/preferências de jogador) são apagados na
+  normalização, inclusive ao restaurar backup antigo, sem ressuscitar;
+  contas, projetos, avaliações e perfis são preservados. Visual: cabeçalho
+  compacto (logo pequena inteira + MUNDO APP) que rola junto; ao rolar só
+  fica travada a barra fina de busca + filtros Tudo/Jogos/Apps, sem cobrir
+  os cards; banner de destaque com altura padrão de loja e respiro
+  lateral; selos compactos em no máximo duas linhas; botão
+  Jogar/Abrir/Baixar inteiro com margem direita. Cache app.js?v=19 /
+  service worker mundo-app-v19.

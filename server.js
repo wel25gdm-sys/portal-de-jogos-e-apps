@@ -110,14 +110,12 @@ function defaultData() {
     items: [], // envios e edições (itens com id do seed substituem o seed)
     users: [], // contas de desenvolvedores (senha e código só como hash)
     ratings: {}, // legado etapa 1-5: itemId -> { deviceId: estrelas } (sem conta)
-    reviews: [], // etapa 6: avaliações com conta (estrelas + comentário + moderação)
+    reviews: [], // avaliações sem login de jogador (aparelho) + antigas com conta preservadas
     itemStats: {}, // itemId -> { views, clicks, seen } (contagem real, etapa 2)
     statDaily: {}, // etapa 7: "AAAA-MM-DD" -> { views, clicks, items } (quebra diária do MESMO contador)
     statMonthly: {}, // etapa 7: "AAAA-MM" -> idem, dias antigos agregados (retenção)
     notifications: [], // central de notificações (etapa 10; inclui os avisos antigos do painel)
     announcements: [], // etapa 10: comunicados administrativos enviados pelo Daniel
-    favorites: [], // etapa 9: biblioteca pessoal { id, userId, itemId, savedAt, snapshot }
-    follows: [], // etapa 11: seguidores { id, followerId, devKey (userId ou "admin"), createdAt }
     adminProfile: null, // etapa 11: perfil público do Daniel (editável no ADM)
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
@@ -142,27 +140,35 @@ function normalizeData(raw) {
   out.notifications = out.notifications.filter((n) => n && typeof n === "object" && n.userId);
   if (!Array.isArray(out.announcements)) out.announcements = [];
   out.announcements = out.announcements.filter((a) => a && typeof a === "object" && a.id);
-  if (!Array.isArray(out.favorites)) out.favorites = [];
-  out.favorites = out.favorites.filter((f) => f && typeof f === "object" && f.userId && f.itemId);
-  if (!Array.isArray(out.follows)) out.follows = [];
-  out.follows = out.follows.filter((f) => f && typeof f === "object" && f.followerId && f.devKey);
   if (!out.adminProfile || typeof out.adminProfile !== "object" || Array.isArray(out.adminProfile))
     out.adminProfile = null;
   // Limpeza (25/12/2026): a Comunidade/feed social foi removida a pedido
   // do Daniel para manter o foco de loja. Apaga só os registros exclusivos
   // dela (publicações/curtidas/comentários sociais/denúncias sociais,
   // notificações sociais e a preferência dela), inclusive vindos de backup
-  // antigo. Contas, projetos, avaliações, favoritos, perfis, follows e as
-  // notificações de lançamento/atualização/aprovação/comunicado ficam.
+  // antigo. Contas de criador, projetos, avaliações e perfis ficam.
   delete out.communityPosts;
+  // Limpeza (25/12/2026, decisão do Daniel): zero conta de jogador, zero
+  // biblioteca pessoal e zero login para visitante. Apaga só registros
+  // exclusivos de jogador (favoritos, seguidores, categorias favoritas e
+  // notificações/preferências de jogador), inclusive de backup antigo.
+  // Contas viram só de criador; avisos dos próprios projetos e comunicados
+  // aos criadores ficam. Avaliações antigas são preservadas.
+  delete out.favorites;
+  delete out.follows;
+  const PLAYER_NOTIF_KINDS = ["comunidade", "lancamentos", "favoritos", "categorias", "seguindo"];
   out.notifications = out.notifications.filter((n) =>
-    n.kind !== "comunidade" &&
+    !PLAYER_NOTIF_KINDS.includes(n.kind) &&
     !String(n.type || "").startsWith("comunidade_") &&
+    n.type !== "lancamento" && n.type !== "favorito_atualizado" &&
     !(n.target && n.target.kind === "community") &&
     !(n.target && n.target.kind === "url" && /^\/comunidade(\/|$)/.test(String(n.target.url || ""))));
   for (const u of out.users) {
-    if (u && u.notificationPreferences && typeof u.notificationPreferences === "object")
-      delete u.notificationPreferences.comunidade;
+    if (!u || typeof u !== "object") continue;
+    delete u.favoriteCategories;
+    if (u.notificationPreferences && typeof u.notificationPreferences === "object") {
+      for (const k of PLAYER_NOTIF_KINDS) delete u.notificationPreferences[k];
+    }
   }
   for (const a of out.announcements) {
     if (a && /^\/comunidade(\/|$)/.test(String(a.link || ""))) a.link = "/";
@@ -309,14 +315,27 @@ function ratingOf(id) {
   const score = Math.round(((vals.reduce((a, b) => a + b, 0) + 3.5 * 5) / (vals.length + 5)) * 100) / 100;
   return { avg: Math.round(avgRaw * 10) / 10, count: vals.length, dist, score };
 }
-function publicReview(r, user) {
+// Avaliação sem login de jogador: a identidade é o aparelho (deviceId do
+// navegador, guardado só como hash). Avaliações antigas com conta continuam
+// valendo e o dono logado como criador reconhece a própria.
+function deviceHashOf(device) {
+  const d = String(device || "").trim().slice(0, 80);
+  return d.length >= 8
+    ? crypto.createHash("sha256").update("mundo-review:" + d).digest("hex") : "";
+}
+function reviewIsMine(r, user, deviceHash) {
+  return !!((user && r.userId === user.id) ||
+    (deviceHash && r.deviceHash === deviceHash));
+}
+function publicReview(r, user, deviceHash) {
   return {
-    id: r.id, itemId: r.itemId, name: r.userName || "Usuário do MUNDO APP",
+    id: r.id, itemId: r.itemId, name: r.userName || "Visitante do MUNDO APP",
     stars: r.stars, comment: r.comment || "",
     createdAt: r.createdAt, updatedAt: r.updatedAt || r.createdAt,
     edited: !!r.edited,
-    mine: !!(user && r.userId === user.id),
-    reportedByMe: !!(user && (r.reports || []).some((x) => x.userId === user.id)),
+    mine: reviewIsMine(r, user, deviceHash),
+    reportedByMe: (r.reports || []).some((x) =>
+      (user && x.userId === user.id) || (deviceHash && x.deviceHash === deviceHash)),
   };
 }
 // ---------- Etapa 10: Central de Notificações Inteligentes ----------
@@ -329,7 +348,7 @@ function publicReview(r, user) {
 // depois falta só: chaves VAPID no servidor, service worker com handler
 // "push", guardar a assinatura de cada aparelho e enviar daqui — nenhum
 // serviço externo foi contratado nesta etapa.
-const NOTIF_KINDS = ["lancamentos", "favoritos", "categorias", "seguindo", "comunicados", "projeto"];
+const NOTIF_KINDS = ["comunicados", "projeto"]; // só criador: comunicados e avisos dos próprios projetos
 const NOTIF_KEEP_PER_USER = 200; // retenção: guarda as 200 mais recentes por usuário
 function notifPrefsOf(user) {
   const saved = (user && user.notificationPreferences) || {};
@@ -372,59 +391,11 @@ function createNotification(userId, opts) {
 function notifyUser(userId, item, type, title, message) {
   return createNotification(userId, { kind: "projeto", type, title, message, item });
 }
-// Novo lançamento (primeira publicação): um aviso por usuário, com o
-// motivo mais específico — quem segue o desenvolvedor (etapa 11) recebe
-// "seguindo"; senão, quem tem a categoria nos interesses recebe
-// "categorias"; os demais, lançamento geral. Preferência desligada cai
-// para o próximo motivo permitido. O dono não recebe (já tem aprovação).
-function notifyLaunch(item) {
-  let sent = 0;
-  const dev = devInfoOf(item);
-  const followerIds = new Set((data.follows || [])
-    .filter((f) => f.devKey === (item.ownerId || "admin")).map((f) => f.followerId));
-  for (const user of data.users) {
-    if (user.id === item.ownerId || user.blocked) continue;
-    const prefs = notifPrefsOf(user);
-    const favCat = Array.isArray(user.favoriteCategories) &&
-      user.favoriteCategories.includes(item.category);
-    let kind = null, title = "", message = "";
-    if (followerIds.has(user.id) && prefs.seguindo) {
-      kind = "seguindo";
-      title = `${dev.name} publicou um novo projeto 🎉`;
-      message = `"${item.name}", de ${dev.name} — desenvolvedor que você segue — acabou de ser publicado na vitrine.`;
-    } else if (favCat && prefs.categorias) {
-      kind = "categorias";
-      title = `Novidade em ${item.category} 🎉`;
-      message = `"${item.name}", de ${item.creator}, acabou de chegar na categoria ${item.category}, uma das suas favoritas.`;
-    } else if (prefs.lancamentos) {
-      kind = "lancamentos";
-      title = "Novo lançamento no MUNDO APP 🎉";
-      message = `"${item.name}", de ${item.creator}, acabou de ser publicado na vitrine.`;
-    }
-    if (kind && createNotification(user.id, { kind, type: "lancamento", title, message, item,
-      dedupeKey: `launch:${item.id}` })) sent++;
-  }
-  return sent;
-}
-// Projeto favoritado ganhou versão nova publicada: avisa quem salvou na
-// biblioteca (menos o dono). Dedupe por projeto+versão.
-function notifyFavoriteUpdate(item) {
-  const userIds = [...new Set((data.favorites || [])
-    .filter((f) => f.itemId === item.id).map((f) => f.userId))];
-  let sent = 0;
-  for (const userId of userIds) {
-    if (userId === item.ownerId) continue;
-    if (createNotification(userId, { kind: "favoritos", type: "favorito_atualizado",
-      title: "Seu favorito foi atualizado ❤️",
-      message: `"${item.name}" ganhou a versão ${item.version || "1.0.0"}. Toque para ver o que mudou.`,
-      item, dedupeKey: `favupd:${item.id}:${item.version || "1.0.0"}` })) sent++;
-  }
-  return sent;
-}
-function announcementAudience(audience) {
-  const ownerIds = new Set(allItems().map((i) => i.ownerId).filter((x) => x && x !== "admin"));
-  return data.users.filter((u) => !u.blocked && notifPrefsOf(u).comunicados &&
-    (audience !== "desenvolvedores" || ownerIds.has(u.id)));
+// Sem conta de jogador não há aviso de lançamento/favorito/categoria/
+// seguindo: o sino vive só na Área do criador (projetos + comunicados).
+function announcementAudience() {
+  // Comunicados vão só para contas de criador (todas as contas são de criador).
+  return data.users.filter((u) => !u.blocked && notifPrefsOf(u).comunicados);
 }
 function publicNotification(n) {
   // Registros antigos (antes da etapa 10) ganham kind/destino na leitura,
@@ -499,8 +470,7 @@ function publicItem(it, now) {
     videoEmbed: embed || "", lastUpdate: lastUpdateOf(it), publishedAt,
     isNew: !!publishedAt && (now - new Date(publishedAt)) >= 0 && (now - new Date(publishedAt)) <= 30 * 86400000,
     stats: statsOf(it.id), recent: recentStatsOf(it.id, now),
-    featuredActive: featuredActive(it, now), rating: ratingOf(it.id),
-    favorites: favoritesCountOf(it.id) };
+    featuredActive: featuredActive(it, now), rating: ratingOf(it.id) };
 }
 function publicProject(id, now) {
   const it = allItems().find((i) => i.id === id && i.status === "approved" && !i.paused);
@@ -511,37 +481,10 @@ function statsOf(id) {
   const st = data.itemStats[id] || {};
   return { views: st.views || 0, clicks: st.clicks || 0 };
 }
-// Etapa 9: favoritos e Biblioteca Pessoal. Cada favorito pertence a uma
-// conta e guarda um retrato mínimo do projeto (nome/capa/tipo) para a
-// biblioteca mostrar "indisponível" — sem link nem acesso — se o projeto
-// sair da vitrine (pausado, recusado, em correção ou excluído).
-function favoritesCountOf(id) {
-  return (data.favorites || []).filter((f) => f.itemId === id).length;
-}
-function favoriteIdsOf(userId) {
-  return (data.favorites || []).filter((f) => f.userId === userId).map((f) => f.itemId);
-}
-function libraryEntries(user, now) {
-  return (data.favorites || []).filter((f) => f.userId === user.id)
-    .slice().sort((a, b) => String(b.savedAt || "").localeCompare(String(a.savedAt || "")))
-    .map((f) => {
-      const it = allItems().find((i) => i.id === f.itemId);
-      const available = !!(it && it.status === "approved" && !it.paused);
-      if (available)
-        return { favoriteId: f.id, itemId: f.itemId, savedAt: f.savedAt, available: true, item: publicItem(it, now) };
-      const snap = f.snapshot || {};
-      return { favoriteId: f.id, itemId: f.itemId, savedAt: f.savedAt, available: false,
-        item: { id: f.itemId, name: (it && it.name) || snap.name || "Projeto removido",
-          cover: (it && it.cover) || snap.cover || "", type: (it && it.type) || snap.type || "jogo",
-          creator: (it && it.creator) || snap.creator || "", category: (it && it.category) || snap.category || "" } };
-    });
-}
-
 // ---------- Etapa 11: Perfil Público dos Desenvolvedores ----------
 // Cada conta tem uma página pública /dev/<slug> (o Daniel, dono da loja,
 // tem /dev/daniel, editável no ADM). O perfil mora na conta existente
-// (user.profile) e no mesmo banco; seguidores ficam em data.follows,
-// vinculados à conta. Conta sem projeto aprovado também tem perfil
+// (user.profile) e no mesmo banco. Conta sem projeto aprovado também tem perfil
 // público, com estado honesto ("ainda sem projetos publicados") — assim
 // o link já pode ser divulgado antes do primeiro lançamento. Conta
 // bloqueada ou perfil ocultado pela moderação não abre publicamente.
@@ -623,12 +566,6 @@ function devInfoOf(item) {
   const p = profileOf(owner);
   return { key: owner.id, slug: p.slug, name: p.displayName };
 }
-function followersCountOf(devKey) {
-  return (data.follows || []).filter((f) => f.devKey === devKey).length;
-}
-function isFollowing(userId, devKey) {
-  return (data.follows || []).some((f) => f.followerId === userId && f.devKey === devKey);
-}
 // Resolve /dev/<slug>: devolve { key, user|null, profile } ou null.
 function findDeveloperBySlug(slug) {
   const wanted = String(slug || "").trim().toLowerCase();
@@ -651,8 +588,6 @@ function publicProfilePayload(found, viewer, now, admin) {
     bio: profile.bio, links: profile.links,
     isAdminProfile: key === "admin",
     hidden: !!profile.hidden,
-    followers: followersCountOf(key),
-    following: !!(viewer && isFollowing(viewer.id, key)),
     isMe, canEdit: isMe || !!(admin && key === "admin"),
     projectsCount: projects.length,
     totalViews: projects.reduce((a, i) => a + (i.stats ? i.stats.views : 0), 0),
@@ -725,7 +660,7 @@ function profileFieldsFrom(b, fallbackName) {
 // evento contado — nunca um segundo contador somado ao total. Como os
 // contadores antigos não guardavam data, a série de visualizações/cliques
 // começa quando esta etapa entra no ar; passado não é inventado. Usuários,
-// projetos e avaliações com conta usam as datas reais já gravadas.
+// projetos e avaliações usam as datas reais já gravadas.
 const STAT_DAILY_KEEP_DAYS = 400; // depois disso o dia vira agregado mensal
 const STAT_MONTHLY_KEEP = 60; // gráficos guardam até 5 anos de meses
 function spDateKey(date) {
@@ -803,7 +738,6 @@ function buildStatistics(periodRaw, granularityRaw, now) {
     visualizacoes: items.reduce((a, i) => a + statsOf(i.id).views, 0),
     cliques: items.reduce((a, i) => a + statsOf(i.id).clicks, 0),
     avaliacoes: legacyRatings + visibleReviews.length,
-    favoritos: (data.favorites || []).length,
   };
   // Quebra datada dentro do período (visualizações/cliques).
   const perItem = {};
@@ -833,7 +767,6 @@ function buildStatistics(periodRaw, granularityRaw, now) {
     cliques: period === "all" ? totals.cliques : periodClicks,
     avaliacoes: visibleReviews.filter((r) => dateInPeriod(r.createdAt)).length
       + (period === "all" ? legacyRatings : 0),
-    favoritos: (data.favorites || []).filter((f) => dateInPeriod(f.savedAt)).length,
   };
   // Rankings reais (só quem tem número > 0; nota sem avaliação não entra).
   const rankBase = (id, value, extra) => {
@@ -862,12 +795,6 @@ function buildStatistics(periodRaw, granularityRaw, now) {
     .filter(Boolean)
     .sort((a, b) => b.value - a.value || b.count - a.count || a.name.localeCompare(b.name))
     .slice(0, 10);
-  const favAgg = {};
-  for (const f of data.favorites || [])
-    if (dateInPeriod(f.savedAt)) favAgg[f.itemId] = (favAgg[f.itemId] || 0) + 1;
-  const rankingFavoritos = Object.entries(favAgg)
-    .map(([id, v]) => rankBase(id, v)).filter(Boolean)
-    .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name)).slice(0, 10);
   // Série de crescimento por dia/semana/mês.
   const bucketKeyOfDay = (day) => {
     if (granularity === "month") return day.slice(0, 7);
@@ -883,7 +810,6 @@ function buildStatistics(periodRaw, granularityRaw, now) {
     const dates = [
       ...data.users.map((u) => u.createdAt), ...items.map((i) => i.createdAt),
       ...visibleReviews.map((r) => r.createdAt),
-      ...(data.favorites || []).map((f) => f.savedAt),
       ...Object.keys(data.statDaily || {}).map((d) => d + "T12:00:00Z"),
       ...Object.keys(data.statMonthly || {}).map((m) => m + "-01T12:00:00Z"),
     ].filter(Boolean).map((d) => new Date(d)).filter((d) => !Number.isNaN(d.getTime()));
@@ -895,7 +821,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
   }
   const buckets = new Map();
   const ensureBucket = (key) => {
-    if (!buckets.has(key)) buckets.set(key, { key, usuarios: 0, projetos: 0, visualizacoes: 0, cliques: 0, avaliacoes: 0, favoritos: 0 });
+    if (!buckets.has(key)) buckets.set(key, { key, usuarios: 0, projetos: 0, visualizacoes: 0, cliques: 0, avaliacoes: 0 });
     return buckets.get(key);
   };
   if (granularity === "month") {
@@ -923,7 +849,6 @@ function buildStatistics(periodRaw, granularityRaw, now) {
   for (const u of data.users) bump(u.createdAt, "usuarios");
   for (const i of items) bump(i.createdAt, "projetos");
   for (const r of visibleReviews) bump(r.createdAt, "avaliacoes");
-  for (const f of data.favorites || []) bump(f.savedAt, "favoritos");
   for (const [day, bucket] of Object.entries(data.statDaily || {})) {
     if (day < seriesStart || day > today) continue;
     const target = buckets.get(bucketKeyOfDay(day));
@@ -945,7 +870,6 @@ function buildStatistics(periodRaw, granularityRaw, now) {
       if (r.count) { sum += r.avg * r.count; count += r.count; }
     }
     return { type, projetos: list.length, visualizacoes: views, cliques: clicks,
-      favoritos: list.reduce((a, i) => a + favoritesCountOf(i.id), 0),
       conversao: views ? Math.round((clicks / views) * 1000) / 10 : null,
       notaMedia: count ? Math.round((sum / count) * 10) / 10 : null, avaliacoes: count };
   });
@@ -956,7 +880,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
   return {
     period, granularity, generatedAt: now.toISOString(), today,
     totals, periodTotals,
-    rankings: { visualizacoes: ranking("views"), cliques: ranking("clicks"), avaliacoes: rankingAvaliacoes, favoritos: rankingFavoritos },
+    rankings: { visualizacoes: ranking("views"), cliques: ranking("clicks"), avaliacoes: rankingAvaliacoes },
     series: [...buckets.values()],
     compare, seriesSince,
     legacyRatings,
@@ -1020,8 +944,6 @@ const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v || "");
 function publicUser(u) {
   return u ? { id: u.id, name: u.name, email: u.email, role: "developer", createdAt: u.createdAt,
     profileSlug: slugOf(u), profileName: profileOf(u).displayName,
-    favoriteCategories: Array.isArray(u.favoriteCategories) ? u.favoriteCategories : [],
-    favoriteIds: favoriteIdsOf(u.id),
     notificationPreferences: notifPrefsOf(u),
     unreadNotifications: unreadCountOf(u.id) } : null;
 }
@@ -1166,22 +1088,24 @@ const server = http.createServer(async (req, res) => {
       const item = allItems().find((i) => i.id === id && i.status === "approved" && !i.paused);
       if (!item) return sendJson(res, 404, { error: "Projeto não disponível." });
       const user = currentDeveloper(req);
+      const deviceHash = deviceHashOf(url.searchParams.get("device"));
       const all = visibleReviews(id).slice()
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
       const offset = Math.max(0, Math.round(Number(url.searchParams.get("offset")) || 0));
       const limit = Math.min(50, Math.max(1, Math.round(Number(url.searchParams.get("limit")) || 10)));
-      const mine = user ? (data.reviews || []).find((r) => r.itemId === id && r.userId === user.id) : null;
+      const mine = (data.reviews || []).find((r) => r.itemId === id &&
+        reviewIsMine(r, user, deviceHash)) || null;
       const admin = isAdmin(req);
       const isOwner = !!(user && item.ownerId === user.id);
       return sendJson(res, 200, {
         rating: ratingOf(id),
         commentsTotal: all.filter((r) => r.comment).length,
-        reviews: all.slice(offset, offset + limit).map((r) => publicReview(r, user)),
+        reviews: all.slice(offset, offset + limit).map((r) => publicReview(r, user, deviceHash)),
         total: all.length, offset, limit,
         hasMore: offset + limit < all.length,
-        myReview: mine ? { ...publicReview(mine, user), status: mine.status || "visible" } : null,
-        canReview: !!(user && !isOwner && !admin),
-        reviewBlock: !user ? "login" : admin ? "admin" : isOwner ? "owner" : "",
+        myReview: mine ? { ...publicReview(mine, user, deviceHash), status: mine.status || "visible" } : null,
+        canReview: !isOwner && !admin,
+        reviewBlock: admin ? "admin" : isOwner ? "owner" : "",
       });
     }
 
@@ -1195,23 +1119,11 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/auth/me" && req.method === "GET") {
       return sendJson(res, 200, { user: publicUser(currentDeveloper(req)) });
     }
-    if (p === "/api/auth/favorite-categories" && req.method === "POST") {
-      // Etapa 8: categorias favoritas salvas na conta existente (o aparelho
-      // guarda também no localStorage para visitante sem login).
-      const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Faça login para salvar suas categorias favoritas na conta." });
-      const b = await readBody(req);
-      const cats = Array.isArray(b.categories)
-        ? [...new Set(b.categories.filter((c) => CATEGORIES.includes(c)))].slice(0, 8) : [];
-      user.favoriteCategories = cats;
-      await save();
-      return sendJson(res, 200, { ok: true, favoriteCategories: cats });
-    }
     // Etapa 10: Central de Notificações. Cada usuário só lê/marca/exclui as
     // próprias; preferências ficam salvas na conta existente.
     if (p === "/api/notifications" && req.method === "GET") {
       const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Faça login para ver suas notificações." });
+      if (!user) return sendJson(res, 401, { error: "Entre na Área do criador para ver seus avisos." });
       const mine = data.notifications.filter((n) => n.userId === user.id)
         .slice().reverse().slice(0, 100).map(publicNotification);
       return sendJson(res, 200, { notifications: mine,
@@ -1219,7 +1131,7 @@ const server = http.createServer(async (req, res) => {
     }
     if ((p === "/api/notifications/read" || p === "/api/dev/notifications/read") && req.method === "POST") {
       const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Faça login para ver suas notificações." });
+      if (!user) return sendJson(res, 401, { error: "Entre na Área do criador para ver seus avisos." });
       const b = await readBody(req);
       let changed = 0;
       for (const n of data.notifications) {
@@ -1231,7 +1143,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/notifications/delete" && req.method === "POST") {
       const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Faça login para ver suas notificações." });
+      if (!user) return sendJson(res, 401, { error: "Entre na Área do criador para ver seus avisos." });
       const b = await readBody(req);
       const idx = data.notifications.findIndex((n) => n.id === b.id && n.userId === user.id);
       if (idx < 0) return sendJson(res, 404, { error: "Notificação não encontrada." });
@@ -1241,7 +1153,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/notifications/preferences" && req.method === "POST") {
       const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Faça login para ajustar suas notificações." });
+      if (!user) return sendJson(res, 401, { error: "Entre na Área do criador para ajustar seus avisos." });
       const b = await readBody(req);
       const incoming = (b && b.preferences) || {};
       const prefs = notifPrefsOf(user);
@@ -1251,45 +1163,8 @@ const server = http.createServer(async (req, res) => {
       await save();
       return sendJson(res, 200, { ok: true, preferences: prefs });
     }
-    // Etapa 9: Biblioteca Pessoal do usuário autenticado. Cada um só vê e
-    // altera a própria; favoritar exige projeto aprovado e não pausado.
-    if (p === "/api/library" && req.method === "GET") {
-      const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Faça login para ver sua biblioteca." });
-      const entries = libraryEntries(user, now);
-      return sendJson(res, 200, { entries, favoriteIds: entries.map((e) => e.itemId),
-        counts: { total: entries.length,
-          jogos: entries.filter((e) => e.item.type !== "app").length,
-          apps: entries.filter((e) => e.item.type === "app").length } });
-    }
-    if (p === "/api/favorite" && req.method === "POST") {
-      const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para salvar favoritos." });
-      const b = await readBody(req);
-      const id = clean(b.id, 120);
-      const want = b.saved === true;
-      const existing = (data.favorites || []).find((f) => f.userId === user.id && f.itemId === id);
-      if (want) {
-        const item = allItems().find((i) => i.id === id && i.status === "approved" && !i.paused);
-        if (!item) return sendJson(res, 404, { error: "Este projeto não está disponível na vitrine para favoritar." });
-        if (!existing) {
-          data.favorites.push({
-            id: "fav-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
-            userId: user.id, itemId: id, savedAt: now.toISOString(),
-            snapshot: { name: item.name, cover: item.cover, type: item.type,
-              creator: item.creator, category: item.category },
-          });
-          await save();
-        }
-      } else if (existing) {
-        data.favorites = data.favorites.filter((f) => f !== existing);
-        await save();
-      }
-      return sendJson(res, 200, { ok: true, saved: want, favorites: favoritesCountOf(id),
-        favoriteIds: favoriteIdsOf(user.id) });
-    }
     // Etapa 11: Perfil Público dos Desenvolvedores. Leitura pública sem
-    // dados privados; seguir exige conta; cada dev só edita o próprio.
+    // dados privados; cada criador só edita o próprio perfil.
     if (p.startsWith("/api/dev-profile/") && req.method === "GET") {
       const slug = decodeURIComponent(p.slice("/api/dev-profile/".length));
       const found = findDeveloperBySlug(slug);
@@ -1301,33 +1176,10 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 404, { error: "Perfil não encontrado." });
       return sendJson(res, 200, { profile: publicProfilePayload(found, viewer, now, admin) });
     }
-    if (p === "/api/follow" && req.method === "POST") {
-      const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para seguir desenvolvedores." });
-      const b = await readBody(req);
-      const found = findDeveloperBySlug(clean(b.slug, 60));
-      if (!found || (found.user && found.user.blocked) || found.profile.hidden)
-        return sendJson(res, 404, { error: "Perfil não encontrado." });
-      if (found.key === user.id)
-        return sendJson(res, 400, { error: "Você não pode seguir o seu próprio perfil." });
-      const want = b.following === true;
-      const existing = (data.follows || []).find((f) => f.followerId === user.id && f.devKey === found.key);
-      if (want && !existing) {
-        data.follows.push({
-          id: "fol-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
-          followerId: user.id, devKey: found.key, createdAt: now.toISOString(),
-        });
-        await save();
-      } else if (!want && existing) {
-        data.follows = data.follows.filter((f) => f !== existing);
-        await save();
-      }
-      return sendJson(res, 200, { ok: true, following: want, followers: followersCountOf(found.key) });
-    }
     if (p === "/api/dev/profile" && req.method === "GET") {
       const user = currentDeveloper(req);
       if (!user) return sendJson(res, 401, { error: "Faça login para ver seu perfil público." });
-      return sendJson(res, 200, { profile: { ...profileOf(user), followers: followersCountOf(user.id) } });
+      return sendJson(res, 200, { profile: profileOf(user) });
     }
     if (p === "/api/dev/profile" && req.method === "POST") {
       const user = currentDeveloper(req);
@@ -1342,7 +1194,7 @@ const server = http.createServer(async (req, res) => {
         slug: slugOf(user), updatedAt: now.toISOString() };
       await save();
       return sendJson(res, 200, { ok: true,
-        profile: { ...profileOf(user), followers: followersCountOf(user.id) } });
+        profile: profileOf(user) });
     }
 
     if (p === "/api/auth/register" && req.method === "POST") {
@@ -1451,7 +1303,7 @@ const server = http.createServer(async (req, res) => {
       const notifications = data.notifications.filter((n) => n.userId === user.id)
         .slice().reverse().slice(0, 50).map(publicNotification);
       return sendJson(res, 200, { user: publicUser(user), projects, dashboard, notifications,
-        profile: { ...profileOf(user), followers: followersCountOf(user.id) },
+        profile: profileOf(user),
         unread: unreadCountOf(user.id) });
     }
     if ((p === "/api/dev/project/update" || p === "/api/dev/project/delete") && req.method === "POST") {
@@ -1478,8 +1330,7 @@ const server = http.createServer(async (req, res) => {
       const wasApproved = current.status === "approved";
       const resubmitting = current.status === "changes_requested" || current.status === "rejected";
       const it = { ...current, ...fields, ownerId: user.id, updatedAt: now.toISOString() };
-      // Etapa 10: guarda qual versão estava publicada, para a aprovação da
-      // edição saber se é versão nova (avisa favoritos) ou só ajuste menor.
+      // Guarda qual versão estava publicada (histórico/última atualização).
       if (!it.publishedVersion && wasApproved) it.publishedVersion = current.version || "1.0.0";
       if (fields.plan !== current.plan) it.pixConfirmed = false;
       if (wasApproved || resubmitting) {
@@ -1544,37 +1395,51 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, counted: true, stats: statsOf(item.id) });
     }
 
-    // Avaliar/comentar (etapa 6): exige conta; 1 avaliação por usuário por
-    // projeto (avaliar de novo edita a mesma). O dono do projeto e o ADM não
-    // avaliam, para a nota ser verdadeira. /api/rate é o caminho antigo das
-    // estrelas e agora cai na mesma regra (sem comentário novo, mantém o seu).
+    // Avaliar/comentar sem login de jogador: visitante avalia com nome de
+    // exibição, 1 avaliação por aparelho por projeto (avaliar de novo edita
+    // a mesma; excluir é pelo mesmo aparelho). Criador logado usa o nome da
+    // conta e não avalia o próprio projeto; ADM não avalia. Avaliações
+    // antigas com conta são preservadas e reconhecidas pelo dono logado.
     if ((p === "/api/review" || p === "/api/rate") && req.method === "POST") {
       const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para avaliar." });
       if (isAdmin(req)) return sendJson(res, 403, { error: "O administrador não avalia projetos, para a nota ser verdadeira." });
       const b = await readBody(req);
       const stars = Math.round(Number(b.stars));
       const item = allItems().find((i) => i.id === b.id && i.status === "approved" && !i.paused);
       if (!item) return sendJson(res, 404, { error: "Projeto não disponível para avaliação." });
-      if (item.ownerId === user.id)
+      if (user && item.ownerId === user.id)
         return sendJson(res, 403, { error: "Você não pode avaliar o seu próprio projeto, para a nota ser verdadeira." });
       if (stars < 1 || stars > 5) return sendJson(res, 400, { error: "Escolha de 1 a 5 estrelas." });
       if (typeof b.comment === "string" && b.comment.length > 600)
         return sendJson(res, 400, { error: "O comentário pode ter no máximo 600 caracteres." });
+      const device = clean(b.device, 80);
+      const deviceHash = deviceHashOf(device);
+      if (!deviceHash)
+        return sendJson(res, 400, { error: "Não consegui identificar este aparelho para guardar sua avaliação. Recarregue a página e tente de novo." });
+      const displayName = user ? user.name : clean(b.name, 40);
+      if (displayName.length < 2)
+        return sendJson(res, 400, { error: "Escreva seu nome para aparecer na avaliação." });
       const hasComment = typeof b.comment === "string";
       const comment = hasComment ? clean(b.comment, 600) : null;
       if (!Array.isArray(data.reviews)) data.reviews = [];
-      const existing = data.reviews.find((r) => r.itemId === item.id && r.userId === user.id);
-      // Anti-spam simples: no máximo 10 avaliações novas por hora por conta.
+      const existing = data.reviews.find((r) => r.itemId === item.id &&
+        reviewIsMine(r, user, deviceHash));
+      // Anti-spam: no máximo 10 avaliações novas por hora por aparelho/conta
+      // e 20 por hora por endereço de rede.
       if (!existing) {
-        const lastHour = data.reviews.filter((r) => r.userId === user.id &&
-          Date.now() - new Date(r.createdAt).getTime() < 60 * 60 * 1000).length;
-        if (lastHour >= 10) return sendJson(res, 429, { error: "Você avaliou muitos projetos seguidos. Aguarde um pouco." });
+        const hourAgo = Date.now() - 60 * 60 * 1000;
+        const byDevice = data.reviews.filter((r) =>
+          (r.deviceHash === deviceHash || (user && r.userId === user.id)) &&
+          new Date(r.createdAt).getTime() > hourAgo).length;
+        const ipKey = "review:" + (req.socket.remoteAddress || "?");
+        const ipTries = (loginTries.get(ipKey) || []).filter((t) => Date.now() - t < 60 * 60 * 1000);
+        if (byDevice >= 10 || ipTries.length >= 20)
+          return sendJson(res, 429, { error: "Você avaliou muitos projetos seguidos. Aguarde um pouco." });
+        ipTries.push(Date.now()); loginTries.set(ipKey, ipTries);
       }
-      // Mesmo aparelho de uma avaliação antiga sem conta: ela é substituída
-      // pela avaliação com conta, para não contar duas vezes.
-      const device = clean(b.device, 80);
-      if (device && data.ratings[item.id] && data.ratings[item.id][device] != null) {
+      // Mesmo aparelho de uma avaliação antiga só de estrelas: ela é
+      // substituída pela avaliação com comentário, sem contar duas vezes.
+      if (data.ratings[item.id] && data.ratings[item.id][device] != null) {
         delete data.ratings[item.id][device];
         if (!Object.keys(data.ratings[item.id]).length) delete data.ratings[item.id];
       }
@@ -1586,11 +1451,10 @@ const server = http.createServer(async (req, res) => {
         const changed = existing.stars !== stars || newComment !== (existing.comment || "");
         existing.stars = stars;
         existing.comment = newComment;
-        existing.userName = user.name;
+        existing.userName = displayName;
+        if (!existing.deviceHash) existing.deviceHash = deviceHash;
         if (changed) { existing.edited = true; existing.updatedAt = now.toISOString(); }
         if (existing.status === "hidden" && changed) {
-          // Texto corrigido volta a aparecer; denúncias antigas são limpas
-          // (o histórico da moderação fica registrado no campo moderation).
           existing.status = "visible";
           existing.reports = [];
         }
@@ -1598,7 +1462,8 @@ const server = http.createServer(async (req, res) => {
       } else {
         review = {
           id: "rev-" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex"),
-          itemId: item.id, userId: user.id, userName: user.name,
+          itemId: item.id, userId: user ? user.id : null, deviceHash,
+          userName: displayName,
           stars, comment: comment || "", status: "visible", edited: false,
           reports: [], moderation: null,
           createdAt: now.toISOString(), updatedAt: now.toISOString(),
@@ -1607,17 +1472,17 @@ const server = http.createServer(async (req, res) => {
       }
       await save();
       return sendJson(res, 200, { ok: true, rating: ratingOf(item.id),
-        myReview: { ...publicReview(review, user), status: review.status || "visible" } });
+        myReview: { ...publicReview(review, user, deviceHash), status: review.status || "visible" } });
     }
 
     if (p === "/api/review/delete" && req.method === "POST") {
       const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Faça login para excluir sua avaliação." });
       const b = await readBody(req);
+      const deviceHash = deviceHashOf(b.device);
       const idx = (data.reviews || []).findIndex((r) => r.id === b.reviewId);
       if (idx < 0) return sendJson(res, 404, { error: "Avaliação não encontrada." });
-      if (data.reviews[idx].userId !== user.id)
-        return sendJson(res, 403, { error: "Você só pode excluir a sua própria avaliação." });
+      if (!reviewIsMine(data.reviews[idx], user, deviceHash))
+        return sendJson(res, 403, { error: "Você só pode excluir a sua própria avaliação, pelo mesmo aparelho." });
       const itemId = data.reviews[idx].itemId;
       data.reviews.splice(idx, 1);
       await save();
@@ -1626,19 +1491,23 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/api/review/report" && req.method === "POST") {
       const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para denunciar um comentário." });
       const b = await readBody(req);
+      const deviceHash = deviceHashOf(b.device);
+      if (!deviceHash)
+        return sendJson(res, 400, { error: "Não consegui identificar este aparelho para registrar a denúncia. Recarregue a página e tente de novo." });
       const review = (data.reviews || []).find((r) => r.id === b.reviewId && r.status !== "hidden");
       if (!review) return sendJson(res, 404, { error: "Comentário não encontrado." });
-      if (review.userId === user.id)
+      if (reviewIsMine(review, user, deviceHash))
         return sendJson(res, 400, { error: "Você não pode denunciar o seu próprio comentário. Edite ou exclua sua avaliação." });
       const reasons = ["Ofensivo ou xingamento", "Spam ou propaganda", "Informação falsa", "Conteúdo impróprio", "Outro motivo"];
       const reason = reasons.includes(b.reason) ? b.reason : clean(b.reason, 200);
       if (!reason) return sendJson(res, 400, { error: "Escolha o motivo da denúncia." });
       if (!Array.isArray(review.reports)) review.reports = [];
-      if (review.reports.some((x) => x.userId === user.id))
+      if (review.reports.some((x) => (user && x.userId === user.id) || x.deviceHash === deviceHash))
         return sendJson(res, 400, { error: "Você já denunciou este comentário. O Daniel vai analisar." });
-      review.reports.push({ userId: user.id, userName: user.name, reason, createdAt: now.toISOString() });
+      review.reports.push({ userId: user ? user.id : null, deviceHash,
+        userName: user ? user.name : (clean(b.name, 40) || "Visitante"),
+        reason, createdAt: now.toISOString() });
       await save();
       return sendJson(res, 200, { ok: true });
     }
@@ -1700,7 +1569,7 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/admin/state" && req.method === "GET") {
         const items = allItems().map((i) => {
           const owner = data.users.find((u) => u.id === i.ownerId);
-          return { ...i, version: i.version || "1.0.0", history: (i.history || []).slice().reverse(), stats: statsOf(i.id), featuredActive: featuredActive(i, now), rating: ratingOf(i.id), favorites: favoritesCountOf(i.id),
+          return { ...i, version: i.version || "1.0.0", history: (i.history || []).slice().reverse(), stats: statsOf(i.id), featuredActive: featuredActive(i, now), rating: ratingOf(i.id),
             ownerName: owner ? owner.name : (i.ownerId === "admin" ? "Daniel (administrador)" : ""),
             ownerEmail: owner ? owner.email : "" };
         });
@@ -1710,7 +1579,7 @@ const server = http.createServer(async (req, res) => {
             id: u.id, name: u.name, email: u.email, createdAt: u.createdAt, blocked: !!u.blocked,
             projectCount: allItems().filter((i) => i.ownerId === u.id).length,
             profileSlug: prof.slug, profileName: prof.displayName,
-            profileHidden: !!prof.hidden, followers: followersCountOf(u.id),
+            profileHidden: !!prof.hidden,
           };
         });
         const ocupadas = items.filter((i) => i.featuredActive).length;
@@ -1760,17 +1629,15 @@ const server = http.createServer(async (req, res) => {
           denunciasComentarios: openReports,
           reportesAbertos: data.reports.filter((r) => r.status === "aberto").length,
           reportesTotal: data.reports.length,
-          favoritos: (data.favorites || []).length,
         };
         return sendJson(res, 200, {
           items, reports: data.reports, settings: data.settings, developers, stats, ratingsDetail, reviewsDetail,
           categories: CATEGORIES,
-          adminProfile: { ...adminProfile(), followers: followersCountOf("admin") },
+          adminProfile: adminProfile(),
           announcements: (data.announcements || []).slice().reverse(),
           announcementAudience: {
-            todos: announcementAudience("todos").length,
-            desenvolvedores: announcementAudience("desenvolvedores").length,
-            totalUsuarios: data.users.filter((u) => !u.blocked).length,
+            criadores: announcementAudience().length,
+            totalCriadores: data.users.filter((u) => !u.blocked).length,
           },
           radar: { vagas: data.settings.vagas, ocupadas, livres: Math.max(0, data.settings.vagas - ocupadas) },
         });
@@ -1782,7 +1649,6 @@ const server = http.createServer(async (req, res) => {
         if (!current) return sendJson(res, 404, { error: "Item não encontrado." });
         const it = { ...current };
         const action = b.action;
-        let launchEvent = false, favUpdateEvent = false;
         // Análise de projetos: recusar e solicitar alterações exigem motivo
         // escrito (o desenvolvedor lê o motivo e corrige). Aprovar aceita
         // observação opcional no mesmo campo.
@@ -1796,14 +1662,6 @@ const server = http.createServer(async (req, res) => {
           if (querDestaquePago && !it.pixConfirmed && b.pixConfirmed !== true)
             return sendJson(res, 400, { error: "Confirme o Pix recebido antes de aprovar com destaque pago." });
           if (b.pixConfirmed === true) it.pixConfirmed = true;
-          // Etapa 10: primeira publicação é lançamento; republicação com
-          // versão nova avisa quem favoritou. Repetir a aprovação sem
-          // mudança real não gera aviso de novo (dedupe reforça).
-          const firstPublish = !current.everPublished &&
-            !(current.history || []).some((h) => h && h.type === "aprovado");
-          if (firstPublish) launchEvent = true;
-          else if ((it.version || "1.0.0") !== (current.publishedVersion || current.version || "1.0.0"))
-            favUpdateEvent = true;
           it.everPublished = true;
           it.publishedVersion = it.version || "1.0.0";
           it.status = "approved"; it.paused = false;
@@ -1826,8 +1684,6 @@ const server = http.createServer(async (req, res) => {
         else if (action === "unpause") {
           it.paused = false;
           if (it.status === "approved") {
-            if ((it.version || "1.0.0") !== (current.publishedVersion || current.version || "1.0.0"))
-              favUpdateEvent = true;
             it.everPublished = true;
             it.publishedVersion = it.version || "1.0.0";
           }
@@ -1865,12 +1721,8 @@ const server = http.createServer(async (req, res) => {
           if (f.priceType === "pago" && !f.price) return sendJson(res, 400, { error: "Informe o preço ou marque como Grátis." });
           if (f.video && !videoEmbed(f.video)) return sendJson(res, 400, { error: VIDEO_ERROR });
           if (!f.gallery.length) f.gallery = [f.cover];
-          // Etapa 10: edição do ADM em projeto no ar com versão nova é
-          // atualização publicada para quem favoritou. Edição menor, sem
-          // mudar a versão, não avisa ninguém.
           if (current.status === "approved" && !current.paused &&
               f.version !== (current.version || "1.0.0")) {
-            favUpdateEvent = true;
             it.publishedVersion = f.version;
             it.everPublished = true;
           } else if (!it.publishedVersion && current.status === "approved") {
@@ -1916,8 +1768,6 @@ const server = http.createServer(async (req, res) => {
           addHistory(it, ev[0], ev[1], "administrador", decisionReason || undefined);
           if (ev[2]) notifyOwner(it, ev[0], ev[2], ev[3]);
         }
-        if (launchEvent) notifyLaunch(it);
-        if (favUpdateEvent) notifyFavoriteUpdate(it);
         const idx = data.items.findIndex((i) => i.id === it.id);
         if (idx >= 0) data.items[idx] = it; else data.items.push(it);
         await save();
@@ -1935,7 +1785,7 @@ const server = http.createServer(async (req, res) => {
           data.adminProfile = { ...fields, slug: ADMIN_SLUG, updatedAt: now.toISOString() };
           await save();
           return sendJson(res, 200, { ok: true,
-            profile: { ...adminProfile(), followers: followersCountOf("admin") } });
+            profile: adminProfile() });
         }
         const found = findDeveloperBySlug(slug);
         if (!found || !found.user) return sendJson(res, 404, { error: "Perfil não encontrado." });
@@ -1968,8 +1818,6 @@ const server = http.createServer(async (req, res) => {
             for (const it of mine) it.ownerId = "admin";
           }
           data.notifications = data.notifications.filter((n) => n.userId !== user.id);
-          data.favorites = (data.favorites || []).filter((f) => f.userId !== user.id);
-          data.follows = (data.follows || []).filter((f) => f.followerId !== user.id && f.devKey !== user.id);
           // Conta excluída: avaliações dela e denúncias feitas por ela saem junto.
           data.reviews = (data.reviews || []).filter((r) => r.userId !== user.id);
           for (const r of data.reviews) r.reports = (r.reports || []).filter((x) => x.userId !== user.id);
@@ -2035,7 +1883,7 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/admin/announcement" && req.method === "POST") {
         const b = await readBody(req);
         const title = clean(b.title, 120), message = clean(b.message, 1000);
-        const audience = b.audience === "desenvolvedores" ? "desenvolvedores" : "todos";
+        const audience = "criadores"; // comunicado só para contas de criador
         let link = clean(b.link, 300);
         if (!title || !message)
           return sendJson(res, 400, { error: "Escreva o título e o texto do comunicado." });
@@ -2049,7 +1897,7 @@ const server = http.createServer(async (req, res) => {
             return sendJson(res, 400, { error: "O link do comunicado precisa ser interno, começando com / (ex.: /projeto/nome-do-jogo)." });
           if (ownHost) { try { link = new URL(link).pathname; } catch (e) { link = "/"; } }
         }
-        const recipients = announcementAudience(audience);
+        const recipients = announcementAudience();
         const ann = {
           id: "ann-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
           title, message, link, audience,

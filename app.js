@@ -80,26 +80,21 @@ function priceLabel(it) {
   return /^r\$/i.test(p) ? p : "R$ " + p;
 }
 function badges(it) {
+  // Selos compactos: no máximo 2 linhas limpas no celular (320px).
   const b = [];
-  b.push(`<span class="badge">${it.type === "app" ? "App" : "Jogo"}</span>`);
-  b.push(`<span class="badge ${it.priceType === "pago" ? "paid" : "free"}">${esc(priceLabel(it))}</span>`);
-  b.push(`<span class="badge">${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}</span>`);
-  if (it.isNew) b.push(`<span class="badge new">Novo</span>`);
-  if (it.featuredActive) b.push(`<span class="badge paid">${it.sponsored ? "Patrocinado" : "Destaque"}</span>`);
-  if (it.tested) b.push(`<span class="badge tested">Testado pelo MUNDO APP</span>`);
+  b.push(`<span class="badge">${it.type === "app" ? "App" : "Jogo"} · ${esc(it.linkType)}</span>`);
+  b.push(it.priceType === "pago"
+    ? `<span class="badge paid">${esc(it.price)}</span>`
+    : `<span class="badge free">Grátis</span>`);
+  if (it.sponsored) b.push(`<span class="badge paid">Patrocinado</span>`);
+  else if (it.featured) b.push(`<span class="badge">Destaque</span>`);
+  else if (it.isNew) b.push(`<span class="badge free">Novo</span>`);
+  if (it.tested) b.push(`<span class="badge tested">Testado ✓</span>`);
   return `<div class="badges">${b.join("")}</div>`;
 }
 function ratingText(it) {
   if (!it.rating || !it.rating.count) return "Sem avaliações";
   return `${String(it.rating.avg).replace(".", ",")} ★ (${it.rating.count})`;
-}
-// Etapa 9: coração de favorito (biblioteca pessoal na conta). Não confundir
-// com as categorias favoritas da etapa 8, que são interesses.
-const HEART = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20.7C6.4 17 3 13.6 3 9.9 3 7.2 5 5 7.6 5c1.7 0 3.4.9 4.4 2.4C13 5.9 14.7 5 16.4 5 19 5 21 7.2 21 9.9c0 3.7-3.4 7.1-9 10.8z"/></svg>';
-function isFavorite(id) { return state.favoriteIds.includes(id); }
-function favBtn(it) {
-  const on = isFavorite(it.id);
-  return `<button type="button" class="fav-btn ${on ? "on" : ""}" data-fav="${it.id}" aria-pressed="${on}" aria-label="${on ? "Remover dos favoritos" : "Salvar nos favoritos"}" title="${on ? "Salvo na sua biblioteca" : "Salvar na minha biblioteca"}">${HEART}</button>`;
 }
 function openExternal(it) {
   const ok = confirm(`Você vai sair do MUNDO APP para abrir "${it.name}" em outro endereço. Continuar?`);
@@ -115,7 +110,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { favCats: [], favEdit: false, favoriteIds: [], library: null, libraryTab: "todos", librarySearch: "", librarySort: "recent", pendingFavorite: null, pendingFollow: null, favAuthMode: "login", favAuthOpen: false, devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
+const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -225,49 +220,6 @@ function sectionHtml(title, sub, list) {
     ${sub ? `<p class="sec-sub">${sub}</p>` : ""}
     <div class="list">${list.map(rowCard).join("")}</div></div></section>`;
 }
-function saveFavCatsLocal() {
-  try { localStorage.setItem("mundo_fav_cats", JSON.stringify(state.favCats)); } catch (e) {}
-}
-function loadFavCatsLocal() {
-  try {
-    const v = JSON.parse(localStorage.getItem("mundo_fav_cats") || "[]");
-    return Array.isArray(v) ? v.filter((c) => typeof c === "string") : [];
-  } catch (e) { return []; }
-}
-async function syncFavAfterAuth() {
-  if (!state.user) return;
-  const account = state.user.favoriteCategories || [];
-  if (account.length) { state.favCats = account.slice(); saveFavCatsLocal(); }
-  else if (state.favCats.length) {
-    try { await api("/api/auth/favorite-categories", { method: "POST",
-      body: JSON.stringify({ categories: state.favCats }) }); } catch (e) {}
-  }
-}
-function favoritesCard() {
-  const cats = state.data.categories;
-  if (!state.favEdit && !state.favCats.length) {
-    return `<section><div class="wrap"><div class="disc-card">
-      <b>Para você</b>
-      <p>Escolha suas categorias favoritas e o MUNDO APP recomenda jogos e apps do seu gosto.</p>
-      <button class="btn small" data-favedit>Escolher categorias</button>
-    </div></div></section>`;
-  }
-  if (!state.favEdit) {
-    return `<section><div class="wrap"><div class="disc-card">
-      <b>Suas categorias favoritas</b>
-      <div class="favchips">${state.favCats.map((c) =>
-        `<button class="chip-btn on" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
-      <button class="btn small ghost" data-favedit>Editar categorias</button>
-    </div></div></section>`;
-  }
-  return `<section><div class="wrap"><div class="disc-card">
-    <b>Quais categorias você gosta?</b>
-    <p>Toque para escolher até 8. ${state.user ? "Fica salvo na sua conta e neste aparelho." : "Fica salvo neste aparelho; com conta grátis, salva também na sua conta."}</p>
-    <div class="favchips">${cats.map((c) =>
-      `<button class="chip-btn ${state.favCats.includes(c) ? "on" : ""}" data-favcat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
-    <button class="btn small" data-favdone>Pronto</button>
-  </div></div></section>`;
-}
 function popularCategories(items) {
   const byCat = new Map();
   for (const it of items) {
@@ -315,31 +267,19 @@ function discoverySections(items, featured, sponsored) {
   const byTrend = (a, b) => trendRecent(b) - trendRecent(a) || trendTotal(b) - trendTotal(a)
     || (b.rating.count - a.rating.count);
   const emAltaAll = items.filter((i) => trendTotal(i) > 0).sort(byTrend);
-  // Para você escolhe primeiro (é a seção personalizada); as demais pegam o
-  // que sobrou, sem repetir o mesmo projeto.
-  const paraVoceAll = state.favCats.length
-    ? items.filter((i) => state.favCats.includes(i.category))
-      .sort((a, b) => ((b.rating.score || 0) - (a.rating.score || 0)) || byTrend(a, b)) : [];
-  const paraVoce = pickSection(paraVoceAll, used, 5);
-  // Catálogo pequeno: se os favoritos já estão nos destaques acima, avisa em
-  // vez de a seção sumir sem explicação (sem repetir o mesmo projeto).
-  const paraVoceNote = state.favCats.length && !paraVoce.length && paraVoceAll.length
-    ? `<section><div class="wrap"><h2 class="sec">Para você</h2>
-       <p class="sec-sub">Os projetos das suas categorias favoritas já estão nos destaques acima. Conforme novos projetos forem aprovados, eles aparecem aqui.</p></div></section>` : "";
   const emAlta = pickSection(emAltaAll, used, 5);
-  const lancamentos = pickSection(items.filter((i) => i.isNew)
+  // Novidades: lançamentos recentes reais (publicados nos últimos 30 dias).
+  // O Radar de Vagas continua no fim da vitrine, sem repetir seção.
+  const novidades = pickSection(items.filter((i) => i.isNew)
     .sort((a, b) => String(b.publishedAt || "").localeCompare(String(a.publishedAt || ""))), used, 5);
   const bemAvaliados = pickSection(items.filter((i) => i.rating && i.rating.count > 0)
     .sort((a, b) => (b.rating.score || 0) - (a.rating.score || 0) || b.rating.count - a.rating.count), used, 5);
   const anyRecent = emAltaAll.some((i) => trendRecent(i) > 0);
   return [
-    favoritesCard(),
-    paraVoce.length ? sectionHtml("Para você",
-      "Das suas categorias favoritas: " + state.favCats.join(", ") + ".", paraVoce) : paraVoceNote,
+    sectionHtml("Novidades", "Lançamentos recentes: publicados nos últimos 30 dias, do mais novo para o mais antigo.", novidades),
     sectionHtml("Em alta", anyRecent
       ? "Visualizações e cliques reais, com os últimos 7 dias pesando mais."
       : "Visualizações e cliques reais dos projetos.", emAlta),
-    sectionHtml("Lançamentos recentes", "Publicados nos últimos 30 dias, do mais novo para o mais antigo.", lancamentos),
     sectionHtml("Mais bem avaliados", "Nota ponderada pela quantidade de avaliações: muitas notas boas valem mais que uma só.", bemAvaliados),
     popularCatsSection(items),
     discoverSection(items),
@@ -357,19 +297,14 @@ function rowCard(it) {
     <img class="ic" src="${esc(it.cover)}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
     <div class="tt" data-open="${it.id}"><b>${esc(it.name)}</b>
       <span>${creatorLink(it)} · ${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}</div>
-    ${favBtn(it)}
-    <button class="btn small" data-play="${it.id}">${actionLabel(it)}</button>
+    <button class="btn small play-btn" data-play="${it.id}">${actionLabel(it)}</button>
   </div>`;
 }
-// Etapa 10: Central de Notificações (sino no topo). Os avisos antigos do
+// Avisos do criador (sino só dentro da Área do criador). Os avisos antigos do
 // painel do desenvolvedor são os mesmos registros — aparecem aqui e lá,
 // sem cópia. Preferências ficam salvas na conta.
 const NOTIF_KIND_META = {
-  lancamentos: { icon: "🚀", label: "Novos lançamentos", desc: "Quando um jogo ou aplicativo novo for publicado." },
-  favoritos: { icon: "❤️", label: "Favoritos atualizados", desc: "Quando um projeto da sua biblioteca ganhar versão nova." },
-  categorias: { icon: "⭐", label: "Categorias favoritas", desc: "Novidades nas categorias que você escolheu como favoritas." },
-  seguindo: { icon: "👤", label: "Desenvolvedores que sigo", desc: "Quando um desenvolvedor que você segue publicar um projeto novo aprovado." },
-  comunicados: { icon: "📣", label: "Comunicados do Daniel", desc: "Avisos oficiais da administração do MUNDO APP." },
+  comunicados: { icon: "📣", label: "Comunicados do Daniel", desc: "Avisos oficiais da administração do MUNDO APP para criadores." },
   projeto: { icon: "🛠️", label: "Avisos dos meus projetos", desc: "Aprovação, recusa, pausa, destaque, Pix e moderação dos seus projetos e comentários." },
 };
 async function loadNotifications() {
@@ -414,7 +349,7 @@ function renderNotifCenter() {
         <button type="button" class="notif-del" data-notif-del="${n.id}" aria-label="Excluir notificação" title="Excluir">✕</button>
       </div>`;
     }).join("")}</div>`
-    : `<div class="empty" style="margin-top:14px">Nenhuma notificação ainda.<br>Lançamentos, atualizações dos seus favoritos, novidades das suas categorias e comunicados do Daniel aparecem aqui.</div>`}
+    : `<div class="empty" style="margin-top:14px">Nenhum aviso ainda.<br>Avisos dos seus projetos e comunicados do Daniel para criadores aparecem aqui.</div>`}
   </div></div>`;
 }
 function openNotificationTarget(n) {
@@ -460,8 +395,7 @@ function renderDevProfile(p) {
   const links = SOCIAL_META.filter(([k]) => p.links && p.links[k]);
   const stat = (label, value) => `<div class="stat"><b>${value || 0}</b><span>${label}</span></div>`;
   const followBtn = p.isMe
-    ? `<button class="btn ghost" id="dev-edit-mine">Editar meu perfil</button>`
-    : `<button class="btn ${p.following ? "ghost" : ""}" id="dev-follow" aria-pressed="${!!p.following}">${p.following ? "✓ Seguindo" : "+ Seguir"}</button>`;
+    ? `<button class="btn ghost" id="dev-edit-mine">Editar meu perfil</button>` : "";
   return `<div class="detail" id="dev-detail">
     <div class="back"><button id="dev-close" aria-label="Voltar">←</button><b>${esc(p.name)}</b>
       <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
@@ -487,7 +421,6 @@ function renderDevProfile(p) {
         <button class="btn ghost" id="dev-share">Compartilhar perfil</button>
       </div>
       <div class="stats" style="margin-top:18px">
-        ${stat(p.followers === 1 ? "Seguidor" : "Seguidores", p.followers)}
         ${stat(p.projectsCount === 1 ? "Projeto publicado" : "Projetos publicados", p.projectsCount)}
         ${stat("Visualizações dos projetos", p.totalViews)}
         ${stat("Cliques em Jogar/Abrir/Baixar", p.totalClicks)}
@@ -495,7 +428,7 @@ function renderDevProfile(p) {
       <h2 class="sec proj-sec">Jogos e aplicativos de ${esc(p.name)}</h2>
       ${p.projects && p.projects.length
         ? `<div class="list">${p.projects.map(rowCard).join("")}</div>`
-        : `<div class="empty">Ainda sem projetos publicados por aqui.<br>${p.isMe ? "Quando o Daniel aprovar seu primeiro projeto, ele aparece nesta página automaticamente." : "Siga este desenvolvedor para ser avisado quando ele publicar o primeiro projeto aprovado."}</div>`}
+        : `<div class="empty">Ainda sem projetos publicados por aqui.<br>${p.isMe ? "Quando o Daniel aprovar seu primeiro projeto, ele aparece nesta página automaticamente." : "Quando ele publicar o primeiro projeto aprovado, aparece aqui."}</div>`}
     </div>
   </div>`;
 }
@@ -547,32 +480,6 @@ function bindProfilePreview(form) {
     if (bioEl) bioEl.textContent = String(fd.get("bio") || "").trim() || "Sua apresentação aparece aqui.";
   });
 }
-async function toggleFollow() {
-  const p = state.devProfile;
-  if (!p) return;
-  if (!state.user) {
-    state.pendingFollow = p.slug;
-    state.favAuthOpen = true;
-    rerenderKeepScroll();
-    return;
-  }
-  const want = !p.following;
-  p.following = want;
-  p.followers = Math.max(0, (p.followers || 0) + (want ? 1 : -1));
-  rerenderKeepScroll();
-  try {
-    const r = await api("/api/follow", { method: "POST",
-      body: JSON.stringify({ slug: p.slug, following: want }) });
-    p.following = r.following; p.followers = r.followers;
-    toast(want ? `Agora você segue ${p.name}. Avisaremos dos lançamentos dele! 👤` : `Você deixou de seguir ${p.name}.`);
-    rerenderKeepScroll();
-  } catch (e) {
-    p.following = !want;
-    p.followers = Math.max(0, (p.followers || 0) + (want ? -1 : 1));
-    toast(e.message);
-    rerenderKeepScroll();
-  }
-}
 function renderPortal() {
   const app = $("#app");
   const items = visibleItems();
@@ -611,21 +518,22 @@ function renderPortal() {
           <div class="bar"><i style="width:${radar.vagas ? Math.round(radar.ocupadas / radar.vagas * 100) : 0}%"></i></div>
         </div>
         <div class="cover-sig"><img src="/capa.png" alt="Capa do MUNDO APP">
-          <p><b>Descubra. Jogue. Explore.</b> Um universo de jogos e aplicativos para você se divertir! · MUNDO APP, criado por Daniel</p></div>
+          <p><b>Descubra. Jogue. Explore.</b> Um universo de jogos e aplicativos para você se divertir! · MUNDO APP, criado por Daniel</p>
+          <p><button type="button" class="creator-access" id="creator-access">Área do criador${state.user && state.unread ? ` (${state.unread} aviso${state.unread > 1 ? "s" : ""})` : ""}</button></p></div>
       </div></section>`;
     }
   } else if (state.view === "explorar") {
     const byCat = state.data.categories.map((c) => ({
       c, n: state.data.items.filter((i) => i.category === c).length,
     }));
-    main = `${favoritesCard()}${popularCatsSection(items)}
+    main = `${popularCatsSection(items)}
       <section><div class="wrap"><h2 class="sec">Explorar categorias</h2>
       <div class="catgrid">${byCat.map(({ c, n }) =>
         `<button data-cat="${esc(c)}">${esc(c)}<span>${n ? n + (n === 1 ? " item" : " itens") : "Em breve"}</span></button>`).join("")}
       </div></div></section>
       <section><div class="wrap"><h2 class="sec">Tudo no MUNDO APP</h2>
       ${items.length ? `<div class="grid">${items.map((it) => `
-        <div class="gcard" data-open="${it.id}"><div class="gcard-imgwrap"><img src="${esc(it.cover)}" alt="" loading="lazy" onerror="this.src='/capa.png'">${favBtn(it)}</div>
+        <div class="gcard" data-open="${it.id}"><img src="${esc(it.cover)}" alt="" loading="lazy" onerror="this.src='/capa.png'">
         <b>${esc(it.name)}</b><span>${creatorLink(it)} · ${ratingText(it)}</span>${badges(it)}</div>`).join("")}</div>`
         : `<div class="empty">Nada por aqui ainda.</div>`}
       </div></section>`;
@@ -636,7 +544,7 @@ function renderPortal() {
   }
 
   const headerTools = `<div class="search">${ICONS.search}<input id="q" type="search" placeholder="Pesquisar jogos e apps" value="${esc(state.search)}" autocomplete="off"></div>
-    <div class="seg">
+    <div class="seg" role="tablist" aria-label="Filtrar por tipo">
       <button data-filter="tudo" class="${state.filter === "tudo" ? "on" : ""}">Tudo</button>
       <button data-filter="jogos" class="${state.filter === "jogos" ? "on" : ""}">${ICONS.pad} Jogos</button>
       <button data-filter="apps" class="${state.filter === "apps" ? "on" : ""}">${ICONS.phone} Apps</button>
@@ -644,15 +552,12 @@ function renderPortal() {
   app.innerHTML = `
   <header class="top"><div class="wrap">
     <div class="brand"><h1><img src="/logo-mundo-app.png?v=4" alt="MUNDO APP"></h1>
-      <p><b>Descubra. Jogue. Explore.</b>por Daniel</p>
-      ${bellBtn()}
-      <button class="btn small ${state.user ? "" : "ghost"}" id="account-btn">${state.user ? "Minha área" : "Entrar"}</button>
+      <div class="brand-text"><b>MUNDO APP</b><span>Descubra. Jogue. Explore. · por Daniel</span></div>
     </div>
-    ${headerTools}
-  </div>
+  </div></header>
+  <div class="sticky-tools"><div class="wrap">${headerTools}</div></div>
   ${state.view === "vitrine" ? `<div class="chips">${cats.map((c) =>
     `<button data-chip="${esc(c)}" class="${state.category === c ? "on" : ""}">${esc(c)}</button>`).join("")}</div>` : ""}
-  </header>
   <main>${main}</main>
   <nav class="bottom">
     <button data-view="vitrine" class="${state.view === "vitrine" ? "on" : ""}">${ICONS.grid}Vitrine</button>
@@ -661,7 +566,6 @@ function renderPortal() {
   </nav>
   ${state.devProfile ? renderDevProfile(state.devProfile) : state.devUnavailable ? renderDevUnavailable() : ""}
   ${state.detail ? renderDetail(state.detail) : state.detailUnavailable ? renderUnavailable() : ""}
-  ${state.favAuthOpen ? renderFavAuth() : ""}
   ${state.notifOpen && state.user ? renderNotifCenter() : ""}`;
   bindPortal();
 }
@@ -670,99 +574,6 @@ function planPrice(plan) {
   const s = state.data.settings;
   const v = plan === "d7" ? s.price7 : plan === "d30" ? s.price30 : "";
   return v ? (/^r\$/i.test(v) ? v : "R$ " + v) : "valor a combinar";
-}
-// Etapa 9: Minha Biblioteca — jogos/apps salvos com o coração, sincronizados
-// na conta. Projeto que saiu da vitrine aparece indisponível, sem acesso.
-function libraryHtml() {
-  const entries = state.library;
-  const counts = { total: entries ? entries.length : 0,
-    jogo: entries ? entries.filter((e) => e.item.type !== "app").length : 0,
-    app: entries ? entries.filter((e) => e.item.type === "app").length : 0 };
-  const tab = (v, label, n) => `<button type="button" data-libtab="${v}" class="${state.libraryTab === v ? "on" : ""}">${label} (${n})</button>`;
-  let list = entries ? entries.slice() : [];
-  if (state.libraryTab !== "todos")
-    list = list.filter((e) => (state.libraryTab === "app") === (e.item.type === "app"));
-  if (state.librarySearch) {
-    const q = state.librarySearch.toLowerCase();
-    list = list.filter((e) => (e.item.name + " " + (e.item.creator || "") + " " + (e.item.category || "")).toLowerCase().includes(q));
-  }
-  if (state.librarySort === "name") list.sort((a, b) => a.item.name.localeCompare(b.item.name));
-  else if (state.librarySort === "rating")
-    list.sort((a, b) => ((b.item.rating || {}).score || 0) - ((a.item.rating || {}).score || 0)
-      || ((b.item.rating || {}).count || 0) - ((a.item.rating || {}).count || 0));
-  else list.sort((a, b) => String(b.savedAt || "").localeCompare(String(a.savedAt || "")));
-  const row = (e) => {
-    const it = e.item;
-    if (!e.available) return `<div class="rowcard lib-unavailable">
-      <img class="ic" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
-      <div class="tt" style="cursor:default"><b>${esc(it.name)}</b>
-        <span>Indisponível no momento — saiu da vitrine. Só dá para remover da biblioteca.</span></div>
-      <button class="btn small gray" data-lib-remove="${it.id}">Remover</button>
-    </div>`;
-    return `<div class="rowcard">
-      <img class="ic" src="${esc(it.cover)}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
-      <div class="tt" data-open="${it.id}"><b>${esc(it.name)}</b>
-        <span>${creatorLink(it)} · ${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}
-        <span class="lib-saved">Salvo em ${fmtDate(e.savedAt)}</span></div>
-      ${favBtn(it)}
-      <button class="btn small" data-play="${it.id}">${actionLabel(it)}</button>
-    </div>`;
-  };
-  return `<h2 class="sec">Minha Biblioteca</h2>
-    <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin:-4px 0 12px">Jogos e aplicativos que você salvou com o coração. Fica guardado na sua conta: sair e entrar de novo, ou abrir em outro aparelho, continua aqui.</p>
-    <div class="seg" style="margin:0 0 12px">${tab("todos", "Todos", counts.total)}${tab("jogo", "Jogos", counts.jogo)}${tab("app", "Aplicativos", counts.app)}</div>
-    <div class="lib-tools">
-      <div class="search" style="margin:0;flex:1">${ICONS.search}<input id="lib-q" type="search" placeholder="Pesquisar na biblioteca" value="${esc(state.librarySearch)}" autocomplete="off"></div>
-      <select class="in lib-sort" id="lib-sort" aria-label="Ordenar biblioteca">
-        <option value="recent" ${state.librarySort === "recent" ? "selected" : ""}>Salvos recentemente</option>
-        <option value="name" ${state.librarySort === "name" ? "selected" : ""}>Nome</option>
-        <option value="rating" ${state.librarySort === "rating" ? "selected" : ""}>Melhor avaliação</option>
-      </select>
-    </div>
-    ${!entries ? `<div class="empty">Carregando sua biblioteca...</div>`
-      : list.length ? `<div class="list">${list.map(row).join("")}</div>`
-      : `<div class="empty">${counts.total ? "Nada encontrado com essa busca/filtro." : "Sua biblioteca está vazia.<br>Toque no <b>coração</b> de um jogo ou aplicativo na vitrine para salvar aqui."}</div>`}`;
-}
-async function loadLibrary() {
-  if (!state.user) { state.library = null; state.favoriteIds = []; return; }
-  const r = await api("/api/library");
-  state.library = r.entries || [];
-  state.favoriteIds = r.favoriteIds || [];
-}
-function renderFavAuth() {
-  if (state.user && state.recoveryCode) {
-    return `<div class="sheet-overlay" id="fav-auth-overlay"><div class="sheet">
-      <b style="font-size:17px">Guarde seu código de recuperação</b>
-      <p style="color:var(--mut);font-size:14px;line-height:1.55">Ele aparece só agora. Anote ou tire um print — é com ele que você cria uma senha nova se esquecer. Já concluímos o que você pediu.</p>
-      <div class="code-box" style="margin:12px 0">${esc(state.recoveryCode)}</div>
-      <button class="btn" id="fav-code-saved" style="width:100%;padding:14px">Já guardei o código</button>
-    </div></div>`;
-  }
-  const mode = state.favAuthMode;
-  const it = state.pendingFavorite && state.data
-    ? state.data.items.find((i) => i.id === state.pendingFavorite) : null;
-  const following = state.pendingFollow && state.devProfile && state.devProfile.slug === state.pendingFollow
-    ? state.devProfile : null;
-  return `<div class="sheet-overlay" id="fav-auth-overlay"><div class="sheet">
-    <button class="sheet-close" id="fav-auth-close" aria-label="Fechar">✕</button>
-    <b style="font-size:17px">${following ? "Entre para seguir " + esc(following.name)
-      : "Entre para salvar " + (it ? "“" + esc(it.name) + "”" : "nos favoritos")}</b>
-    <p style="color:var(--mut);font-size:14px;line-height:1.55;margin:6px 0 12px">${following
-      ? "A conta é gratuita e você passa a receber aviso quando ele publicar um projeto novo aprovado. Você continua nesta página."
-      : "A conta é gratuita e sua biblioteca fica guardada nela, em qualquer aparelho. Você continua nesta página."}</p>
-    <div class="seg" style="margin:0 0 14px">
-      <button type="button" data-favauthmode="login" class="${mode === "login" ? "on" : ""}">Entrar</button>
-      <button type="button" data-favauthmode="register" class="${mode === "register" ? "on" : ""}">Criar conta grátis</button>
-    </div>
-    <div id="fav-auth-err"></div>
-    <form id="fav-auth-form" data-mode="${mode}">
-      ${mode === "register" ? `<div class="field"><label class="lb">Seu nome *</label><input class="in" name="name" required maxlength="60" autocomplete="name"></div>` : ""}
-      <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
-      ${passField(mode === "register" ? "Crie uma senha *" : "Senha *", "password", `required autocomplete="${mode === "register" ? "new-password" : "current-password"}"${mode === "register" ? ' placeholder="Pelo menos 6 caracteres"' : ""}`)}
-      ${mode === "register" ? passField("Repita a senha *", "password2", 'required autocomplete="new-password"') : ""}
-      <button class="btn" type="submit" style="width:100%;padding:14px">${mode === "register" ? "Criar conta e continuar" : "Entrar e continuar"}</button>
-    </form>
-  </div></div>`;
 }
 function renderConta() {
   if (state.recoveryCode) {
@@ -780,10 +591,10 @@ function renderConta() {
     const d = state.dashboard || { total: list.length, pendentes: 0, emCorrecao: 0, aprovados: 0, recusados: 0, pausados: 0, visualizacoes: 0, cliques: 0 };
     const stat = (label, value) => `<div class="stat"><b>${value || 0}</b><span>${label}</span></div>`;
     return `<section><div class="wrap">
-      <h2 class="sec">Painel do desenvolvedor</h2>
+      <h2 class="sec">Área do criador</h2>
       <div class="adm-card" style="margin-bottom:16px">
         <b>${esc(state.user.name)}</b>
-        <div class="info"><span>Conta de desenvolvedor:</span> ${esc(state.user.email)}</div>
+        <div class="info"><span>Conta de criador:</span> ${esc(state.user.email)}</div>
         <div class="adm-btns">
           <button class="btn small" id="new-project">+ Adicionar novo projeto</button>
           <button class="btn small gray" id="logout-dev">Sair</button>
@@ -792,8 +603,8 @@ function renderConta() {
       <h2 class="sec">Meu perfil público</h2>
       <div class="disc-card" style="margin-bottom:18px">
         <b>👤 ${esc((state.myProfile && state.myProfile.displayName) || state.user.name)}</b>
-        <p>Sua página pública no MUNDO APP: foto, apresentação, redes sociais, seguidores e seus projetos aprovados. Compartilhe o link para as pessoas te seguirem e serem avisadas dos seus lançamentos.${state.myProfile && state.myProfile.hidden ? "<br><b>Seu perfil está oculto pela moderação</b> e não aparece para visitantes." : ""}</p>
-        <p style="word-break:break-all"><b>${esc(location.origin)}/dev/${esc((state.myProfile && state.myProfile.slug) || state.user.profileSlug || "")}</b>${state.myProfile ? ` · ${state.myProfile.followers || 0} seguidor(es)` : ""}</p>
+        <p>Sua página pública no MUNDO APP: foto, apresentação, redes sociais e seus projetos aprovados. Compartilhe o link para as pessoas conhecerem seus jogos e aplicativos.${state.myProfile && state.myProfile.hidden ? "<br><b>Seu perfil está oculto pela moderação</b> e não aparece para visitantes." : ""}</p>
+        <p style="word-break:break-all"><b>${esc(location.origin)}/dev/${esc((state.myProfile && state.myProfile.slug) || state.user.profileSlug || "")}</b></p>
         <div class="adm-btns">
           <button class="btn small" data-dev="${esc((state.myProfile && state.myProfile.slug) || state.user.profileSlug || "")}">Ver meu perfil</button>
           <button class="btn small ghost" id="profile-form-toggle">${state.profileFormOpen ? "Fechar edição" : "Editar perfil"}</button>
@@ -801,7 +612,6 @@ function renderConta() {
         </div>
         ${state.profileFormOpen && state.myProfile ? profileFormHtml("profile-form", state.myProfile, "profile-err") : ""}
       </div>
-      ${libraryHtml()}
       <h2 class="sec">Resumo dos meus projetos</h2>
       <div class="stats">
         ${stat("Projetos no total", d.total)}
@@ -814,13 +624,16 @@ function renderConta() {
         ${stat("Cliques em Jogar/Abrir/Baixar", d.cliques)}
       </div>
       <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin-top:0">Visualizações e cliques são contados de verdade a partir desta etapa (o mesmo aparelho conta uma vez por dia em cada projeto, e suas próprias visitas não contam).</p>
-      <h2 class="sec">Notificações${state.unread ? ` (${state.unread} nova${state.unread > 1 ? "s" : ""})` : ""}</h2>
+      <h2 class="sec">Avisos${state.unread ? ` (${state.unread} novo${state.unread > 1 ? "s" : ""})` : ""}</h2>
       <div class="disc-card" style="margin-bottom:18px">
-        <b>🔔 Central de notificações</b>
+        <b>🔔 Avisos do criador</b>
         <p>${state.unread
-          ? `Você tem <b>${state.unread} notificação${state.unread > 1 ? "ões" : ""} não lida${state.unread > 1 ? "s" : ""}</b>: lançamentos, favoritos atualizados, categorias favoritas, comunicados do Daniel e avisos dos seus projetos.`
-          : "Lançamentos, favoritos atualizados, categorias favoritas, comunicados do Daniel e avisos dos seus projetos (aprovação, recusa, pausa, destaque e Pix) ficam na central do sino, no topo."}</p>
-        <button class="btn small" id="open-notif-center">Abrir central de notificações</button>
+          ? `Você tem <b>${state.unread} aviso${state.unread > 1 ? "s" : ""} não lido${state.unread > 1 ? "s" : ""}</b> sobre seus projetos e comunicados do Daniel.`
+          : "Aprovação, recusa, pausa, destaque, Pix, moderação e comunicados do Daniel para criadores ficam aqui."}</p>
+        <div class="adm-btns">
+          ${bellBtn()}
+          <button class="btn small" id="open-notif-center">Abrir avisos</button>
+        </div>
       </div>
       <h2 class="sec">Meus jogos e aplicativos</h2>
       ${list.length ? list.map((it) => `
@@ -888,8 +701,8 @@ function renderConta() {
     </form>`;
   }
   return `<section><div class="wrap">
-    <h2 class="sec">Área do desenvolvedor</h2>
-    <p style="color:var(--mut);line-height:1.55;margin-top:0">Visitantes usam a vitrine sem cadastro. Para <b>enviar e gerenciar seus jogos e aplicativos</b>, crie sua conta gratuita de desenvolvedor.</p>
+    <h2 class="sec">Área do criador</h2>
+    <p style="color:var(--mut);line-height:1.55;margin-top:0">Visitante não precisa de conta para usar a loja. Esta área é só para <b>criadores</b>: enviar e gerenciar jogos e aplicativos, editar o perfil público e ver avisos dos próprios projetos.</p>
     <div class="seg" style="margin:0 0 18px">${tabs.map(([k, label]) =>
       `<button type="button" data-authmode="${k}" class="${mode === k ? "on" : ""}">${label}</button>`).join("")}</div>
     <div id="auth-err"></div>
@@ -911,10 +724,10 @@ function renderEnviar() {
   if (!state.user) {
     return `<section><div class="wrap">
       <h2 class="sec">Enviar jogo ou aplicativo</h2>
-      <div class="empty">Para enviar seu jogo ou aplicativo, você precisa de uma <b>conta gratuita de desenvolvedor</b>.<br>
-      Assim você acompanha a aprovação e gerencia só os seus projetos.</div>
-      <button class="btn" id="go-register" style="width:100%;padding:15px;margin-top:16px">Criar conta grátis</button>
-      <button class="btn ghost" id="go-login" style="width:100%;padding:15px;margin-top:10px">Já tenho conta, entrar</button>
+      <div class="empty">Enviar projeto é só para <b>criadores</b>, com conta gratuita.<br>
+      Assim você acompanha a aprovação e gerencia só os seus projetos. Visitante não precisa de conta para jogar.</div>
+      <button class="btn" id="go-register" style="width:100%;padding:15px;margin-top:16px">Criar conta de criador grátis</button>
+      <button class="btn ghost" id="go-login" style="width:100%;padding:15px;margin-top:10px">Área do criador</button>
     </div></section>`;
   }
   return renderProjectForm(state.editing);
@@ -998,7 +811,7 @@ function renderUnavailable() {
 async function loadReviews(id, append) {
   try {
     const offset = append && state.reviews ? state.reviews.list.length : 0;
-    const r = await api(`/api/project/${encodeURIComponent(id)}/reviews?limit=10&offset=${offset}`);
+    const r = await api(`/api/project/${encodeURIComponent(id)}/reviews?limit=10&offset=${offset}&device=${encodeURIComponent(deviceId())}`);
     if (state.reviewsFor !== id || !state.detail || state.detail.id !== id) return;
     state.reviews = {
       rating: r.rating, commentsTotal: r.commentsTotal, total: r.total, hasMore: r.hasMore,
@@ -1036,24 +849,6 @@ function renderReviewsSection(it) {
     form = `<div class="note">Este projeto é seu. O dono não avalia o próprio projeto, para a nota ser verdadeira.</div>`;
   } else if (rv.block === "admin") {
     form = `<div class="note">Você está como administrador. O ADM não avalia projetos, para a nota ser verdadeira.</div>`;
-  } else if (!state.user) {
-    const mode = state.detailAuthMode;
-    form = `<div class="review-box">
-      <b>Entre para avaliar e comentar</b>
-      <p style="color:var(--mut);font-size:14px;line-height:1.55;margin:6px 0 12px">A conta é gratuita e você continua nesta página. Cada conta tem uma avaliação por projeto, que pode editar quando quiser.</p>
-      <div class="seg" style="margin:0 0 14px">
-        <button type="button" data-detail-authmode="login" class="${mode === "login" ? "on" : ""}">Entrar</button>
-        <button type="button" data-detail-authmode="register" class="${mode === "register" ? "on" : ""}">Criar conta grátis</button>
-      </div>
-      <div id="detail-auth-err"></div>
-      <form id="detail-auth-form" data-mode="${mode}">
-        ${mode === "register" ? `<div class="field"><label class="lb">Seu nome *</label><input class="in" name="name" required maxlength="60" autocomplete="name" placeholder="Nome que aparece no comentário"></div>` : ""}
-        <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
-        ${passField(mode === "register" ? "Crie uma senha *" : "Senha *", "password", `required autocomplete="${mode === "register" ? "new-password" : "current-password"}"${mode === "register" ? ' placeholder="Pelo menos 6 caracteres"' : ""}`)}
-        ${mode === "register" ? passField("Repita a senha *", "password2", 'required autocomplete="new-password"') : ""}
-        <button class="btn" type="submit" style="width:100%;padding:14px">${mode === "register" ? "Criar conta e avaliar" : "Entrar e avaliar"}</button>
-      </form>
-    </div>`;
   } else {
     const my = rv.my;
     const stars = state.reviewStars || (my ? my.stars : 0);
@@ -1061,6 +856,8 @@ function renderReviewsSection(it) {
       ${my && my.status === "hidden" ? `<div class="err" style="margin-bottom:12px">Seu comentário foi <b>ocultado pela moderação</b> e saiu da página e da média. Edite o texto abaixo para republicar, ou exclua sua avaliação.</div>` : ""}
       <b>${my ? "Sua avaliação" : "Avalie " + (it.type === "app" ? "o aplicativo" : "o jogo")}</b>
       <form id="review-form" style="margin-top:8px">
+        ${state.user ? "" : `<div class="field"><label class="lb">Seu nome * <small>(aparece na avaliação — sem conta, sem senha)</small></label>
+          <input class="in" name="name" required maxlength="40" autocomplete="name" placeholder="Como quer aparecer" value="${esc(localStorage.getItem("mundo_review_name") || "")}"></div>`}
         <div class="stars" id="review-stars">${[1, 2, 3, 4, 5].map((n) =>
           `<button type="button" data-review-star="${n}" class="${n <= stars ? "on" : ""}" aria-label="${n} estrelas">★</button>`).join("")}
           <span style="color:var(--mut);font-size:14px" id="review-stars-label">${stars ? stars + " de 5" : "Toque nas estrelas"}</span></div>
@@ -1080,7 +877,7 @@ function renderReviewsSection(it) {
       <div class="comment-head"><b>${esc(r.name)}</b>${r.mine ? ' <span class="status approved">Você</span>' : ""}${starsRow(r.stars)}</div>
       ${r.comment ? `<p>${esc(r.comment)}</p>` : `<p class="no-comment">Avaliou sem comentário.</p>`}
       <div class="comment-meta">${fmtDateTime(r.createdAt)}${r.edited ? " · editado" : ""}
-        ${!r.mine && state.user ? (r.reportedByMe
+        ${!r.mine ? (r.reportedByMe
           ? ` · <span>Denúncia enviada ✓</span>`
           : ` · <button type="button" class="link-btn" data-report-review="${r.id}">Denunciar</button>`) : ""}
       </div>
@@ -1096,7 +893,7 @@ function renderReviewsSection(it) {
         </div>
       </form>` : ""}
     </article>`).join("")
-    : `<div class="empty">${rv ? "Ainda não há avaliações com conta aqui. Seja o primeiro a avaliar!" : "Carregando comentários..."}</div>`;
+    : `<div class="empty">${rv ? "Ainda não há avaliações aqui. Seja o primeiro a avaliar — sem conta!" : "Carregando comentários..."}</div>`;
   return `<h2 class="sec proj-sec">Avaliações e comentários</h2>
     ${state.recoveryCode ? `<div class="note" style="margin-bottom:14px"><b>Guarde seu código de recuperação:</b>
       <div class="code-box" style="margin:10px 0">${esc(state.recoveryCode)}</div>
@@ -1136,7 +933,6 @@ function renderDetail(it) {
       </div>
       <div class="actions proj-actions">
         <button class="btn" data-play="${it.id}">${actionLabel(it)} agora</button>
-        <button class="btn ghost fav-detail ${isFavorite(it.id) ? "on" : ""}" data-fav="${it.id}" aria-pressed="${isFavorite(it.id)}">${HEART}<span>${isFavorite(it.id) ? "Salvo" : "Favoritar"}</span></button>
         <button class="btn ghost" id="share-btn">Compartilhar</button>
       </div>
       <div class="proj-layout">
@@ -1171,7 +967,6 @@ function renderDetail(it) {
             ${info("Orientação", esc(it.orientation || ""))}
             ${info("Requisitos", esc(it.requirements || ""))}
             ${info("Avaliação", it.rating && it.rating.count ? esc(ratingText(it)) : "Ainda sem avaliações")}
-            ${info("Favoritos", String(it.favorites || 0))}
           </div>
         </aside>
       </div>
@@ -1195,79 +990,19 @@ function rerenderKeepScroll() {
   renderPortal();
   window.scrollTo(0, y);
 }
-async function setFavorite(id, want) {
-  const r = await api("/api/favorite", { method: "POST", body: JSON.stringify({ id, saved: want }) });
-  state.favoriteIds = r.favoriteIds || state.favoriteIds;
-  const it = state.data ? state.data.items.find((i) => i.id === id) : null;
-  if (it) it.favorites = r.favorites;
-  if (state.detail && state.detail.id === id) state.detail.favorites = r.favorites;
-  return r;
-}
-async function toggleFavorite(id) {
-  if (!state.user) {
-    state.pendingFavorite = id;
-    state.favAuthOpen = true;
-    rerenderKeepScroll();
-    return;
-  }
-  const want = !isFavorite(id);
-  const prevIds = state.favoriteIds.slice();
-  const prevLibrary = state.library;
-  state.favoriteIds = want ? [...state.favoriteIds, id] : state.favoriteIds.filter((x) => x !== id);
-  if (!want && state.library) state.library = state.library.filter((e) => e.itemId !== id);
-  const it = state.data ? state.data.items.find((i) => i.id === id) : null;
-  if (it) it.favorites = Math.max(0, (it.favorites || 0) + (want ? 1 : -1));
-  rerenderKeepScroll();
-  try {
-    await setFavorite(id, want);
-    if (want && state.library) await loadLibrary().catch(() => {});
-    toast(want ? "Salvo na sua biblioteca ❤️" : "Removido dos favoritos.");
-    rerenderKeepScroll();
-  } catch (e) {
-    state.favoriteIds = prevIds; state.library = prevLibrary;
-    if (it) it.favorites = Math.max(0, (it.favorites || 0) + (want ? -1 : 1));
-    toast(e.message);
-    rerenderKeepScroll();
-  }
-}
 async function afterAuth() {
-  if (state.user && Array.isArray(state.user.favoriteIds)) state.favoriteIds = state.user.favoriteIds.slice();
   if (state.user && state.user.notificationPreferences) state.notifPrefs = state.user.notificationPreferences;
   if (state.user && typeof state.user.unreadNotifications === "number") state.unread = state.user.unreadNotifications;
-  await syncFavAfterAuth().catch(() => {});
   await loadMyProjects().catch(() => {});
-  await loadLibrary().catch(() => {});
   await loadNotifications().catch(() => {});
-  if (state.pendingFavorite) {
-    const id = state.pendingFavorite;
-    state.pendingFavorite = null;
-    try {
-      await setFavorite(id, true);
-      await loadLibrary().catch(() => {});
-      toast("Salvo na sua biblioteca ❤️");
-    } catch (e) { toast(e.message); }
-  }
-  if (state.pendingFollow) {
-    const slug = state.pendingFollow;
-    state.pendingFollow = null;
-    try {
-      const r = await api("/api/follow", { method: "POST",
-        body: JSON.stringify({ slug, following: true }) });
-      if (state.devProfile && state.devProfile.slug === slug) {
-        state.devProfile.following = r.following;
-        state.devProfile.followers = r.followers;
-        toast(`Agora você segue ${state.devProfile.name}. Avisaremos dos lançamentos dele! 👤`);
-      }
-    } catch (e) { toast(e.message); }
-  }
 }
 function bindPortal() {
-  const accBtn = $("#account-btn");
-  if (accBtn) accBtn.onclick = async () => {
+  const creatorAccess = $("#creator-access");
+  if (creatorAccess) creatorAccess.onclick = async () => {
     state.view = "conta"; state.detail = null; state.devProfile = null; state.devUnavailable = false;
     if (location.pathname !== "/") history.pushState({}, "", "/");
     window.scrollTo(0, 0);
-    if (state.user) { try { await loadMyProjects(); await loadLibrary(); } catch (e) {} }
+    if (state.user) { try { await loadMyProjects(); await loadNotifications(); } catch (e) {} }
     renderPortal();
   };
   const goReg = $("#go-register"), goLogin = $("#go-login");
@@ -1307,7 +1042,7 @@ function bindPortal() {
   if (logoutDev) logoutDev.onclick = async () => {
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
     state.user = null; state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.view = "vitrine";
-    state.favoriteIds = []; state.library = null; state.pendingFavorite = null; state.pendingFollow = null; state.myProfile = null; state.profileFormOpen = false; state.librarySearch = ""; if (state.devProfile) state.devProfile.following = false;
+    state.myProfile = null; state.profileFormOpen = false;
     toast("Você saiu da sua conta.");
     renderPortal();
   };
@@ -1410,18 +1145,6 @@ function bindPortal() {
     window.scrollTo(0, 0); renderPortal();
   });
   document.querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { state.category = b.dataset.cat; state.view = "vitrine"; window.scrollTo(0, 0); renderPortal(); });
-  document.querySelectorAll("[data-favedit]").forEach((b) => b.onclick = () => { state.favEdit = true; renderPortal(); });
-  document.querySelectorAll("[data-favdone]").forEach((b) => b.onclick = () => { state.favEdit = false; renderPortal(); });
-  document.querySelectorAll("[data-favcat]").forEach((b) => b.onclick = () => {
-    const c = b.dataset.favcat;
-    if (state.favCats.includes(c)) state.favCats = state.favCats.filter((x) => x !== c);
-    else if (state.favCats.length < 8) state.favCats = [...state.favCats, c];
-    else { toast("Você pode escolher até 8 categorias favoritas."); return; }
-    saveFavCatsLocal();
-    if (state.user) api("/api/auth/favorite-categories", { method: "POST",
-      body: JSON.stringify({ categories: state.favCats }) }).catch(() => {});
-    renderPortal();
-  });
   document.querySelectorAll("[data-discover]").forEach((b) => b.onclick = () => {
     if (!pickDiscover(visibleItems())) return;
     renderPortal();
@@ -1432,10 +1155,6 @@ function bindPortal() {
     const it = state.data.items.find((i) => i.id === b.dataset.play);
     if (it && openExternal(it)) trackEvent(it, "click");
   });
-  document.querySelectorAll("[data-fav]").forEach((b) => b.onclick = (e) => {
-    e.stopPropagation();
-    toggleFavorite(b.dataset.fav);
-  });
   // Etapa 11: perfil público do desenvolvedor.
   document.querySelectorAll("[data-dev]").forEach((b) => b.onclick = (e) => {
     e.stopPropagation();
@@ -1445,8 +1164,6 @@ function bindPortal() {
   if (devClose) devClose.onclick = () => closeDevProfile();
   const devUnavBack = $("#dev-unavailable-back");
   if (devUnavBack) devUnavBack.onclick = () => closeDevProfile();
-  const devFollow = $("#dev-follow");
-  if (devFollow) devFollow.onclick = () => toggleFollow();
   const devEditMine = $("#dev-edit-mine");
   if (devEditMine) devEditMine.onclick = async () => {
     state.devProfile = null; state.devProfileSlug = null; state.devUnavailable = false;
@@ -1458,7 +1175,7 @@ function bindPortal() {
   };
   const shareProfile = async (slug, name) => {
     const link = location.origin + devPath(slug);
-    const text = `${name} no MUNDO APP — siga para ser avisado dos lançamentos. Descubra. Jogue. Explore.`;
+    const text = `${name} no MUNDO APP — jogos e aplicativos para descobrir. Descubra. Jogue. Explore.`;
     if (navigator.share) { try { await navigator.share({ title: name + " — MUNDO APP", text, url: link }); return; } catch (e) {} }
     try { await navigator.clipboard.writeText(text + "\n" + link); toast("Link do perfil copiado! É só colar onde quiser."); }
     catch (e) { toast(link); }
@@ -1494,66 +1211,6 @@ function bindPortal() {
       }
     };
   }
-  document.querySelectorAll("[data-lib-remove]").forEach((b) => b.onclick = async (e) => {
-    e.stopPropagation();
-    const id = b.dataset.libRemove;
-    try {
-      await setFavorite(id, false);
-      if (state.library) state.library = state.library.filter((x) => x.itemId !== id);
-      toast("Removido da biblioteca.");
-      rerenderKeepScroll();
-    } catch (err) { toast(err.message); }
-  });
-  document.querySelectorAll("[data-libtab]").forEach((b) => b.onclick = () => {
-    state.libraryTab = b.dataset.libtab; rerenderKeepScroll();
-  });
-  const libQ = $("#lib-q");
-  if (libQ) libQ.addEventListener("input", () => {
-    state.librarySearch = libQ.value;
-    const pos = libQ.selectionStart;
-    renderPortal();
-    const nq = $("#lib-q"); if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); }
-  });
-  const libSort = $("#lib-sort");
-  if (libSort) libSort.onchange = () => { state.librarySort = libSort.value; rerenderKeepScroll(); };
-  const favClose = $("#fav-auth-close");
-  if (favClose) favClose.onclick = () => {
-    state.favAuthOpen = false; state.pendingFavorite = null; state.pendingFollow = null; rerenderKeepScroll();
-  };
-  const favOverlay = $("#fav-auth-overlay");
-  if (favOverlay) favOverlay.onclick = (e) => {
-    if (e.target === favOverlay && !state.recoveryCode) {
-      state.favAuthOpen = false; state.pendingFavorite = null; state.pendingFollow = null; rerenderKeepScroll();
-    }
-  };
-  document.querySelectorAll("[data-favauthmode]").forEach((b) => b.onclick = () => {
-    state.favAuthMode = b.dataset.favauthmode; rerenderKeepScroll();
-  });
-  const favCodeSaved = $("#fav-code-saved");
-  if (favCodeSaved) favCodeSaved.onclick = () => {
-    state.recoveryCode = null; state.favAuthOpen = false; rerenderKeepScroll();
-  };
-  const favAuthForm = $("#fav-auth-form");
-  if (favAuthForm) favAuthForm.onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = new FormData(favAuthForm), mode = favAuthForm.dataset.mode;
-    if (mode === "register" && fd.get("password") !== fd.get("password2")) {
-      $("#fav-auth-err").innerHTML = `<div class="err">As senhas não são iguais. Confira e tente de novo.</div>`;
-      return;
-    }
-    try {
-      const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify({
-        name: fd.get("name"), email: fd.get("email"), password: fd.get("password") }) });
-      state.user = r.user;
-      if (r.recoveryCode) state.recoveryCode = r.recoveryCode;
-      await afterAuth();
-      if (!state.recoveryCode) state.favAuthOpen = false;
-      rerenderKeepScroll();
-    } catch (err) {
-      $("#fav-auth-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
-    }
-  };
-
   const close = $("#detail-close");
   if (close) close.onclick = () => closeProject();
   const unavBack = $("#unavailable-back");
@@ -1574,32 +1231,6 @@ function bindPortal() {
   };
   const detailCodeSaved = $("#detail-code-saved");
   if (detailCodeSaved) detailCodeSaved.onclick = () => { state.recoveryCode = null; rerenderDetail(); };
-  document.querySelectorAll("[data-detail-authmode]").forEach((b) => b.onclick = () => {
-    state.detailAuthMode = b.dataset.detailAuthmode; rerenderDetail();
-  });
-  const detailAuth = $("#detail-auth-form");
-  if (detailAuth) detailAuth.onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = new FormData(detailAuth), mode = detailAuth.dataset.mode;
-    if (mode === "register" && fd.get("password") !== fd.get("password2")) {
-      $("#detail-auth-err").innerHTML = `<div class="err">As senhas não são iguais. Confira e tente de novo.</div>`;
-      return;
-    }
-    try {
-      const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify({
-        name: fd.get("name"), email: fd.get("email"), password: fd.get("password") }) });
-      state.user = r.user;
-      await afterAuth();
-      if (r.recoveryCode) {
-        state.recoveryCode = r.recoveryCode;
-        toast("Conta criada! Guarde seu código de recuperação em Minha área.");
-      } else toast("Bem-vindo de volta! Agora é só avaliar.");
-      if (state.detail) await loadReviews(state.detail.id);
-      rerenderDetail();
-    } catch (err) {
-      $("#detail-auth-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
-    }
-  };
   document.querySelectorAll("[data-review-star]").forEach((b) => b.onclick = () => {
     state.reviewStars = Number(b.dataset.reviewStar);
     document.querySelectorAll("[data-review-star]").forEach((x) =>
@@ -1626,8 +1257,11 @@ function bindPortal() {
       return;
     }
     try {
+      const name = fd.get("name");
+      if (name) try { localStorage.setItem("mundo_review_name", String(name).trim()); } catch (e) {}
       await api("/api/review", { method: "POST", body: JSON.stringify({
-        id: state.detail.id, stars: state.reviewStars, comment: fd.get("comment"), device: deviceId() }) });
+        id: state.detail.id, stars: state.reviewStars, comment: fd.get("comment"),
+        name, device: deviceId() }) });
       await refreshAfterReview("Avaliação salva. Obrigado!");
     } catch (err) {
       $("#review-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
@@ -1638,7 +1272,7 @@ function bindPortal() {
     if (!state.reviews || !state.reviews.my) return;
     if (!confirm("Excluir sua avaliação e comentário deste projeto?")) return;
     try {
-      await api("/api/review/delete", { method: "POST", body: JSON.stringify({ reviewId: state.reviews.my.id }) });
+      await api("/api/review/delete", { method: "POST", body: JSON.stringify({ reviewId: state.reviews.my.id, device: deviceId() }) });
       state.reviewStars = 0;
       await refreshAfterReview("Sua avaliação foi excluída.");
     } catch (e) { toast(e.message); }
@@ -1654,7 +1288,8 @@ function bindPortal() {
     const fd = new FormData(f);
     try {
       await api("/api/review/report", { method: "POST", body: JSON.stringify({
-        reviewId: f.dataset.reviewId, reason: fd.get("reason") }) });
+        reviewId: f.dataset.reviewId, reason: fd.get("reason"), device: deviceId(),
+        name: localStorage.getItem("mundo_review_name") || "" }) });
       state.reportFor = null;
       toast("Denúncia enviada. O Daniel vai analisar o comentário.");
       if (state.detail) { state.reviews = null; await loadReviews(state.detail.id); }
@@ -1776,18 +1411,16 @@ function startCatalogWatch() {
   window.addEventListener("focus", refreshBell);
 }
 async function bootPortal() {
-  state.favCats = loadFavCatsLocal();
+  try { localStorage.removeItem("mundo_fav_cats"); } catch (e) {}
   $("#app").innerHTML = `<div class="wrap" style="padding-top:60px;text-align:center;color:var(--mut)">Carregando o MUNDO APP...</div>`;
   try {
     await loadCatalog();
     try {
       const me = await api("/api/auth/me");
       state.user = me.user;
-      if (state.user && Array.isArray(state.user.favoriteIds)) state.favoriteIds = state.user.favoriteIds.slice();
       if (state.user && state.user.notificationPreferences) state.notifPrefs = state.user.notificationPreferences;
       if (state.user && typeof state.user.unreadNotifications === "number") state.unread = state.user.unreadNotifications;
-      await syncFavAfterAuth().catch(() => {});
-      if (state.user) { await loadMyProjects(); await loadLibrary().catch(() => {}); await loadNotifications().catch(() => {}); }
+      if (state.user) { await loadMyProjects(); await loadNotifications().catch(() => {}); }
     } catch (e) { state.user = null; }
     const itemId = routeProjectId();
     const devSlug = routeDevSlug();
@@ -1850,7 +1483,7 @@ function admCard(it) {
       ${it.ownerName ? `<br><span>Desenvolvedor dono:</span> ${esc(it.ownerName)}${it.ownerEmail ? " · " + esc(it.ownerEmail) : ""}` : ""}
       ${it.contact ? `<br><span>Contato do criador:</span> ${esc(it.contact)}` : ""}
       ${it.pixProof ? `<br><span>Comprovante Pix:</span> ${esc(it.pixProof)}` : ""}
-      <br><span>Versão:</span> ${esc(it.version || "1.0.0")} · <span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0} · <span>Favoritos:</span> ${it.favorites || 0}
+      <br><span>Versão:</span> ${esc(it.version || "1.0.0")} · <span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0}
       <br><span>Enviado em:</span> ${fmtDate(it.createdAt)}
     </div>
     ${it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
@@ -2073,14 +1706,14 @@ function admStatistics() {
     const maxClicks = Math.max(1, ...d.compare.map((x) => x.cliques));
     return `<div class="compare-row">
       <b>${c.type === "app" ? "📱 Aplicativos" : "🎮 Jogos"}</b>
-      <span>${c.projetos} publicado(s) · nota média ${c.notaMedia == null ? "sem avaliação" : c.notaMedia + "★ (" + c.avaliacoes + ")"} · conversão ${c.conversao == null ? "—" : c.conversao + "%"} · favoritos ${c.favoritos || 0}</span>
+      <span>${c.projetos} publicado(s) · nota média ${c.notaMedia == null ? "sem avaliação" : c.notaMedia + "★ (" + c.avaliacoes + ")"} · conversão ${c.conversao == null ? "—" : c.conversao + "%"}</span>
       <div class="compare-bar"><small>Visualizações</small><div class="dist-bar"><i style="width:${Math.round(c.visualizacoes / maxViews * 100)}%;background:var(--blue)"></i></div><b>${c.visualizacoes}</b></div>
       <div class="compare-bar"><small>Cliques</small><div class="dist-bar"><i style="width:${Math.round(c.cliques / maxClicks * 100)}%;background:var(--amber)"></i></div><b>${c.cliques}</b></div>
     </div>`;
   };
   return head + `
   <div class="stats">
-    ${card("Usuários (contas)", t.usuarios, `+${pt.novosUsuarios} ${periodLabel}`)}
+    ${card("Criadores (contas)", t.usuarios, `+${pt.novosUsuarios} ${periodLabel}`)}
     ${card("Desenvolvedores com projeto", t.desenvolvedores)}
     ${card("Projetos publicados", t.projetosPublicados, `+${pt.novosProjetos} novo(s) ${periodLabel}`)}
     ${card("Pendentes de aprovação", t.pendentes)}
@@ -2090,26 +1723,23 @@ function admStatistics() {
     ${card("Visualizações (total)", t.visualizacoes, `${pt.visualizacoes} ${periodLabel}`)}
     ${card("Cliques em Jogar/Baixar (total)", t.cliques, `${pt.cliques} ${periodLabel}`)}
     ${card("Avaliações (total)", t.avaliacoes, `${pt.avaliacoes} ${periodLabel}`)}
-    ${card("Favoritos nas bibliotecas (total)", t.favoritos || 0, `${pt.favoritos || 0} ${periodLabel}`)}
   </div>
   <div class="note" style="margin-bottom:14px">📅 O gráfico de <b>visualizações e cliques por data</b> ${d.seriesSince
     ? `começa em <b>${fmtDate(d.seriesSince + "T12:00:00")}</b>, quando o registro diário entrou no ar — antes disso os contadores guardavam só o total, então o passado não é inventado.`
     : `começa a partir de agora, quando o registro diário entrou no ar — antes os contadores guardavam só o total, então o passado não é inventado.`}
-    Usuários, projetos e avaliações com conta usam as datas reais já gravadas.${d.legacyRatings ? ` Avaliações antigas sem conta (${d.legacyRatings}) contam no total e no ranking "Tudo", mas não têm data para o gráfico.` : ""}</div>
+    Criadores, projetos e avaliações usam as datas reais já gravadas.${d.legacyRatings ? ` Avaliações antigas sem conta (${d.legacyRatings}) contam no total e no ranking "Tudo", mas não têm data para o gráfico.` : ""}</div>
   ${statsRanking("👁️ Mais visualizados", d.rankings.visualizacoes, (r) => r.value)}
   ${statsRanking("▶️ Mais cliques em Jogar/Baixar", d.rankings.cliques, (r) => r.value)}
   ${statsRanking("⭐ Melhores avaliações", d.rankings.avaliacoes, (r) => `${r.value}★ <small>(${r.count})</small>`)}
-  ${statsRanking("❤️ Mais favoritados", d.rankings.favoritos, (r) => r.value)}
   <div class="adm-card"><b>🎮 Jogos x 📱 Aplicativos</b>
     <div class="info">Só projetos publicados na vitrine. Conversão = cliques ÷ visualizações.</div>
     ${d.compare.map(compareRow).join("")}
   </div>
-  ${statsChart("Novos usuários", d.series, "usuarios", d.granularity, "var(--blue)")}
+  ${statsChart("Novos criadores", d.series, "usuarios", d.granularity, "var(--blue)")}
   ${statsChart("Novos projetos", d.series, "projetos", d.granularity, "var(--sky)")}
   ${statsChart("Visualizações", d.series, "visualizacoes", d.granularity, "#16a34a")}
   ${statsChart("Cliques em Jogar/Baixar", d.series, "cliques", d.granularity, "var(--amber)")}
-  ${statsChart("Avaliações com conta", d.series, "avaliacoes", d.granularity, "#9333ea")}
-  ${statsChart("Novos favoritos", d.series, "favoritos", d.granularity, "#dc2626")}
+  ${statsChart("Avaliações", d.series, "avaliacoes", d.granularity, "#9333ea")}
   <div class="info" style="text-align:center;color:var(--mut)">Atualizado em ${fmtDateTime(d.generatedAt)} · toque num projeto do ranking para abrir a análise dele.</div>`;
 }
 function admDashboard() {
@@ -2142,7 +1772,6 @@ function admDashboard() {
     ${card("Comentários", st.comentarios, "comentarios")}
     ${card("Denúncias de comentários", st.denunciasComentarios, "comentarios")}
     ${card("Comentários ocultos", st.comentariosOcultos, "comentarios")}
-    ${card("Favoritos nas bibliotecas", st.favoritos, "estatisticas")}
     ${card("Vagas de destaque livres", d.radar ? d.radar.livres + " de " + d.radar.vagas : 0, "ajustes")}
     ${card("Ver estatísticas e rankings →", "📊", "estatisticas")}
   </div>
@@ -2238,26 +1867,22 @@ function renderAdm() {
     const reviews = d.reviewsDetail || [];
     const denunciados = reviews.filter((r) => r.reports.length && r.status !== "hidden");
     main = `<div class="adm-card"><b>Moderação de comentários</b>
-      <div class="info">Comentários denunciados aparecem primeiro. <b>Ocultar</b> tira o comentário da página e da média (o autor é avisado e pode corrigir o texto para republicar). <b>Remover</b> apaga a avaliação de vez. Só você modera.</div></div>`
+      <div class="info">Comentários denunciados aparecem primeiro. <b>Ocultar</b> tira o comentário da página e da média (o autor pode corrigir o texto pelo mesmo aparelho para republicar). <b>Remover</b> apaga a avaliação de vez. Só você modera.</div></div>`
       + (denunciados.length ? `<h2 class="sec">Denunciados (${denunciados.length})</h2>` + denunciados.map((r) => admReviewCard(r, true)).join("") : "")
-      + (reviews.length ? `<h2 class="sec">Todas as avaliações com conta (${reviews.length})</h2>` + reviews.map((r) => admReviewCard(r, true)).join("")
-        : `<div class="empty">Nenhuma avaliação com conta ainda. Quando avaliarem os projetos, os comentários aparecem aqui para moderação.</div>`);
+      + (reviews.length ? `<h2 class="sec">Todas as avaliações (${reviews.length})</h2>` + reviews.map((r) => admReviewCard(r, true)).join("")
+        : `<div class="empty">Nenhuma avaliação ainda. Quando avaliarem os projetos (sem conta), os comentários aparecem aqui para moderação.</div>`);
   } else if (adm.tab === "comunicados") {
-    const aud = d.announcementAudience || { todos: 0, desenvolvedores: 0, totalUsuarios: 0 };
+    const aud = d.announcementAudience || { criadores: 0, totalCriadores: 0 };
     const history = d.announcements || [];
     main = `<div class="adm-card"><b>Enviar comunicado 📣</b>
-      <div class="info">O comunicado aparece na central de notificações (sino) de quem receber. Quem desligou "Comunicados do Daniel" nas preferências não recebe — a contagem abaixo já considera isso. Só você envia.</div>
+      <div class="info">O comunicado aparece nos avisos da <b>Área do criador</b> de quem receber. Visitante não tem conta nem sino. Quem desligou "Comunicados do Daniel" nas preferências não recebe — a contagem abaixo já considera isso. Só você envia.</div>
       <div id="ann-err" style="margin-top:12px"></div>
       <form id="ann-form" style="margin-top:6px">
-        <div class="field"><label class="lb">Enviar para</label>
-          <select class="in" name="audience" id="ann-audience">
-            <option value="todos">Todos os usuários (${aud.todos} recebem)</option>
-            <option value="desenvolvedores">Só desenvolvedores com projeto (${aud.desenvolvedores} recebem)</option>
-          </select></div>
+        <div class="field"><label class="lb">Enviar para</label><div class="info" style="margin:0">Criadores com conta (${aud.criadores} recebem)</div></div>
         <div class="field"><label class="lb">Título *</label>
           <input class="in" name="title" required maxlength="120" placeholder="Ex.: Novidade no MUNDO APP"></div>
         <div class="field"><label class="lb">Texto *</label>
-          <textarea class="in" name="message" required maxlength="1000" placeholder="Escreva o comunicado para os usuários"></textarea></div>
+          <textarea class="in" name="message" required maxlength="1000" placeholder="Escreva o comunicado para os criadores"></textarea></div>
         <div class="field"><label class="lb">Link interno <small>(opcional — ex.: /projeto/nome-do-jogo)</small></label>
           <input class="in" name="link" maxlength="300" placeholder="/projeto/..."></div>
         <button class="btn" type="submit" style="width:100%;padding:15px">Enviar comunicado</button>
@@ -2265,9 +1890,9 @@ function renderAdm() {
       <h2 class="sec">Comunicados enviados (${history.length})</h2>
       ${history.length ? history.map((a) => `
       <div class="adm-card"><b>${esc(a.title)}</b>
-        <span class="status ${a.audience === "desenvolvedores" ? "correction" : "approved"}">${a.audience === "desenvolvedores" ? "Desenvolvedores" : "Todos"}</span>
+        <span class="status ${a.audience === "desenvolvedores" ? "correction" : "approved"}">Criadores</span>
         <div class="info">${esc(a.message)}<br>
-        <span>Enviado em:</span> ${fmtDateTime(a.createdAt)} · <span>Receberam:</span> ${a.recipients} usuário(s)${a.link ? `<br><span>Link:</span> ${esc(a.link)}` : ""}</div>
+        <span>Enviado em:</span> ${fmtDateTime(a.createdAt)} · <span>Receberam:</span> ${a.recipients} criador(es)${a.link ? `<br><span>Link:</span> ${esc(a.link)}` : ""}</div>
       </div>`).join("")
       : `<div class="empty">Nenhum comunicado enviado ainda.</div>`}`;
   } else if (adm.tab === "desenvolvedores") {
@@ -2279,7 +1904,7 @@ function renderAdm() {
       <div class="adm-card"><b>${esc(u.name)}</b> ${u.blocked ? '<span class="status rejected">Bloqueado</span>' : '<span class="status approved">Ativo</span>'}
         <div class="info"><span>E-mail:</span> ${esc(u.email)}<br>
         <span>Conta criada em:</span> ${fmtDate(u.createdAt)} · <span>Projetos:</span> ${u.projectCount}<br>
-        <span>Perfil público:</span> /dev/${esc(u.profileSlug || "")} · <span>Seguidores:</span> ${u.followers || 0}${u.profileHidden ? ' · <b>oculto pela moderação</b>' : ""}</div>
+        <span>Perfil público:</span> /dev/${esc(u.profileSlug || "")}${u.profileHidden ? ' · <b>oculto pela moderação</b>' : ""}</div>
         <div class="adm-btns">
           <a class="btn small ghost" href="/dev/${esc(u.profileSlug || "")}" target="_blank" rel="noopener" style="text-decoration:none">Ver perfil</a>
           <button class="btn small ${u.profileHidden ? "" : "gray"}" data-dev-profile-hide="${esc(u.profileSlug || "")}" data-v="${u.profileHidden ? "show" : "hide"}">${u.profileHidden ? "Reexibir perfil" : "Ocultar perfil"}</button>
@@ -2291,11 +1916,11 @@ function renderAdm() {
       : `<div class="empty">Nenhum desenvolvedor cadastrado ainda. Quando criarem contas, aparecem aqui.</div>`);
   } else if (adm.tab === "ajustes") {
     const s = d.settings;
-    const myProf = d.adminProfile || { displayName: "Daniel", slug: "daniel", links: {}, followers: 0 };
+    const myProf = d.adminProfile || { displayName: "Daniel", slug: "daniel", links: {} };
     main = `
     <div class="adm-card"><b>Meu perfil público 👤</b>
-      <div class="info">Sua página de desenvolvedor no MUNDO APP, com a Raposa Aventureira, a Coroa de Ouro e seus próximos projetos. Quem te seguir é avisado dos seus lançamentos. Compartilhe o link:<br>
-      <b style="word-break:break-all">${esc(location.origin)}/dev/daniel</b> · ${myProf.followers || 0} seguidor(es)</div>
+      <div class="info">Sua página de criador no MUNDO APP, com a Raposa Aventureira, a Coroa de Ouro e seus próximos projetos. Compartilhe o link:<br>
+      <b style="word-break:break-all">${esc(location.origin)}/dev/daniel</b></div>
       <div class="adm-btns">
         <a class="btn small" href="/dev/daniel" target="_blank" rel="noopener" style="text-decoration:none">Ver meu perfil</a>
         <button class="btn small ghost" id="adm-profile-toggle">${adm.profileFormOpen ? "Fechar edição" : "Editar meu perfil"}</button>
@@ -2515,15 +2140,13 @@ function renderAdm() {
   if (annForm) annForm.onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(annForm);
-    const audience = fd.get("audience") === "desenvolvedores" ? "desenvolvedores" : "todos";
     const aud = (adm.data && adm.data.announcementAudience) || {};
-    const count = audience === "desenvolvedores" ? (aud.desenvolvedores || 0) : (aud.todos || 0);
-    const who = audience === "desenvolvedores" ? "desenvolvedores com projeto" : "usuários";
-    if (!confirm(`Enviar este comunicado para ${count} ${who}?\n\n"${fd.get("title")}"\n\nEle aparece na central de notificações de cada um.`)) return;
+    const count = aud.criadores || 0;
+    if (!confirm(`Enviar este comunicado para ${count} criador(es)?\n\n"${fd.get("title")}"\n\nEle aparece nos avisos da Área do criador de cada um.`)) return;
     try {
       const r = await api("/api/admin/announcement", { method: "POST", body: JSON.stringify({
-        title: fd.get("title"), message: fd.get("message"), link: fd.get("link"), audience }) });
-      toast(`Comunicado enviado para ${r.sent} usuário(s)! 📣`);
+        title: fd.get("title"), message: fd.get("message"), link: fd.get("link") }) });
+      toast(`Comunicado enviado para ${r.sent} criador(es)! 📣`);
       await loadAdm();
     } catch (err) {
       $("#ann-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
