@@ -110,7 +110,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null };
+const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, creatorTab: "projetos", performance: null, featuredFor: null, replyFor: null };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -246,8 +246,7 @@ function popularCategories(items) {
 }
 function popularCatsSection(items) {
   // Catálogo completo no Explorar (uma seção só): todas as categorias com
-  // emoji e contagem real; as populares (visualizações/cliques) vêm
-  // primeiro e as vazias ficam apagadas, marcadas "sem itens ainda".
+  // emoji, cor viva e clicáveis, inclusive as que ainda têm zero itens.
   const stats = new Map(popularCategories(items).map((e) => [e.c, e]));
   const catalog = (state.data.categoryCatalog && state.data.categoryCatalog.length)
     ? state.data.categoryCatalog.map((c) => c.name) : state.data.categories;
@@ -257,8 +256,8 @@ function popularCatsSection(items) {
   }).sort((a, b) => (b.n > 0) - (a.n > 0) || b.score - a.score || b.n - a.n || a.idx - b.idx);
   return `<section><div class="wrap"><h2 class="sec">Categorias</h2>
     <p class="sec-sub">Toque numa categoria para ver os projetos. As mais vistas e clicadas aparecem primeiro.</p>
-    <div class="popcats">${entries.map((e) => `<button data-cat="${esc(e.c)}" class="${e.n ? "" : "cat-empty"}"><b>${esc(catLabel(e.c))}</b>
-      <span>${e.n ? `${e.n} ${e.n === 1 ? "projeto" : "projetos"}${e.views || e.clicks ? ` · ${e.views} visualizações · ${e.clicks} cliques` : ""}` : "0 projetos · sem itens ainda"}</span></button>`).join("")}
+    <div class="popcats">${entries.map((e) => `<button data-cat="${esc(e.c)}"><b>${esc(catLabel(e.c))}</b>
+      <span>${e.n} ${e.n === 1 ? "projeto" : "projetos"}${e.views || e.clicks ? ` · ${e.views} visualizações · ${e.clicks} cliques` : ""}</span></button>`).join("")}
     </div></div></section>`;
 }
 function discoverSection(items) {
@@ -516,7 +515,7 @@ function renderPortal() {
         ? items.filter((i) => i.category === state.category) : items;
       main = `<section><div class="wrap"><h2 class="sec">${state.search ? "Resultados da busca" : esc(catLabel(state.category))}</h2>
         ${list.length ? `<div class="list">${list.map(rowCard).join("")}</div>`
-          : `<div class="empty">${state.search ? "Nada encontrado para essa busca." : `Ainda não há itens em <b>${esc(catLabel(state.category))}</b> — sem itens ainda nesta categoria.`}${state.filter === "apps" ? "<br>Os primeiros aplicativos estão chegando — criadores podem enviar o seu na aba Enviar." : ""}</div>`}
+          : `<div class="empty">${state.search ? "Nada encontrado para essa busca." : "Ainda não há projetos nesta categoria."}</div>`}
       </div></section>`;
     } else {
       main = `
@@ -572,7 +571,7 @@ function renderPortal() {
   <div class="sticky-tools"><div class="wrap">${headerTools}</div></div>
   ${state.view === "vitrine" ? `<div class="chips">${cats.map((c) => {
     const n = (c === "Em alta" || c === "Destaques") ? null : (categoryCounts().get(c) || 0);
-    return `<button data-chip="${esc(c)}" class="${state.category === c ? "on" : ""}${n === 0 ? " chip-empty" : ""}"${n === 0 ? ' title="Sem itens ainda"' : ""}>${esc(catLabel(c))}${n != null ? ` <small>${n}</small>` : ""}</button>`;
+    return `<button data-chip="${esc(c)}" class="${state.category === c ? "on" : ""}">${esc(catLabel(c))}${n != null ? ` <small>${n}</small>` : ""}</button>`;
   }).join("")}</div>` : ""}
   <main>${main}</main>
   <nav class="bottom">
@@ -590,6 +589,134 @@ function planPrice(plan) {
   const s = state.data.settings;
   const v = plan === "d7" ? s.price7 : plan === "d30" ? s.price30 : "";
   return v ? (/^r\$/i.test(v) ? v : "R$ " + v) : "valor a combinar";
+}
+
+function creatorTabsHtml() {
+  const tabs = [
+    ["projetos", "Meus Projetos"],
+    ["cadastrar", "Cadastrar Jogo ou App"],
+    ["planos", "Planos e Destaque"],
+    ["desempenho", "Desempenho e Avaliações"],
+    ["perfil", "Perfil público"],
+    ["avisos", `Avisos${state.unread ? ` (${state.unread})` : ""}`],
+  ];
+  return `<div class="creator-tabs" role="tablist" aria-label="Painel do criador">${tabs.map(([k, label]) =>
+    `<button type="button" data-creator-tab="${k}" class="${state.creatorTab === k ? "on" : ""}">${label}</button>`).join("")}</div>`;
+}
+function featuredStatusText(it) {
+  if (it.featuredActive && it.sponsored)
+    return `✅ Destaque pago ativo${it.featuredUntil ? " até " + fmtDate(it.featuredUntil) : ""}.`;
+  if (it.featuredActive && !it.sponsored) return "⭐ Destaque editorial ativo (escolhido pelo Daniel).";
+  if ((it.plan === "d7" || it.plan === "d30") && it.pixConfirmed)
+    return "Pix confirmado pelo Daniel — aguardando entrar no carrossel.";
+  if (it.plan === "d7" || it.plan === "d30")
+    return "⏳ Pedido enviado — aguardando confirmação manual do Pix pelo Daniel.";
+  return "Sem pedido de destaque pago.";
+}
+function renderCreatorPlans() {
+  const s = state.data.settings;
+  const approved = state.myProjects.filter((i) => i.status === "approved" && !i.paused);
+  return `<div data-creator-section="planos" class="${state.creatorTab === "planos" ? "" : "hidden"}">
+    <h2 class="sec">Planos e contratação de destaque</h2>
+    <div class="planos" style="margin-bottom:16px">
+      <div class="plano"><div><b>Base</b><p>Seu projeto entra na vitrine após a aprovação manual do Daniel.</p></div><span class="pr">Grátis</span></div>
+      <div class="plano"><div><b>Destaque 7 dias</b><p>Carrossel de destaques + selo Patrocinado por 7 dias.</p></div><span class="pr">${esc(planPrice("d7"))}</span></div>
+      <div class="plano"><div><b>Destaque 30 dias</b><p>Carrossel de destaques + selo Patrocinado por 30 dias.</p></div><span class="pr">${esc(planPrice("d30"))}</span></div>
+    </div>
+    <div class="note" style="margin-bottom:16px">O destaque é pago via <b>PIX manual</b>, sem cobrança automática.${s.pixKey
+      ? ` Faça o Pix para a chave <b>${esc(s.pixKey)}</b>, envie o pedido abaixo com o comprovante e aguarde o Daniel <b>confirmar manualmente</b> o recebimento.`
+      : " O Daniel confirma o valor e a chave Pix com você pelo contato. O destaque só entra depois da <b>confirmação manual</b> do pagamento."}</div>
+    <h2 class="sec">Pedir destaque para projeto aprovado</h2>
+    ${approved.length ? approved.map((it) => `
+      <div class="adm-card">
+        <div class="rowcard">
+          <img class="ic" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
+          <div class="tt"><b>${esc(it.name)}</b><span>${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
+          ${statusBadge(it)}
+        </div>
+        <div class="info"><span>Plano atual:</span> ${it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base (grátis)"}<br>${featuredStatusText(it)}</div>
+        <div class="adm-btns">
+          <button class="btn small" data-featured-open="${it.id}">${state.featuredFor === it.id ? "Fechar pedido" : "Pedir Destaque 7 ou 30 dias"}</button>
+        </div>
+        ${state.featuredFor === it.id ? `
+        <form class="featured-request-form" data-project-id="${it.id}" style="margin-top:16px">
+          <div id="featured-err-${it.id}"></div>
+          <div class="field"><label class="lb">Plano de destaque</label>
+            <div class="planos">
+              <label class="plano"><input type="radio" name="plan" value="d7" checked><div><b>Destaque 7 dias</b><p>Após confirmação manual do Pix.</p></div><span class="pr">${esc(planPrice("d7"))}</span></label>
+              <label class="plano"><input type="radio" name="plan" value="d30"><div><b>Destaque 30 dias</b><p>Após confirmação manual do Pix.</p></div><span class="pr">${esc(planPrice("d30"))}</span></label>
+            </div></div>
+          <div class="field"><label class="lb">Seu contato <small>(WhatsApp ou e-mail — só o Daniel vê)</small></label>
+            <input class="in" name="contact" maxlength="200" value="${esc(it.contact || state.user.email)}"></div>
+          <div class="field"><label class="lb">Comprovante/link do Pix <small>(só o Daniel vê)</small></label>
+            <input class="in" name="pixProof" maxlength="500" placeholder="Link ou ID do comprovante" value="${esc(it.pixProof || "")}"></div>
+          <button class="btn" type="submit" style="width:100%;padding:15px">Enviar pedido de destaque</button>
+          <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao enviar, o pedido fica <b>aguardando confirmação manual do Pix</b>. Seu projeto continua publicado normalmente.</p>
+        </form>` : ""}
+      </div>`).join("")
+      : `<div class="empty">Você ainda não tem projeto aprovado para destacar.<br>Cadastre um jogo ou app e aguarde a aprovação do Daniel.</div>`}
+    ${state.myProjects.some((i) => i.status !== "approved" || i.paused) ? `
+      <h2 class="sec">Pedidos em projetos ainda não publicados</h2>
+      ${state.myProjects.filter((i) => i.status !== "approved" || i.paused).map((it) => `
+        <div class="adm-card"><b>${esc(it.name)}</b> ${statusBadge(it)}
+          <div class="info"><span>Plano:</span> ${it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base (grátis)"}<br>${featuredStatusText(it)}</div>
+        </div>`).join("")}` : ""}
+  </div>`;
+}
+function renderCreatorPerformance() {
+  const perf = state.performance || { totals: { views: 0, clicks: 0, ratings: 0, comments: 0 }, projects: [] };
+  const t = perf.totals || {};
+  const stat = (label, value) => `<div class="stat"><b>${value || 0}</b><span>${label}</span></div>`;
+  return `<div data-creator-section="desempenho" class="${state.creatorTab === "desempenho" ? "" : "hidden"}">
+    <h2 class="sec">Desempenho e Avaliações</h2>
+    <div class="stats">
+      ${stat("Visualizações", t.views)}
+      ${stat("Cliques em Jogar/Baixar", t.clicks)}
+      ${stat("Avaliações", t.ratings)}
+      ${stat("Comentários", t.comments)}
+    </div>
+    <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin-top:0">Números reais só dos seus projetos. O mesmo aparelho conta uma visualização e um clique por dia em cada projeto; suas próprias visitas não contam.</p>
+    ${perf.projects && perf.projects.length ? perf.projects.map((project) => `
+      <div class="adm-card">
+        <div class="rowcard">
+          <img class="ic" src="${esc(project.cover)}" alt="" onerror="this.src='/icon-192.png'">
+          <div class="tt"><b>${esc(project.name)}</b><span>${esc(catLabel(project.category))} · ${ratingText(project)}</span></div>
+          ${statusBadge(project)}
+        </div>
+        <div class="info"><span>Visualizações:</span> ${project.stats ? project.stats.views : 0} ·
+          <span>Cliques em Jogar/Baixar:</span> ${project.stats ? project.stats.clicks : 0} ·
+          <span>Nota média:</span> ${project.rating && project.rating.count ? String(project.rating.avg).replace(".", ",") + " de 5 (" + project.rating.count + ")" : "ainda sem avaliações"}</div>
+        <h3 style="margin:18px 0 10px;font-size:16px">Comentários deste projeto</h3>
+        ${project.comments && project.comments.length ? project.comments.map((r) => `
+          <article class="comment" style="margin-bottom:12px">
+            <div class="comment-head"><b>${esc(r.name)}</b>${starsRow(r.stars)}
+              ${r.status === "hidden" ? '<span class="status rejected">Oculto pela moderação</span>' : ""}</div>
+            ${r.comment ? `<p>${esc(r.comment)}</p>` : `<p class="no-comment">Avaliou sem comentário.</p>`}
+            <div class="comment-meta">${fmtDateTime(r.createdAt)}${r.edited ? " · editado" : ""}${r.reports ? ` · ${r.reports} denúncia(s)` : ""}</div>
+            ${r.reply ? `<div class="creator-reply">
+              <b>Resposta do criador · ${esc(r.reply.authorName)}</b>
+              ${r.reply.status === "hidden" ? ' <span class="status rejected">Oculta pela moderação</span>' : ""}
+              <p>${esc(r.reply.text)}</p>
+              <small>${fmtDateTime(r.reply.createdAt)}${r.reply.edited ? " · editada em " + fmtDateTime(r.reply.updatedAt) : ""}${r.reply.reports ? ` · ${r.reply.reports} denúncia(s)` : ""}</small>
+            </div>` : ""}
+            ${r.comment && r.status !== "hidden" ? `
+              <div class="adm-btns">
+                <button class="btn small ${r.reply ? "ghost" : ""}" data-reply-open="${r.id}">${state.replyFor === r.id ? "Fechar" : r.reply ? "Editar minha resposta" : "Responder comentário"}</button>
+                ${r.reply ? `<button class="btn small danger" data-reply-delete="${r.id}">Excluir resposta</button>` : ""}
+              </div>
+              ${state.replyFor === r.id ? `
+              <form class="reply-form" data-review-id="${r.id}">
+                <div id="reply-err-${r.id}"></div>
+                <div class="field"><label class="lb">Sua resposta como criador</label>
+                  <textarea class="in" name="text" required maxlength="600" placeholder="Agradeça, explique ou conte a novidade...">${esc(r.reply ? r.reply.text : "")}</textarea></div>
+                <button class="btn" type="submit" style="width:100%;padding:14px">${r.reply ? "Salvar resposta" : "Publicar resposta"}</button>
+                <p style="color:var(--mut);font-size:13px;line-height:1.5">A resposta aparece na página do projeto identificada como do criador. O Daniel pode ocultar ou remover pela moderação.</p>
+              </form>` : ""}` : ""}
+          </article>`).join("")
+          : `<div class="empty">Ainda não há avaliações ou comentários neste projeto.</div>`}
+      </div>`).join("")
+      : `<div class="empty">Você ainda não tem projetos. Cadastre um jogo ou app para acompanhar visualizações, cliques, notas e comentários aqui.</div>`}
+  </div>`;
 }
 function renderConta() {
   if (state.recoveryCode) {
@@ -612,10 +739,14 @@ function renderConta() {
         <b>${esc(state.user.name)}</b>
         <div class="info"><span>Conta de criador:</span> ${esc(state.user.email)}</div>
         <div class="adm-btns">
-          <button class="btn small" id="new-project">+ Adicionar novo projeto</button>
+          <button class="btn small" id="new-project">+ Cadastrar Jogo ou App</button>
           <button class="btn small gray" id="logout-dev">Sair</button>
         </div>
       </div>
+      ${creatorTabsHtml()}
+      ${renderCreatorPlans()}
+      ${renderCreatorPerformance()}
+      <div data-creator-section="perfil" class="${state.creatorTab === "perfil" ? "" : "hidden"}">
       <h2 class="sec">Meu perfil público</h2>
       <div class="disc-card" style="margin-bottom:18px">
         <b>👤 ${esc((state.myProfile && state.myProfile.displayName) || state.user.name)}</b>
@@ -638,6 +769,8 @@ function renderConta() {
           <button class="btn" type="submit" style="padding:13px 22px">Associar</button>
         </form>
       </div>
+      </div>
+      <div data-creator-section="projetos" class="${state.creatorTab === "projetos" ? "" : "hidden"}">
       <h2 class="sec">Resumo dos meus projetos</h2>
       <div class="stats">
         ${stat("Projetos no total", d.total)}
@@ -650,6 +783,8 @@ function renderConta() {
         ${stat("Cliques em Jogar/Abrir/Baixar", d.cliques)}
       </div>
       <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin-top:0">Visualizações e cliques são contados de verdade a partir desta etapa (o mesmo aparelho conta uma vez por dia em cada projeto, e suas próprias visitas não contam).</p>
+      </div>
+      <div data-creator-section="avisos" class="${state.creatorTab === "avisos" ? "" : "hidden"}">
       <h2 class="sec">Avisos${state.unread ? ` (${state.unread} novo${state.unread > 1 ? "s" : ""})` : ""}</h2>
       <div class="disc-card" style="margin-bottom:18px">
         <b>🔔 Avisos do criador</b>
@@ -661,7 +796,9 @@ function renderConta() {
           <button class="btn small" id="open-notif-center">Abrir avisos</button>
         </div>
       </div>
-      <h2 class="sec">Meus jogos e aplicativos</h2>
+      </div>
+      <div data-creator-section="projetos" class="${state.creatorTab === "projetos" ? "" : "hidden"}">
+      <h2 class="sec">Meus Projetos</h2>
       ${list.length ? list.map((it) => `
         <div class="adm-card">
           <div class="rowcard">
@@ -700,11 +837,12 @@ function renderConta() {
               : `<div class="hist-item">Nenhum evento registrado ainda. Envios, edições e decisões do Daniel aparecem aqui com data.</div>`}
           </div>` : ""}
         </div>`).join("")
-        : `<div class="empty">Você ainda não enviou nenhum projeto.<br>Toque em <b>Adicionar novo projeto</b> para começar.</div>`}
+        : `<div class="empty">Você ainda não enviou nenhum projeto.<br>Toque em <b>Cadastrar Jogo ou App</b> para começar.</div>`}
+      </div>
     </div></section>`;
   }
   const mode = state.authMode;
-  const tabs = [["login", "Entrar"], ["register", "Criar conta grátis"], ["recover", "Esqueci a senha"]];
+  const tabs = [["register", "Criar conta de criador"], ["login", "Entrar na minha conta"], ["recover", "Esqueci a senha"]];
   let form = "";
   if (mode === "register") {
     form = `<form id="auth-form" data-mode="register">
@@ -731,8 +869,8 @@ function renderConta() {
     </form>`;
   }
   return `<section><div class="wrap">
-    <h2 class="sec">Área do criador</h2>
-    <p style="color:var(--mut);line-height:1.55;margin-top:0">Visitante não precisa de conta para usar a loja. Esta área é só para <b>criadores</b>: enviar e gerenciar jogos e aplicativos, editar o perfil público e ver avisos dos próprios projetos.</p>
+    <h2 class="sec">${mode === "login" ? "Entrar na minha conta" : mode === "recover" ? "Recuperar minha conta" : "Criar conta de criador"}</h2>
+    <p style="color:var(--mut);line-height:1.55;margin-top:0">Você é criador de jogos ou aplicativos? Dentro da conta você cadastra projetos, pede destaque e acompanha avaliações. Visitante não precisa de conta para usar a loja.</p>
     <div class="seg" style="margin:0 0 18px">${tabs.map(([k, label]) =>
       `<button type="button" data-authmode="${k}" class="${mode === k ? "on" : ""}">${label}</button>`).join("")}</div>
     <div id="auth-err"></div>
@@ -741,9 +879,10 @@ function renderConta() {
 }
 
 async function loadMyProjects() {
-  if (!state.user) { state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; return; }
+  if (!state.user) { state.myProjects = []; state.dashboard = null; state.performance = null; state.notifications = []; state.unread = 0; return; }
   const r = await api("/api/dev/projects");
   state.myProjects = r.projects;
+  state.performance = r.performance || null;
   state.myProfile = r.profile || null;
   state.dashboard = r.dashboard || null;
   state.notifications = r.notifications || [];
@@ -751,24 +890,41 @@ async function loadMyProjects() {
 }
 
 function renderEnviar() {
-  // Envio direto: dá para enviar sem conta e associar depois com o código
-  // de associação (conta é só de criador; visitante nunca precisa de login).
+  // Porta de entrada do criador: visitante não vê formulário aberto.
+  // O cadastro de jogo/app só existe dentro da conta do criador.
+  if (!state.user && !state.editing) {
+    return `<section><div class="wrap">
+      <div class="creator-gate">
+        <div class="gate-icon" aria-hidden="true">🎮</div>
+        <h2>Você é criador de jogos ou aplicativos?</h2>
+        <p>Crie sua conta de criador para cadastrar seu jogo ou aplicativo, acompanhar a aprovação, pedir destaque e responder avaliações. Visitante não precisa de conta para jogar e explorar a loja.</p>
+        <div class="gate-actions">
+          <button class="btn" id="go-register" type="button">Criar conta de criador</button>
+          <button class="btn ghost" id="go-login" type="button">Entrar na minha conta</button>
+        </div>
+      </div>
+      <details class="more-options" style="margin-top:26px">
+        <summary>Já enviou um projeto antes e guardou o código?</summary>
+        <div class="more-body">
+          <p style="color:var(--mut);line-height:1.55;margin-top:0">Envios antigos sem conta continuam valendo. Consulte o andamento aqui e, depois de criar/entrar na sua conta, associe o projeto com o código no painel para não perder nada.</p>
+          ${trackBoxHtml()}
+        </div>
+      </details>
+    </div></section>`;
+  }
   if (state.submittedClaim) {
     const c = state.submittedClaim;
     return `<section><div class="wrap">
       <h2 class="sec">Projeto enviado! 🎉</h2>
-      <div class="ok-note"><b>${esc(c.name)}</b> entrou como <b>Pendente</b> e aparece na vitrine depois da aprovação manual do Daniel.</div>
-      <p style="color:var(--mut);line-height:1.55">Guarde seu <b>código privado de acompanhamento</b>: ele aparece só agora e é só seu. Com ele você consulta o andamento do envio (pendente, aprovado, recusado ou em correção) na aba Enviar, sem precisar de conta${state.user ? "" : ", e também associa o projeto à sua conta de criador depois"}. Não compartilhe o código com ninguém.</p>
+      <div class="ok-note"><b>${esc(c.name)}</b> entrou em <b>análise</b> como <b>Pendente</b>. Assim que o administrador aprovar, ele aparecerá na tela inicial do MUNDO APP.</div>
+      <p style="color:var(--mut);line-height:1.55">Acompanhe o andamento em <b>Meus Projetos</b>, dentro da sua conta. Guarde também seu <b>código privado de acompanhamento</b> — ele aparece só agora, é só seu e não deve ser compartilhado.</p>
       <div class="code-box" id="claim-code">${esc(c.code)}</div>
       <button class="btn ghost" id="copy-claim" style="width:100%;padding:14px;margin-bottom:10px">Copiar código de acompanhamento</button>
-      ${state.user
-        ? `<button class="btn" id="go-login" style="width:100%;padding:15px">Acompanhar na Área do criador</button>`
-        : `<button class="btn" id="go-register" style="width:100%;padding:15px">Criar conta de criador grátis</button>
-      <button class="btn ghost" id="go-login" style="width:100%;padding:15px;margin-top:10px">Já tenho conta — Área do criador</button>`}
-      <button class="btn gray" id="send-another" style="width:100%;padding:14px;margin-top:10px">Enviar outro projeto</button>
+      <button class="btn" id="go-my-projects" style="width:100%;padding:15px">Ver em Meus Projetos</button>
+      <button class="btn gray" id="send-another" style="width:100%;padding:14px;margin-top:10px">Cadastrar outro projeto</button>
     </div></section>`;
   }
-  return renderProjectForm(state.editing) + (state.editing ? "" : trackBoxHtml());
+  return renderProjectForm(state.editing);
 }
 function trackBoxHtml() {
   const r = state.trackResult;
@@ -778,7 +934,7 @@ function trackBoxHtml() {
     rejected: "❌ Recusado nesta análise.",
     changes_requested: "✏️ Em correção — o Daniel pediu ajustes antes de aprovar.",
   }[r.status] || esc(r.status)) : "";
-  return `<section><div class="wrap"><div class="track-box">
+  return `<div class="track-box">
     <b>Acompanhar meu envio</b>
     <p>Enviou um projeto e guardou o <b>código privado de acompanhamento</b>? Cole aqui para ver só o andamento do seu envio. Ninguém vê dados ou envios de outra pessoa.</p>
     <div id="track-err">${state.trackError ? `<div class="err">${esc(state.trackError)}</div>` : ""}</div>
@@ -790,7 +946,7 @@ function trackBoxHtml() {
     ${r ? `<div class="ok-note" style="margin-top:14px"><b>${esc(r.name)}</b><br>${statusTxt}
       ${r.reason ? `<br><b>Motivo:</b> ${esc(r.reason)}` : ""}
       ${r.updatedAt ? `<br><small>Última atualização: ${esc(fmtDateTime(r.updatedAt))}</small>` : ""}</div>` : ""}
-  </div></div></section>`;
+  </div>`;
 }
 
 function renderProjectForm(it) {
@@ -799,7 +955,7 @@ function renderProjectForm(it) {
   const sel = (a, b) => a === b ? " selected" : "";
   const type = v.type || "jogo", priceType = v.priceType || "gratis", plan = v.plan || "base";
   return `<section><div class="wrap">
-    <h2 class="sec">${it ? "Editar projeto" : "Enviar jogo ou aplicativo"}</h2>
+    <h2 class="sec">${it ? "Editar projeto" : "Cadastrar Jogo ou App"}</h2>
     <p style="color:var(--mut);line-height:1.55;margin-top:0">${it
       ? (it.status === "approved"
         ? "Ao salvar, o projeto <b>volta para Pendente</b> e sai da vitrine até o Daniel aprovar de novo."
@@ -808,7 +964,7 @@ function renderProjectForm(it) {
           : "Salve as correções. O projeto continua aguardando a análise do Daniel.")
       : state.user
         ? "Preencha o essencial e envie — extras ficam em <b>Mais opções</b>. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação manual do Daniel."
-        : "Envie direto, sem conta. Seu item entra como <b>Pendente</b> para aprovação manual do Daniel e você recebe um <b>código privado de acompanhamento</b> para consultar o andamento e ligar o projeto à sua conta de criador depois. Já tem conta? <button type=\"button\" class=\"creator-access\" id=\"go-login\">Entrar na Área do criador</button>"} Contato e comprovante ficam só no painel dele, nunca públicos.</p>
+        : "Preencha o essencial e envie — extras ficam em <b>Mais opções</b>. Seu item entra como <b>Pendente</b>, passa pela análise do administrador e aparece na tela inicial depois da aprovação."} Contato e comprovante ficam só no painel dele, nunca públicos.</p>
     ${it && it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
       ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}" style="margin-bottom:16px"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que o Daniel pediu para corrigir"}:</b><br>${esc(it.decision.reason)}</div>` : ""}
     <div id="send-err"></div>
@@ -956,7 +1112,13 @@ function renderReviewsSection(it) {
           ? ` · <span>Denúncia enviada ✓</span>`
           : ` · <button type="button" class="link-btn" data-report-review="${r.id}">Denunciar</button>`) : ""}
       </div>
-      ${state.reportFor === r.id ? `<form class="report-review-form" data-review-id="${r.id}">
+      ${r.reply ? `<div class="creator-reply">
+        <b>Resposta do criador · ${esc(r.reply.authorName)}</b>
+        <p>${esc(r.reply.text)}</p>
+        <small>${fmtDateTime(r.reply.createdAt)}${r.reply.edited ? " · editada em " + fmtDateTime(r.reply.updatedAt) : ""}
+          ${r.reply.reportedByMe ? " · Denúncia enviada ✓" : ` · <button type="button" class="link-btn" data-report-reply="${r.id}">Denunciar resposta</button>`}</small>
+      </div>` : ""}
+      ${state.reportFor === r.id || state.reportFor === r.id + ":reply" ? `<form class="report-review-form" data-review-id="${r.id}" data-target="${state.reportFor === r.id + ":reply" ? "reply" : "comment"}">
         <div class="field"><label class="lb">Motivo da denúncia</label>
           <select class="in" name="reason">
             <option>Ofensivo ou xingamento</option><option>Spam ou propaganda</option>
@@ -1074,7 +1236,7 @@ async function afterAuth() {
 function bindPortal() {
   const creatorAccess = $("#creator-access");
   if (creatorAccess) creatorAccess.onclick = async () => {
-    state.view = "conta"; state.detail = null; state.devProfile = null; state.devUnavailable = false;
+    state.view = state.user ? "conta" : "enviar"; state.detail = null; state.devProfile = null; state.devUnavailable = false;
     if (location.pathname !== "/") history.pushState({}, "", "/");
     window.scrollTo(0, 0);
     if (state.user) { try { await loadMyProjects(); await loadNotifications(); } catch (e) {} }
@@ -1084,6 +1246,79 @@ function bindPortal() {
   if (goReg) goReg.onclick = () => { state.authMode = "register"; state.view = "conta"; renderPortal(); };
   if (goLogin) goLogin.onclick = () => { state.authMode = "login"; state.view = "conta"; renderPortal(); };
   document.querySelectorAll("[data-authmode]").forEach((b) => b.onclick = () => { state.authMode = b.dataset.authmode; renderPortal(); });
+  const goMyProjects = $("#go-my-projects");
+  if (goMyProjects) goMyProjects.onclick = async () => {
+    state.submittedClaim = null; state.creatorTab = "projetos"; state.view = "conta";
+    await loadMyProjects().catch(() => {}); window.scrollTo(0, 0); renderPortal();
+  };
+  document.querySelectorAll("[data-creator-tab]").forEach((b) => b.onclick = async () => {
+    const tab = b.dataset.creatorTab;
+    if (tab === "cadastrar") {
+      state.editing = null; state.submittedClaim = null; state.view = "enviar";
+      window.scrollTo(0, 0); renderPortal(); return;
+    }
+    state.creatorTab = tab;
+    if (tab === "desempenho" || tab === "planos" || tab === "projetos") {
+      try { await loadMyProjects(); } catch (e) {}
+    }
+    renderPortal();
+  });
+  document.querySelectorAll("[data-featured-open]").forEach((b) => b.onclick = () => {
+    state.featuredFor = state.featuredFor === b.dataset.featuredOpen ? null : b.dataset.featuredOpen;
+    renderPortal();
+  });
+  document.querySelectorAll(".featured-request-form").forEach((form) => form.onsubmit = async (e) => {
+    e.preventDefault();
+    const id = form.dataset.projectId;
+    const fd = new FormData(form);
+    const errBox = document.getElementById("featured-err-" + id);
+    const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
+    try {
+      await api("/api/dev/project/featured-request", { method: "POST", body: JSON.stringify({
+        id, plan: fd.get("plan"), contact: fd.get("contact"), pixProof: fd.get("pixProof"),
+      }) });
+      state.featuredFor = null;
+      await loadMyProjects().catch(() => {});
+      toast("Pedido de destaque enviado! Aguardando confirmação manual do Pix pelo Daniel.");
+      renderPortal();
+    } catch (err) {
+      if (errBox) errBox.innerHTML = `<div class="err">${esc(err.message)}</div>`;
+      btn.disabled = false;
+    }
+  });
+  document.querySelectorAll("[data-reply-open]").forEach((b) => b.onclick = () => {
+    state.replyFor = state.replyFor === b.dataset.replyOpen ? null : b.dataset.replyOpen;
+    renderPortal();
+  });
+  document.querySelectorAll(".reply-form").forEach((form) => form.onsubmit = async (e) => {
+    e.preventDefault();
+    const reviewId = form.dataset.reviewId;
+    const fd = new FormData(form);
+    const errBox = document.getElementById("reply-err-" + reviewId);
+    const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
+    try {
+      await api("/api/dev/review/reply", { method: "POST", body: JSON.stringify({
+        reviewId, text: fd.get("text"),
+      }) });
+      state.replyFor = null;
+      await loadMyProjects().catch(() => {});
+      toast("Resposta publicada na página do projeto.");
+      renderPortal();
+    } catch (err) {
+      if (errBox) errBox.innerHTML = `<div class="err">${esc(err.message)}</div>`;
+      btn.disabled = false;
+    }
+  });
+  document.querySelectorAll("[data-reply-delete]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Excluir sua resposta a este comentário?")) return;
+    try {
+      await api("/api/dev/review/reply/delete", { method: "POST", body: JSON.stringify({ reviewId: b.dataset.replyDelete }) });
+      state.replyFor = null;
+      await loadMyProjects().catch(() => {});
+      toast("Resposta excluída.");
+      renderPortal();
+    } catch (err) { toast(err.message); }
+  });
   const authForm = $("#auth-form");
   if (authForm) authForm.onsubmit = async (e) => {
     e.preventDefault();
@@ -1096,6 +1331,8 @@ function bindPortal() {
     try {
       const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify(payload) });
       state.user = r.user;
+      state.creatorTab = "projetos";
+      state.view = "conta";
       await afterAuth();
       if (r.recoveryCode) state.recoveryCode = r.recoveryCode;
       toast(state.pendingClaimCode
@@ -1151,7 +1388,7 @@ function bindPortal() {
   const logoutDev = $("#logout-dev");
   if (logoutDev) logoutDev.onclick = async () => {
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
-    state.user = null; state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.view = "vitrine";
+    state.user = null; state.myProjects = []; state.dashboard = null; state.performance = null; state.notifications = []; state.unread = 0; state.creatorTab = "projetos"; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.view = "vitrine";
     state.myProfile = null; state.profileFormOpen = false;
     toast("Você saiu da sua conta.");
     renderPortal();
@@ -1390,6 +1627,9 @@ function bindPortal() {
   document.querySelectorAll("[data-report-review]").forEach((b) => b.onclick = () => {
     state.reportFor = b.dataset.reportReview; rerenderDetail();
   });
+  document.querySelectorAll("[data-report-reply]").forEach((b) => b.onclick = () => {
+    state.reportFor = b.dataset.reportReply + ":reply"; rerenderDetail();
+  });
   document.querySelectorAll("[data-report-cancel]").forEach((b) => b.onclick = () => {
     state.reportFor = null; rerenderDetail();
   });
@@ -1398,7 +1638,7 @@ function bindPortal() {
     const fd = new FormData(f);
     try {
       await api("/api/review/report", { method: "POST", body: JSON.stringify({
-        reviewId: f.dataset.reviewId, reason: fd.get("reason"), device: deviceId(),
+        reviewId: f.dataset.reviewId, target: f.dataset.target || "comment", reason: fd.get("reason"), device: deviceId(),
         name: localStorage.getItem("mundo_review_name") || "" }) });
       state.reportFor = null;
       toast("Denúncia enviada. O Daniel vai analisar o comentário.");
@@ -1642,6 +1882,22 @@ function admReviewCard(r, showProject) {
     ${r.comment ? `<p class="desc" style="margin:10px 0 0">${esc(r.comment)}</p>` : `<p style="color:var(--mut);margin:10px 0 0">Avaliação sem comentário.</p>`}
     ${r.reports.length ? `<div class="decision-box"><b>Denúncias:</b>${r.reports.map((x) =>
       `<br>• ${esc(x.reason)}${x.userName ? " — por " + esc(x.userName) : ""} (${fmtDateTime(x.createdAt)})`).join("")}</div>` : ""}
+    ${r.reply ? `<div class="creator-reply">
+      <b>Resposta do criador · ${esc(r.reply.authorName)}</b>
+      ${r.reply.status === "hidden" ? ' <span class="status rejected">Oculta</span>' : ' <span class="status approved">Visível</span>'}
+      ${r.reply.reports && r.reply.reports.length ? ` <span class="status pending">${r.reply.reports.length} denúncia(s)</span>` : ""}
+      <p>${esc(r.reply.text)}</p>
+      <small>${fmtDateTime(r.reply.createdAt)}${r.reply.edited ? " · editada em " + fmtDateTime(r.reply.updatedAt) : ""}</small>
+      ${r.reply.reports && r.reply.reports.length ? `<div class="decision-box"><b>Denúncias da resposta:</b>${r.reply.reports.map((x) =>
+        `<br>• ${esc(x.reason)}${x.userName ? " — por " + esc(x.userName) : ""} (${fmtDateTime(x.createdAt)})`).join("")}</div>` : ""}
+      <div class="adm-btns">
+        ${r.reply.status === "hidden"
+          ? `<button class="btn small" data-review-mod="showReply" data-review-id="${r.id}">Reexibir resposta</button>`
+          : `<button class="btn small warn" data-review-mod="hideReply" data-review-id="${r.id}">Ocultar resposta</button>`}
+        ${r.reply.reports && r.reply.reports.length && r.reply.status !== "hidden" ? `<button class="btn small ghost" data-review-mod="dismissReplyReports" data-review-id="${r.id}">Descartar denúncias da resposta</button>` : ""}
+        <button class="btn small danger" data-review-mod="removeReply" data-review-id="${r.id}">Remover resposta</button>
+      </div>
+    </div>` : ""}
     <div class="adm-btns">
       ${hidden
         ? `<button class="btn small" data-review-mod="show" data-review-id="${r.id}">Reexibir comentário</button>`
@@ -1983,7 +2239,7 @@ function renderAdm() {
       : `<div class="empty">Nenhum reporte. Quando alguém reportar um link quebrado, aparece aqui.</div>`;
   } else if (adm.tab === "comentarios") {
     const reviews = d.reviewsDetail || [];
-    const denunciados = reviews.filter((r) => r.reports.length && r.status !== "hidden");
+    const denunciados = reviews.filter((r) => (r.reports.length && r.status !== "hidden") || (r.reply && r.reply.reports && r.reply.reports.length && r.reply.status !== "hidden"));
     main = `<div class="adm-card"><b>Moderação de comentários</b>
       <div class="info">Comentários denunciados aparecem primeiro. <b>Ocultar</b> tira o comentário da página e da média (o autor pode corrigir o texto pelo mesmo aparelho para republicar). <b>Remover</b> apaga a avaliação de vez. Só você modera.</div></div>`
       + (denunciados.length ? `<h2 class="sec">Denunciados (${denunciados.length})</h2>` + denunciados.map((r) => admReviewCard(r, true)).join("") : "")

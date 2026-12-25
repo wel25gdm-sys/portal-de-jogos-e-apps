@@ -4,14 +4,24 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
-- Vitrine com busca, filtro Tudo/Jogos/Apps, categorias, carrossel de
-  destaques, Em alta, Patrocinados e Radar de Vagas de Destaque.
-- Conta gratuita de desenvolvedor (nome, e-mail e senha) com área
-  individual: enviar jogo/app (Base, Destaque 7 ou 30 dias via Pix, entra
-  como Pendente), acompanhar status e editar/excluir só os próprios
-  projetos. Edição de projeto aprovado volta para Pendente. Recuperação de
-  senha por código mostrado uma vez no cadastro (o ADM também gera código).
-  Visitantes usam a vitrine sem cadastro.
+- Vitrine com busca, filtro Tudo/Jogos/Apps, 16 categorias com emojis
+  (todas vivas e clicáveis, inclusive vazias), carrossel de destaques com
+  imagem preenchendo 100% do card, Novidades, Em alta e Patrocinados.
+- Porta de entrada do criador: Enviar/Sou criador mostra primeiro a tela
+  "Você é criador de jogos ou aplicativos?" (Criar conta de criador /
+  Entrar na minha conta). Formulário só dentro da conta; envio anônimo
+  novo não existe (API responde 401). Envios antigos sem conta podem ser
+  associados pelo código dentro da conta.
+- Conta gratuita de criador (nome, e-mail e senha) com painel completo e
+  isolado: Meus Projetos (status sincronizado com o ADM, editar/excluir só
+  os próprios, histórico), Cadastrar Jogo ou App nas 16 categorias,
+  Planos e Destaque 7/30 dias via Pix manual (no cadastro ou para projeto
+  já aprovado, aguardando confirmação manual do ADM) e Desempenho e
+  Avaliações (visualizações, cliques, nota e comentários próprios, com
+  resposta do criador editável/excluível e moderação no ADM). Edição de
+  projeto aprovado volta para Pendente. Recuperação de senha por código
+  mostrado uma vez no cadastro (o ADM também gera código). Visitantes usam
+  a vitrine sem cadastro, sem biblioteca pessoal.
 - Painel ADM só pelo endereço separado `/?adm=1` (ou `/adm`), acesso
   exclusivo do Daniel (e-mail fixo + senha dele; desenvolvedor/visitante
   não entra). Controle total: painel inicial com números reais, busca,

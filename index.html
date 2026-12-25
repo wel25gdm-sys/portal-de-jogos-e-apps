@@ -62,7 +62,6 @@
   .chips button{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:600;color:var(--ink)}
   .chips button.on{background:var(--blue);border-color:var(--blue);color:#fff}
   .chips button small{font-size:11px;font-weight:800;opacity:.75}
-  .chips button.chip-empty{color:var(--mut);background:#f8fafc}
   /* Seções */
   section{margin-top:22px}
   h2.sec{font-size:19px;margin:0 0 12px}
@@ -70,8 +69,8 @@
   .carousel::-webkit-scrollbar{display:none}
   .feat{flex:0 0 min(calc(100% - 10px),540px);scroll-snap-align:start}
   .feat .rowcard{padding:12px 4px 4px}
-  .feat .banner{position:relative;border-radius:18px;overflow:hidden;background:var(--soft);cursor:pointer}
-  .feat .banner img{width:100%;height:clamp(138px,40vw,190px);object-fit:contain;display:block;background:#0b1e4b}
+  .feat .banner{position:relative;width:100%;border-radius:18px;overflow:hidden;background:var(--soft);cursor:pointer}
+  .feat .banner img{width:100%;height:clamp(138px,40vw,190px);object-fit:cover;object-position:center;display:block;background:#0b1e4b}
   .feat .tag{position:absolute;top:10px;left:10px;background:var(--green);color:#fff;font-size:11px;font-weight:800;letter-spacing:.4px;padding:5px 10px;border-radius:999px}
   .feat .tag.paid{background:var(--yellow);color:#4a3200}
   .rowcard{display:grid;grid-template-columns:52px minmax(0,1fr) auto;column-gap:10px;row-gap:4px;align-items:center;padding:12px 2px;max-width:100%}
@@ -309,7 +308,21 @@
   .popcats button{border:1px solid var(--line);background:#fff;border-radius:16px;padding:16px 14px;text-align:left;color:var(--ink)}
   .popcats b{display:block;font-size:15.5px}
   .popcats span{display:block;color:var(--mut);font-size:12.5px;margin-top:4px;line-height:1.45}
-  .popcats button.cat-empty{opacity:.62;background:#f8fafc}
+  .creator-gate{max-width:560px;margin:8px auto 0;text-align:center}
+  .creator-gate .gate-icon{font-size:52px;line-height:1;margin:18px 0 10px}
+  .creator-gate h2{font-size:25px;line-height:1.25;margin:0 0 10px}
+  .creator-gate p{color:var(--mut);font-size:15.5px;line-height:1.6;margin:0 auto 22px;max-width:470px}
+  .creator-gate .gate-actions{display:grid;gap:12px}
+  .creator-gate .gate-actions .btn{width:100%;padding:16px;font-size:16.5px}
+  .creator-tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 14px;scrollbar-width:none}
+  .creator-tabs::-webkit-scrollbar{display:none}
+  .creator-tabs button{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:10px 16px;font-weight:800;font-size:14px;color:var(--ink)}
+  .creator-tabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+  .creator-reply{margin-top:12px;margin-left:18px;border-left:4px solid var(--yellow);background:#fffbeb;border-radius:0 14px 14px 0;padding:12px 14px}
+  .creator-reply b{font-size:14.5px}
+  .creator-reply p{margin:6px 0 0;line-height:1.55;font-size:14.5px;white-space:pre-wrap;word-break:break-word}
+  .creator-reply small{display:block;margin-top:7px;color:var(--mut);font-size:12.5px;font-weight:600}
+  .reply-form{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
   .hidden{display:none!important}
   @media(min-width:720px){.feat{flex-basis:540px}}
   /* Avisos do criador (sino só na Área do criador) */
@@ -365,6 +378,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=22"></script>
+<script src="/app.js?v=23"></script>
 </body>
 </html>

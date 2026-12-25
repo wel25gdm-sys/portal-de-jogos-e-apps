@@ -353,6 +353,15 @@ function reviewIsMine(r, user, deviceHash) {
     (deviceHash && r.deviceHash === deviceHash));
 }
 function publicReview(r, user, deviceHash) {
+  const reply = r.reply && r.reply.text && r.reply.status !== "hidden" ? {
+    text: r.reply.text,
+    authorName: r.reply.authorName || "Criador",
+    createdAt: r.reply.createdAt,
+    updatedAt: r.reply.updatedAt || r.reply.createdAt,
+    edited: !!r.reply.edited,
+    reportedByMe: (r.reply.reports || []).some((x) =>
+      (user && x.userId === user.id) || (deviceHash && x.deviceHash === deviceHash)),
+  } : null;
   return {
     id: r.id, itemId: r.itemId, name: r.userName || "Visitante do MUNDO APP",
     stars: r.stars, comment: r.comment || "",
@@ -361,6 +370,7 @@ function publicReview(r, user, deviceHash) {
     mine: reviewIsMine(r, user, deviceHash),
     reportedByMe: (r.reports || []).some((x) =>
       (user && x.userId === user.id) || (deviceHash && x.deviceHash === deviceHash)),
+    reply,
   };
 }
 // ---------- Etapa 10: Central de Notificações Inteligentes ----------
@@ -486,7 +496,7 @@ function recentStatsOf(id, now) {
   return { views, clicks };
 }
 function publicItem(it, now) {
-  const { contact, pixProof, ownerId, history, decision, everPublished, publishedVersion, claimHash, claimSalt, ...pub } = it;
+  const { contact, pixProof, ownerId, history, decision, everPublished, publishedVersion, claimHash, claimSalt, featuredRequest, ...pub } = it;
   const embed = videoEmbed(it.video);
   const publishedAt = publishedAtOf(it);
   const dev = devInfoOf(it);
@@ -1332,10 +1342,47 @@ const server = http.createServer(async (req, res) => {
         visualizacoes: projects.reduce((a, i) => a + i.stats.views, 0),
         cliques: projects.reduce((a, i) => a + i.stats.clicks, 0),
       };
+      // Desempenho e avaliações: só números e comentários dos projetos
+      // deste criador. Nome de quem avaliou aparece; e-mail/aparelho, nunca.
+      const performanceProjects = projects.map((project) => {
+        const comments = (data.reviews || [])
+          .filter((r) => r.itemId === project.id)
+          .slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+          .map((r) => ({
+            id: r.id, itemId: r.itemId, itemName: project.name,
+            name: r.userName || "Visitante do MUNDO APP",
+            stars: r.stars, comment: r.comment || "",
+            status: r.status || "visible", edited: !!r.edited,
+            createdAt: r.createdAt, updatedAt: r.updatedAt || r.createdAt,
+            reports: (r.reports || []).length,
+            reply: r.reply && r.reply.text ? {
+              text: r.reply.text, authorName: r.reply.authorName || user.name,
+              status: r.reply.status || "visible", edited: !!r.reply.edited,
+              createdAt: r.reply.createdAt, updatedAt: r.reply.updatedAt || r.reply.createdAt,
+              reports: (r.reply.reports || []).length,
+            } : null,
+          }));
+        return {
+          id: project.id, name: project.name, cover: project.cover,
+          type: project.type, category: project.category, status: project.status,
+          paused: !!project.paused, stats: project.stats, rating: project.rating,
+          comments,
+        };
+      });
+      const performance = {
+        totals: {
+          views: dashboard.visualizacoes,
+          clicks: dashboard.cliques,
+          ratings: performanceProjects.reduce((a, p) => a + (p.rating.count || 0), 0),
+          comments: performanceProjects.reduce((a, p) =>
+            a + p.comments.filter((c) => c.comment && c.status !== "hidden").length, 0),
+        },
+        projects: performanceProjects,
+      };
       // Mesmos registros da central do sino (etapa 10), sem cópia.
       const notifications = data.notifications.filter((n) => n.userId === user.id)
         .slice().reverse().slice(0, 50).map(publicNotification);
-      return sendJson(res, 200, { user: publicUser(user), projects, dashboard, notifications,
+      return sendJson(res, 200, { user: publicUser(user), projects, dashboard, performance, notifications,
         profile: profileOf(user),
         unread: unreadCountOf(user.id) });
     }
@@ -1383,6 +1430,98 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, backToPending: wasApproved, resubmitted: resubmitting, project: (() => { const { claimHash, claimSalt, ...own } = it; return { ...own, stats: statsOf(it.id), featuredActive: featuredActive(it, now), rating: ratingOf(it.id) }; })() });
     }
 
+    // Pedir Destaque 7/30 dias para projeto próprio já aprovado. Não
+    // despublica o projeto: o pedido fica aguardando o Pix ser confirmado
+    // manualmente pelo ADM, que ativa a validade no painel dele.
+    if (p === "/api/dev/project/featured-request" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Entre na sua conta de criador para pedir destaque." });
+      const b = await readBody(req);
+      const idx = data.items.findIndex((i) => i.id === b.id);
+      const current = allItems().find((i) => i.id === b.id);
+      if (!current) return sendJson(res, 404, { error: "Projeto não encontrado." });
+      if (current.ownerId !== user.id || idx < 0)
+        return sendJson(res, 403, { error: "Você só pode pedir destaque para os seus próprios projetos." });
+      if (current.status !== "approved" || current.paused)
+        return sendJson(res, 400, { error: "Só projeto aprovado e publicado pode pedir destaque. Aguarde a aprovação do Daniel." });
+      const plan = ["d7", "d30"].includes(b.plan) ? b.plan : "";
+      if (!plan) return sendJson(res, 400, { error: "Escolha Destaque 7 dias ou Destaque 30 dias." });
+      if (current.sponsored && featuredActive(current, now))
+        return sendJson(res, 409, { error: "Este projeto já está em destaque pago ativo. Quando a validade acabar, você pode pedir de novo." });
+      const contact = clean(b.contact, 200) || current.contact || user.email;
+      const pixProof = clean(b.pixProof, 500);
+      const it = {
+        ...current, plan, contact, pixProof,
+        pixConfirmed: false,
+        featuredRequest: {
+          plan, status: "aguardando_confirmacao_pix",
+          requestedAt: now.toISOString(),
+        },
+        updatedAt: now.toISOString(),
+      };
+      addHistory(it, "destaque_pedido",
+        `Pedido de Destaque ${plan === "d30" ? "30" : "7"} dias enviado. Aguardando confirmação manual do Pix pelo Daniel.`,
+        "desenvolvedor");
+      data.items[idx] = it;
+      await save();
+      const { claimHash, claimSalt, ...own } = it;
+      return sendJson(res, 200, { ok: true,
+        project: { ...own, stats: statsOf(it.id), featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
+    }
+
+    // Responder comentário de um projeto próprio. A resposta aparece na
+    // página pública identificada como do criador; editar/excluir é só do
+    // dono, e o ADM continua podendo ocultar/remover pela moderação.
+    if ((p === "/api/dev/review/reply" || p === "/api/dev/review/reply/delete") && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Entre na sua conta de criador para responder comentários." });
+      const b = await readBody(req);
+      const review = (data.reviews || []).find((r) => r.id === b.reviewId);
+      if (!review) return sendJson(res, 404, { error: "Comentário não encontrado." });
+      const item = allItems().find((i) => i.id === review.itemId);
+      if (!item || item.ownerId !== user.id)
+        return sendJson(res, 403, { error: "Você só pode responder comentários dos seus próprios projetos." });
+      if (p.endsWith("/delete")) {
+        if (!review.reply) return sendJson(res, 404, { error: "Este comentário ainda não tem resposta sua." });
+        delete review.reply;
+        await save();
+        return sendJson(res, 200, { ok: true });
+      }
+      if (!review.comment)
+        return sendJson(res, 400, { error: "Esta avaliação não tem comentário para responder." });
+      if (review.status === "hidden")
+        return sendJson(res, 400, { error: "Este comentário está oculto pela moderação e não pode receber resposta agora." });
+      const text = clean(b.text, 600);
+      if (text.length < 2) return sendJson(res, 400, { error: "Escreva sua resposta ao comentário." });
+      if (typeof b.text === "string" && b.text.length > 600)
+        return sendJson(res, 400, { error: "A resposta pode ter no máximo 600 caracteres." });
+      const links = (text.match(/https?:\/\//gi) || []).length;
+      if (links > 1) return sendJson(res, 400, { error: "Use no máximo um link na resposta." });
+      const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+      const key = "reply:" + user.id + ":" + ip;
+      const tries = (loginTries.get(key) || []).filter((t) => Date.now() - t < 60 * 60 * 1000);
+      const isEdit = !!(review.reply && review.reply.text);
+      if (!isEdit && tries.length >= 30)
+        return sendJson(res, 429, { error: "Você respondeu muitos comentários seguidos. Aguarde um pouco." });
+      if (review.reply && review.reply.status === "hidden" && text === review.reply.text)
+        return sendJson(res, 400, { error: "Sua resposta foi ocultada pela moderação. Edite o texto para republicar." });
+      const changed = !review.reply || review.reply.text !== text;
+      review.reply = {
+        text, authorId: user.id, authorName: user.name,
+        status: "visible", edited: isEdit && changed,
+        reports: changed ? [] : ((review.reply && review.reply.reports) || []),
+        createdAt: (review.reply && review.reply.createdAt) || now.toISOString(),
+        updatedAt: now.toISOString(),
+      };
+      if (!isEdit) { tries.push(Date.now()); loginTries.set(key, tries); }
+      await save();
+      return sendJson(res, 200, { ok: true, reply: {
+        text: review.reply.text, authorName: review.reply.authorName,
+        status: review.reply.status, edited: review.reply.edited,
+        createdAt: review.reply.createdAt, updatedAt: review.reply.updatedAt,
+      } });
+    }
+
     // Associar projeto enviado sem conta: o código de associação (mostrado
     // uma única vez no envio, guardado só como hash) liga o projeto à conta
     // de criador logada. Sem o código, ninguém assume projeto alheio.
@@ -1413,11 +1552,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/api/submit" && req.method === "POST") {
-      // Envio direto, com ou sem conta de criador (visitante/jogador nunca
-      // tem conta). Sem conta, o projeto nasce Pendente com dono "guest" e
-      // um código de associação para ligar à conta depois. Aprovação é
-      // sempre manual do ADM; destaque pago só após Pix confirmado por ele.
+      // Formulário só dentro da conta do criador: visitante não envia.
+      // Envios antigos sem conta continuam existindo e podem ser associados
+      // pelo código; nenhum envio anônimo novo é aceito. Aprovação é sempre
+      // manual do ADM; destaque pago só após Pix confirmado por ele.
       const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Crie sua conta de criador ou entre na sua conta para enviar um jogo ou aplicativo." });
       const b = await readBody(req);
       if (clean(b.website, 100)) return sendJson(res, 400, { error: "Envio recusado. Tente de novo." });
       const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
@@ -1434,7 +1574,7 @@ const server = http.createServer(async (req, res) => {
       if (!fields.gallery.length) fields.gallery = [fields.cover];
       const item = {
         id: "item-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
-        ...fields, ownerId: user ? user.id : "guest",
+        ...fields, ownerId: user.id,
         status: "pending", paused: false, featured: false, featuredUntil: null,
         sponsored: false, pixConfirmed: false, tested: false,
         decision: null, history: [], createdAt: now.toISOString(), updatedAt: now.toISOString(),
@@ -1447,7 +1587,7 @@ const server = http.createServer(async (req, res) => {
       const claimCode = `MP-${pick()}-${pick()}-${pick()}`;
       item.claimSalt = crypto.randomBytes(16).toString("hex");
       item.claimHash = hashPass(claimCode, item.claimSalt);
-      addHistory(item, "enviado", `Projeto enviado para aprovação (versão ${item.version}).`, user ? "desenvolvedor" : "criador sem conta");
+      addHistory(item, "enviado", `Projeto enviado para aprovação (versão ${item.version}).`, "desenvolvedor");
       data.items.push(item);
       tries.push(Date.now()); loginTries.set(key, tries);
       await save();
@@ -1606,15 +1746,22 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: "Não consegui identificar este aparelho para registrar a denúncia. Recarregue a página e tente de novo." });
       const review = (data.reviews || []).find((r) => r.id === b.reviewId && r.status !== "hidden");
       if (!review) return sendJson(res, 404, { error: "Comentário não encontrado." });
-      if (reviewIsMine(review, user, deviceHash))
+      const targetReply = b.target === "reply";
+      if (targetReply && (!review.reply || !review.reply.text || review.reply.status === "hidden"))
+        return sendJson(res, 404, { error: "Resposta não encontrada." });
+      if (!targetReply && reviewIsMine(review, user, deviceHash))
         return sendJson(res, 400, { error: "Você não pode denunciar o seu próprio comentário. Edite ou exclua sua avaliação." });
+      if (targetReply && user && review.reply.authorId === user.id)
+        return sendJson(res, 400, { error: "Você não pode denunciar a sua própria resposta. Edite ou exclua a resposta no seu painel." });
       const reasons = ["Ofensivo ou xingamento", "Spam ou propaganda", "Informação falsa", "Conteúdo impróprio", "Outro motivo"];
       const reason = reasons.includes(b.reason) ? b.reason : clean(b.reason, 200);
       if (!reason) return sendJson(res, 400, { error: "Escolha o motivo da denúncia." });
-      if (!Array.isArray(review.reports)) review.reports = [];
-      if (review.reports.some((x) => (user && x.userId === user.id) || x.deviceHash === deviceHash))
-        return sendJson(res, 400, { error: "Você já denunciou este comentário. O Daniel vai analisar." });
-      review.reports.push({ userId: user ? user.id : null, deviceHash,
+      const reports = targetReply
+        ? (Array.isArray(review.reply.reports) ? review.reply.reports : (review.reply.reports = []))
+        : (Array.isArray(review.reports) ? review.reports : (review.reports = []));
+      if (reports.some((x) => (user && x.userId === user.id) || x.deviceHash === deviceHash))
+        return sendJson(res, 400, { error: "Você já denunciou este conteúdo. O Daniel vai analisar." });
+      reports.push({ userId: user ? user.id : null, deviceHash,
         userName: user ? user.name : (clean(b.name, 40) || "Visitante"),
         reason, createdAt: now.toISOString() });
       await save();
@@ -1714,13 +1861,22 @@ const server = http.createServer(async (req, res) => {
             stars: r.stars, comment: r.comment || "", status: r.status || "visible",
             edited: !!r.edited, createdAt: r.createdAt, updatedAt: r.updatedAt || r.createdAt,
             reports: (r.reports || []).map((x) => ({ userName: x.userName || "", reason: x.reason, createdAt: x.createdAt })),
+            reply: r.reply && r.reply.text ? {
+              text: r.reply.text, authorName: r.reply.authorName || "Criador",
+              status: r.reply.status || "visible", edited: !!r.reply.edited,
+              createdAt: r.reply.createdAt, updatedAt: r.reply.updatedAt || r.reply.createdAt,
+              reports: (r.reply.reports || []).map((x) => ({ userName: x.userName || "", reason: x.reason, createdAt: x.createdAt })),
+              moderation: r.reply.moderation || null,
+            } : null,
             moderation: r.moderation || null,
           };
         }).sort((a, b) =>
-          (b.reports.length - a.reports.length) ||
+          ((b.reports.length + ((b.reply && b.reply.reports.length) || 0)) -
+           (a.reports.length + ((a.reply && a.reply.reports.length) || 0))) ||
           String(b.createdAt).localeCompare(String(a.createdAt)));
         const visibleReviewsTotal = (data.reviews || []).filter((r) => r.status !== "hidden").length;
-        const openReports = (data.reviews || []).reduce((a, r) => a + (r.reports || []).length, 0);
+        const openReports = (data.reviews || []).reduce((a, r) =>
+          a + (r.reports || []).length + ((r.reply && r.reply.reports && r.reply.reports.length) || 0), 0);
         const stats = {
           total: items.length,
           pendentes: items.filter((i) => i.status === "pending").length,
@@ -1781,6 +1937,7 @@ const server = http.createServer(async (req, res) => {
             const dias = it.plan === "d30" ? 30 : 7;
             it.sponsored = true; it.featured = false;
             it.featuredUntil = new Date(Date.now() + dias * 86400000).toISOString();
+            if (it.featuredRequest) it.featuredRequest = { ...it.featuredRequest, status: "ativo", confirmedAt: now.toISOString() };
           }
         } else if (action === "reject") {
           it.status = "rejected"; it.paused = false;
@@ -1799,12 +1956,22 @@ const server = http.createServer(async (req, res) => {
             it.publishedVersion = it.version || "1.0.0";
           }
         }
-        else if (action === "confirmPix") it.pixConfirmed = true;
+        else if (action === "confirmPix") {
+          it.pixConfirmed = true;
+          if (it.status === "approved" && !it.paused && it.plan !== "base") {
+            const dias = it.plan === "d30" ? 30 : 7;
+            it.sponsored = true; it.featured = false;
+            it.featuredUntil = new Date(Date.now() + dias * 86400000).toISOString();
+            if (it.featuredRequest) it.featuredRequest = { ...it.featuredRequest, status: "ativo", confirmedAt: now.toISOString() };
+          }
+        }
         else if (action === "feature7" || action === "feature30") {
           if (!it.pixConfirmed && b.pixConfirmed !== true)
             return sendJson(res, 400, { error: "Confirme o Pix recebido antes de destacar." });
           it.pixConfirmed = true; it.sponsored = true; it.featured = false;
+          it.plan = action === "feature30" ? "d30" : "d7";
           it.featuredUntil = new Date(Date.now() + (action === "feature30" ? 30 : 7) * 86400000).toISOString();
+          if (it.featuredRequest) it.featuredRequest = { ...it.featuredRequest, plan: it.plan, status: "ativo", confirmedAt: now.toISOString() };
         } else if (action === "featureEditorial") { it.featured = true; it.sponsored = false; it.featuredUntil = null; }
         else if (action === "unfeature") { it.featured = false; it.sponsored = false; it.featuredUntil = null; }
         else if (action === "tested") it.tested = b.value === true;
@@ -1964,6 +2131,30 @@ const server = http.createServer(async (req, res) => {
         if (idx < 0) return sendJson(res, 404, { error: "Comentário não encontrado." });
         const review = data.reviews[idx];
         const item = allItems().find((i) => i.id === review.itemId) || { id: review.itemId, name: review.itemId };
+        if (["hideReply", "showReply", "dismissReplyReports", "removeReply"].includes(b.action)) {
+          if (!review.reply || !review.reply.text)
+            return sendJson(res, 404, { error: "Resposta não encontrada." });
+          if (b.action === "hideReply") {
+            review.reply.status = "hidden";
+            review.reply.moderation = { action: "hidden", at: now.toISOString(), by: "administrador" };
+            notifyUser(review.reply.authorId, item, "resposta_oculta", "Resposta ocultada pela moderação",
+              `Sua resposta a um comentário de "${item.name}" foi ocultada pelo Daniel. Edite o texto no seu painel para republicar, ou exclua a resposta.`);
+          } else if (b.action === "showReply") {
+            review.reply.status = "visible";
+            review.reply.reports = [];
+            review.reply.moderation = { action: "shown", at: now.toISOString(), by: "administrador" };
+          } else if (b.action === "dismissReplyReports") {
+            review.reply.reports = [];
+            review.reply.moderation = { action: "reports_dismissed", at: now.toISOString(), by: "administrador" };
+          } else {
+            const authorId = review.reply.authorId;
+            delete review.reply;
+            notifyUser(authorId, item, "resposta_removida", "Resposta removida pela moderação",
+              `Sua resposta a um comentário de "${item.name}" foi removida pelo Daniel.`);
+          }
+          await save();
+          return sendJson(res, 200, { ok: true, rating: ratingOf(review.itemId) });
+        }
         if (b.action === "hide") {
           review.status = "hidden";
           review.moderation = { action: "hidden", at: now.toISOString(), by: "administrador" };
