@@ -1,1 +1,17 @@
-{"description":"MUNDO APP, criado por Daniel: um universo de jogos e aplicativos. Descubra. Jogue. Explore.","engines":{"node":">=18"},"license":"UNLICENSED","main":"server.js","name":"portal-de-jogos-e-apps","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
+{
+  "description": "MUNDO APP, criado por Daniel: um universo de jogos e aplicativos. Descubra. Jogue. Explore.",
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "main": "server.js",
+  "name": "portal-de-jogos-e-apps",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "version": "1.0.0",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

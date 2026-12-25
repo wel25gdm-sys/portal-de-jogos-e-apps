@@ -817,7 +817,7 @@ function renderAdm() {
       <div class="adm-btns"><button class="btn small" id="install-adm">Instalar painel ADM</button></div>
       <div class="info"><span>Se não abrir a instalação:</span> no Chrome, toque nos <b>três pontinhos</b> → <b>Adicionar à tela inicial</b>.</div></div>
     <div class="adm-card"><b>Backup dos dados</b>
-      <div class="info">Envios, avaliações, reportes, ajustes e sua senha ficam salvos neste servidor grátis. <b>Se o servidor reiniciar, esses dados podem se apagar</b> (os jogos do catálogo inicial nunca somem). Baixe o backup de vez em quando e guarde no celular; para voltar, restaure o arquivo aqui.</div>
+      <div class="info">Envios, contas, avaliações, reportes, ajustes e sua senha ficam salvos no <b>banco permanente</b> do MUNDO APP e não se apagam quando o servidor reinicia. O backup é uma proteção extra: baixe de vez em quando e guarde no celular.</div>
       <div class="adm-btns">
         <a class="btn small" href="/api/admin/backup" download style="text-decoration:none">Baixar backup</a>
         <label class="btn small ghost" style="display:inline-block">Restaurar backup<input type="file" id="restore-file" accept="application/json" class="hidden"></label>
@@ -1018,8 +1018,8 @@ function renderLock(status) {
       : "Entre com seu e-mail e a senha do painel para controlar o MUNDO APP."}</p>
     <div id="lock-err"></div>
     <form id="lock-form">
-      <div class="field"><label class="lb">E-mail do administrador</label>
-        <input class="in" name="email" type="email" autocomplete="username" value="${esc(status.email)}" required></div>
+      <div class="field"><label class="lb">E-mail</label>
+        <input class="in" name="email" type="email" autocomplete="username" placeholder="Seu e-mail" required></div>
       ${passField(setup ? "Crie sua senha" : "Senha", "password", `autocomplete="${setup ? "new-password" : "current-password"}" required placeholder="${setup ? "Pelo menos 6 caracteres" : "Sua senha do painel"}"`)}
       ${setup ? passField("Repita a senha", "password2", 'autocomplete="new-password" required') : ""}
       <p class="sub" style="margin:-6px 0 16px;font-size:13.5px">Toque no olhinho para ver a senha e conferir se está certa. Só você, Daniel, tem acesso a este painel.</p>

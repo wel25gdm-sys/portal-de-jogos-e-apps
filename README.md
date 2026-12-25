@@ -21,9 +21,13 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
   backup/restaurar, trocar senha e botão Instalar painel ADM.
 - Olhinho mostrar/ocultar em todos os campos de senha (ADM e contas).
 - Catálogo inicial (Raposa Aventureira e Coroa de Ouro) permanente no código.
-- Contas/envios/avaliações/reportes/ajustes/senhas (só hash) em `data.json` no servidor, com
-  backup exportável/importável no ADM. No plano grátis da Render, um
-  reinício pode apagar o arquivo — por isso o backup existe.
+- Contas/envios/avaliações/reportes/ajustes/senha ADM (só hash) e segredo de
+  sessão em Postgres permanente (Neon grátis) via variável `DATABASE_URL`,
+  sobrevivendo a deploys/reinícios da Render. Sem `DATABASE_URL` (local/
+  testes), usa `data.json`. Backup exportável/importável no ADM continua
+  como proteção extra. A senha do ADM é criada uma única vez; depois, a
+  tela do painel é só login (e-mail vazio + senha com olhinho), sem expor
+  o e-mail do administrador.
 - Capa de compartilhamento 1200x630 e ícones derivados da imagem de
   referência oficial do Daniel por `gerar-capa.py`, embutidos
   em base64 em `cover.js`; ícones em `icons.js`.
@@ -31,7 +35,7 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 ## Rodar
 
 ```bash
-npm start   # sem dependências, só Node >= 18
+npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
 ```
 
 ## Render (plano Free)
@@ -39,4 +43,5 @@ npm start   # sem dependências, só Node >= 18
 - Web Service, repositório `wel25gdm-sys/portal-de-jogos-e-apps`, branch `main`
 - Build Command: `npm install`
 - Start Command: `npm start`
-- Sem variáveis de ambiente; a porta vem de `process.env.PORT`.
+- Variável de ambiente `DATABASE_URL` com a connection string do Neon
+  (segredo: só na Render, nunca no código/repo/chat). Porta via `PORT`.

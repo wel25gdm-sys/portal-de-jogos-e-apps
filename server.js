@@ -1,9 +1,10 @@
 // MUNDO APP — criado por Daniel.
 // Loja web estilo Play Store morando no endereço próprio do Daniel.
-// Sem dependências: só Node. Catálogo inicial (seed) permanente no código;
-// envios/avaliações/reportes/ajustes/senha em data.json no servidor, com
-// backup exportável/importável no ADM (o plano grátis pode apagar o arquivo
-// num reinício — por isso o backup existe e isso é avisado no painel).
+// Catálogo inicial (seed) permanente no código. Com DATABASE_URL (Neon),
+// contas/projetos/avaliações/reportes/ajustes/senha ADM (hash) e segredo de
+// sessão ficam em Postgres permanente e sobrevivem a deploys/reinícios.
+// Sem DATABASE_URL (uso local/testes), cai para data.json. Backup do ADM
+// continua exportável/importável como proteção extra.
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -15,7 +16,8 @@ const logoBase64 = require("./logo");
 const TITLE = "MUNDO APP";
 const DESC = "Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.";
 const ADMIN_EMAIL = "wel.25gdm@gmail.com";
-const DATA_FILE = path.join(__dirname, "data.json");
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
+const DATABASE_URL = process.env.DATABASE_URL || "";
 // Endereços públicos oficiais: o atual e o curto. Atrás do endereço curto,
 // o proxy manda x-forwarded-host; só hosts desta lista viram OG/canonical,
 // para ninguém forjar a prévia com um host qualquer.
@@ -108,24 +110,77 @@ function defaultData() {
     secret: crypto.randomBytes(32).toString("hex"),
   };
 }
+function normalizeData(raw) {
+  const base = defaultData();
+  const out = Object.assign(base, raw && typeof raw === "object" ? raw : {});
+  out.settings = Object.assign(defaultData().settings, (raw && raw.settings) || {});
+  out.admin = Object.assign(defaultData().admin, (raw && raw.admin) || {});
+  if (!Array.isArray(out.users)) out.users = [];
+  if (!Array.isArray(out.items)) out.items = [];
+  if (!Array.isArray(out.reports)) out.reports = [];
+  if (!out.ratings || typeof out.ratings !== "object" || Array.isArray(out.ratings)) out.ratings = {};
+  if (!out.secret) out.secret = base.secret;
+  return out;
+}
 let data = defaultData();
-try {
-  const raw = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
-  data = Object.assign(defaultData(), raw);
-  data.settings = Object.assign(defaultData().settings, raw.settings || {});
-  data.admin = Object.assign(defaultData().admin, raw.admin || {});
-  if (!Array.isArray(data.users)) data.users = [];
-  if (!Array.isArray(data.items)) data.items = [];
-  if (!Array.isArray(data.reports)) data.reports = [];
-} catch (e) { /* primeiro uso: começa do zero */ }
+try { data = normalizeData(JSON.parse(fs.readFileSync(DATA_FILE, "utf8"))); }
+catch (e) { /* primeiro uso local: começa do zero */ }
 
-let saveTimer = null;
+// Postgres permanente (Neon) quando DATABASE_URL existe. O estado inteiro
+// (itens, usuários, avaliações, reportes, ajustes, admin e secret) fica em
+// uma linha JSONB: mesmo formato do backup/data.json, sem duplicar o seed.
+let dbPool = null;
+let saveQueue = Promise.resolve();
+async function initStorage() {
+  if (!DATABASE_URL) return "data.json";
+  const { Pool } = require("pg");
+  const localDb = /@(localhost|127\.0\.0\.1)(:|\/)/.test(DATABASE_URL) || /sslmode=disable/.test(DATABASE_URL);
+  dbPool = new Pool({
+    connectionString: DATABASE_URL,
+    max: 3,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 15000,
+    ssl: localDb ? false : { rejectUnauthorized: false },
+  });
+  await dbPool.query(`CREATE TABLE IF NOT EXISTS mundo_app_state (
+    id SMALLINT PRIMARY KEY CHECK (id = 1),
+    data JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  const found = await dbPool.query("SELECT data FROM mundo_app_state WHERE id = 1");
+  if (found.rows.length) {
+    data = normalizeData(found.rows[0].data);
+  } else {
+    // Primeira vez no banco: migra o que houver no data.json atual (ou o
+    // estado inicial) sem apagar nada; o seed continua só no código.
+    await dbPool.query(
+      "INSERT INTO mundo_app_state (id, data) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING",
+      [JSON.stringify(data)]
+    );
+    const migrated = await dbPool.query("SELECT data FROM mundo_app_state WHERE id = 1");
+    if (migrated.rows.length) data = normalizeData(migrated.rows[0].data);
+  }
+  return "postgres";
+}
 function save() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 1)); }
-    catch (e) { console.error("Falha ao salvar data.json:", e.message); }
-  }, 150);
+  const snapshot = JSON.stringify(data);
+  const write = async () => {
+    if (dbPool) {
+      await dbPool.query(
+        `INSERT INTO mundo_app_state (id, data, updated_at) VALUES (1, $1::jsonb, now())
+         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+        [snapshot]
+      );
+    } else {
+      const tmp = DATA_FILE + ".tmp";
+      fs.writeFileSync(tmp, JSON.stringify(JSON.parse(snapshot), null, 1));
+      fs.renameSync(tmp, DATA_FILE);
+    }
+  };
+  // Fila serial: uma escrita nunca atropela a outra; quem chama aguarda a
+  // confirmação antes de responder (ex.: senha criada = senha gravada).
+  saveQueue = saveQueue.then(write, write);
+  return saveQueue;
 }
 
 function allItems() {
@@ -336,7 +391,7 @@ const server = http.createServer(async (req, res) => {
       };
       user.passHash = hashPass(pass, user.salt);
       const recoveryCode = newRecoveryCode(user);
-      data.users.push(user); save();
+      data.users.push(user); await save();
       setDevCookie(req, res, user);
       return sendJson(res, 200, { ok: true, user: publicUser(user), recoveryCode });
     }
@@ -376,7 +431,7 @@ const server = http.createServer(async (req, res) => {
       user.passHash = hashPass(pass, user.salt);
       user.sessionVersion = (user.sessionVersion || 0) + 1;
       const recoveryCode = newRecoveryCode(user);
-      save();
+      await save();
       setDevCookie(req, res, user);
       return sendJson(res, 200, { ok: true, user: publicUser(user), recoveryCode });
     }
@@ -419,7 +474,7 @@ const server = http.createServer(async (req, res) => {
       if (current.ownerId !== user.id || idx < 0)
         return sendJson(res, 403, { error: "Você só pode gerenciar os seus próprios projetos." });
       if (p.endsWith("delete")) {
-        data.items.splice(idx, 1); save();
+        data.items.splice(idx, 1); await save();
         return sendJson(res, 200, { ok: true });
       }
       const fields = projectFields(b, user);
@@ -434,7 +489,7 @@ const server = http.createServer(async (req, res) => {
         it.status = "pending"; it.paused = false;
         it.featured = false; it.sponsored = false; it.featuredUntil = null;
       }
-      data.items[idx] = it; save();
+      data.items[idx] = it; await save();
       return sendJson(res, 200, { ok: true, backToPending: wasApproved, project: { ...it, featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
     }
 
@@ -453,7 +508,7 @@ const server = http.createServer(async (req, res) => {
         sponsored: false, pixConfirmed: false, tested: false,
         createdAt: now.toISOString(),
       };
-      data.items.push(item); save();
+      data.items.push(item); await save();
       return sendJson(res, 200, { ok: true, id: item.id });
     }
 
@@ -464,7 +519,7 @@ const server = http.createServer(async (req, res) => {
       const item = allItems().find((i) => i.id === b.id && i.status === "approved" && !i.paused);
       if (!item || !device || stars < 1 || stars > 5) return sendJson(res, 400, { error: "Avaliação inválida." });
       data.ratings[item.id] = data.ratings[item.id] || {};
-      data.ratings[item.id][device] = stars; save();
+      data.ratings[item.id][device] = stars; await save();
       return sendJson(res, 200, { ok: true, rating: ratingOf(item.id) });
     }
 
@@ -477,13 +532,13 @@ const server = http.createServer(async (req, res) => {
         reason: clean(b.reason, 500), contact: clean(b.contact, 200),
         status: "aberto", createdAt: now.toISOString(),
       });
-      save();
+      await save();
       return sendJson(res, 200, { ok: true });
     }
 
     // ----- ADM -----
     if (p === "/api/admin/status" && req.method === "GET") {
-      return sendJson(res, 200, { hasPassword: !!data.admin.passHash, logged: isAdmin(req), email: ADMIN_EMAIL });
+      return sendJson(res, 200, { hasPassword: !!data.admin.passHash, logged: isAdmin(req) });
     }
     if ((p === "/api/admin/setup" || p === "/api/admin/login") && req.method === "POST") {
       const b = await readBody(req);
@@ -497,7 +552,7 @@ const server = http.createServer(async (req, res) => {
         if (!emailOk) return sendJson(res, 400, { error: "E-mail de administrador incorreto." });
         if (pass.length < 6) return sendJson(res, 400, { error: "Crie uma senha com pelo menos 6 caracteres." });
         data.admin.salt = crypto.randomBytes(16).toString("hex");
-        data.admin.passHash = hashPass(pass, data.admin.salt); save();
+        data.admin.passHash = hashPass(pass, data.admin.salt); await save();
       } else {
         const ok = emailOk && data.admin.passHash &&
           crypto.timingSafeEqual(Buffer.from(hashPass(pass, data.admin.salt)), Buffer.from(data.admin.passHash));
@@ -613,23 +668,23 @@ const server = http.createServer(async (req, res) => {
           Object.assign(it, f, { updatedAt: now.toISOString() });
         } else if (action === "clearRatings") {
           delete data.ratings[it.id];
-          save(); return sendJson(res, 200, { ok: true });
+          await save(); return sendJson(res, 200, { ok: true });
         } else if (action === "deleteRating") {
           if (data.ratings[it.id]) {
             delete data.ratings[it.id][clean(b.device, 80)];
             if (!Object.keys(data.ratings[it.id]).length) delete data.ratings[it.id];
           }
-          save(); return sendJson(res, 200, { ok: true });
+          await save(); return sendJson(res, 200, { ok: true });
         } else if (action === "delete") {
           data.items = data.items.filter((i) => i.id !== it.id);
           if (SEED.some((s) => s.id === it.id))
             data.items.push({ ...it, status: "rejected", paused: true, featured: false, sponsored: false });
-          save(); return sendJson(res, 200, { ok: true });
+          await save(); return sendJson(res, 200, { ok: true });
         } else return sendJson(res, 400, { error: "Ação desconhecida." });
 
         const idx = data.items.findIndex((i) => i.id === it.id);
         if (idx >= 0) data.items[idx] = it; else data.items.push(it);
-        save();
+        await save();
         return sendJson(res, 200, { ok: true, item: { ...it, featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
       }
 
@@ -638,7 +693,7 @@ const server = http.createServer(async (req, res) => {
         const user = data.users.find((u) => u.id === b.id);
         if (!user) return sendJson(res, 404, { error: "Desenvolvedor não encontrado." });
         if (b.action === "recovery") {
-          const recoveryCode = newRecoveryCode(user); save();
+          const recoveryCode = newRecoveryCode(user); await save();
           return sendJson(res, 200, { ok: true, recoveryCode, name: user.name, email: user.email });
         }
         if (b.action === "delete") {
@@ -653,13 +708,13 @@ const server = http.createServer(async (req, res) => {
             for (const it of mine) it.ownerId = "admin";
           }
           data.users = data.users.filter((u) => u.id !== user.id);
-          save();
+          await save();
           return sendJson(res, 200, { ok: true, projects: mine.length, mode: b.mode === "deleteProjects" ? "deleteProjects" : "keepProjects" });
         }
         if (b.action === "block" || b.action === "unblock") {
           user.blocked = b.action === "block";
           user.sessionVersion = (user.sessionVersion || 0) + 1;
-          save();
+          await save();
           return sendJson(res, 200, { ok: true, blocked: user.blocked });
         }
         return sendJson(res, 400, { error: "Ação desconhecida." });
@@ -672,7 +727,7 @@ const server = http.createServer(async (req, res) => {
         data.settings.pixKey = clean(b.pixKey, 200);
         const vagas = Math.round(Number(b.vagas));
         if (vagas >= 1 && vagas <= 50) data.settings.vagas = vagas;
-        save();
+        await save();
         return sendJson(res, 200, { ok: true, settings: data.settings });
       }
 
@@ -681,7 +736,7 @@ const server = http.createServer(async (req, res) => {
         const rep = data.reports.find((r) => r.id === b.id);
         if (!rep) return sendJson(res, 404, { error: "Reporte não encontrado." });
         rep.status = b.status === "resolvido" ? "resolvido" : "aberto";
-        save();
+        await save();
         return sendJson(res, 200, { ok: true });
       }
 
@@ -692,7 +747,7 @@ const server = http.createServer(async (req, res) => {
         data.admin.salt = crypto.randomBytes(16).toString("hex");
         data.admin.passHash = hashPass(pass, data.admin.salt);
         data.admin.sessionVersion = (data.admin.sessionVersion || 0) + 1;
-        save();
+        await save();
         setAdminCookie(req, res);
         return sendJson(res, 200, { ok: true });
       }
@@ -708,13 +763,9 @@ const server = http.createServer(async (req, res) => {
         if (!incoming || !Array.isArray(incoming.items))
           return sendJson(res, 400, { error: "Arquivo de backup inválido." });
         const secret = data.secret;
-        data = Object.assign(defaultData(), incoming);
+        data = normalizeData(incoming);
         data.secret = secret;
-        data.settings = Object.assign(defaultData().settings, incoming.settings || {});
-        data.admin = Object.assign(defaultData().admin, incoming.admin || {});
-        if (!Array.isArray(data.users)) data.users = [];
-        if (!Array.isArray(data.reports)) data.reports = [];
-        save();
+        await save();
         return sendJson(res, 200, { ok: true });
       }
       return sendJson(res, 404, { error: "Rota não encontrada." });
@@ -735,4 +786,18 @@ const server = http.createServer(async (req, res) => {
 });
 
 const port = process.env.PORT || 3000;
-server.listen(port, () => console.log(`${TITLE} ouvindo na porta ${port}`));
+initStorage()
+  .then((mode) => server.listen(port, () => console.log(`${TITLE} ouvindo na porta ${port} (armazenamento: ${mode})`)))
+  .catch((e) => {
+    // Com DATABASE_URL configurada, nunca servir com armazenamento temporário
+    // por engano: isso apagaria a senha/contas no próximo reinício.
+    console.error("Falha ao abrir o banco permanente:", e.message);
+    process.exit(1);
+  });
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.on(signal, async () => {
+    server.close();
+    try { await saveQueue; if (dbPool) await dbPool.end(); } catch (e) { /* encerrando */ }
+    process.exit(0);
+  });
+}
