@@ -41,6 +41,7 @@ const SEED = [
     type: "jogo",
     name: "Raposa Aventureira",
     creator: "Daniel",
+    ownerId: "admin",
     category: "Aventura",
     desc: "15 fases em 5 mundos, voo, chefões, medalhas, várias raposas jogáveis, modo online e Infinito. Direto no celular, sem baixar nada.",
     cover: "https://jogo-raposinha.onrender.com/og-cover.jpg",
@@ -66,6 +67,7 @@ const SEED = [
     type: "jogo",
     name: "Coroa de Ouro — Reino dos Tesouros",
     creator: "Daniel",
+    ownerId: "admin",
     category: "Quebra-cabeças",
     desc: "Combine gemas, faça combos explosivos, enfrente Guardiões chefão, use a Carta Real e reconstrua o reino. 120 fases para desafiar os amigos.",
     cover: "https://coroa-de-ouro.onrender.com/assets/capa-oficial-v25.jpg",
@@ -98,6 +100,7 @@ const CATEGORIES = [
 function defaultData() {
   return {
     items: [], // envios e edições (itens com id do seed substituem o seed)
+    users: [], // contas de desenvolvedores (senha e código só como hash)
     ratings: {}, // itemId -> { deviceId: estrelas }
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
@@ -111,6 +114,9 @@ try {
   data = Object.assign(defaultData(), raw);
   data.settings = Object.assign(defaultData().settings, raw.settings || {});
   data.admin = Object.assign(defaultData().admin, raw.admin || {});
+  if (!Array.isArray(data.users)) data.users = [];
+  if (!Array.isArray(data.items)) data.items = [];
+  if (!Array.isArray(data.reports)) data.reports = [];
 } catch (e) { /* primeiro uso: começa do zero */ }
 
 let saveTimer = null;
@@ -124,7 +130,11 @@ function save() {
 
 function allItems() {
   const byId = new Map(SEED.map((i) => [i.id, { ...i }]));
-  for (const it of data.items) byId.set(it.id, { ...(byId.get(it.id) || {}), ...it });
+  for (const it of data.items) {
+    const merged = { ...(byId.get(it.id) || {}), ...it };
+    if (!merged.ownerId) merged.ownerId = "admin";
+    byId.set(it.id, merged);
+  }
   return [...byId.values()];
 }
 function featuredActive(it, now) {
@@ -139,30 +149,72 @@ function ratingOf(id) {
   return { avg: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, count: vals.length };
 }
 function publicItem(it, now) {
-  const { contact, pixProof, ...pub } = it;
+  const { contact, pixProof, ownerId, ...pub } = it;
   return { ...pub, featuredActive: featuredActive(it, now), rating: ratingOf(it.id) };
 }
 
-// ---------- Autenticação ADM ----------
+// ---------- Autenticação (ADM e desenvolvedores, sessões separadas) ----------
 function hashPass(pass, salt) {
   return crypto.scryptSync(pass, salt, 64).toString("hex");
 }
-function sessionToken() {
-  const exp = Date.now() + 1000 * 60 * 60 * 24 * 30;
-  const body = Buffer.from(JSON.stringify({ exp })).toString("base64url");
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || "")), bb = Buffer.from(String(b || ""));
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+function signToken(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const sig = crypto.createHmac("sha256", data.secret).update(body).digest("base64url");
   return `${body}.${sig}`;
 }
-function isAdmin(req) {
-  const cookie = req.headers.cookie || "";
-  const m = cookie.match(/(?:^|;\s*)portal_adm=([^;]+)/);
-  if (!m) return false;
-  const [body, sig] = decodeURIComponent(m[1]).split(".");
-  if (!body || !sig) return false;
+function readToken(raw) {
+  if (!raw) return null;
+  const [body, sig] = decodeURIComponent(raw).split(".");
+  if (!body || !sig) return null;
   const expect = crypto.createHmac("sha256", data.secret).update(body).digest("base64url");
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expect))) return false;
-  try { return JSON.parse(Buffer.from(body, "base64url").toString()).exp > Date.now(); }
-  catch (e) { return false; }
+  if (!safeEqual(sig, expect)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString());
+    return payload.exp > Date.now() ? payload : null;
+  } catch (e) { return null; }
+}
+function cookieValue(req, name) {
+  const m = (req.headers.cookie || "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
+  return m ? m[1] : null;
+}
+function sessionToken() {
+  return signToken({ scope: "admin", exp: Date.now() + 1000 * 60 * 60 * 24 * 30 });
+}
+function isAdmin(req) {
+  const payload = readToken(cookieValue(req, "portal_adm"));
+  return !!payload && payload.scope === "admin";
+}
+// Contas de desenvolvedor: papel fixo criado no servidor, nunca vindo do cliente.
+const normEmail = (v) => String(v == null ? "" : v).trim().toLowerCase().slice(0, 120);
+const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v || "");
+function publicUser(u) {
+  return u ? { id: u.id, name: u.name, email: u.email, role: "developer", createdAt: u.createdAt } : null;
+}
+function devSessionToken(user) {
+  return signToken({ scope: "developer", uid: user.id, sv: user.sessionVersion || 0, exp: Date.now() + 1000 * 60 * 60 * 24 * 30 });
+}
+function currentDeveloper(req) {
+  const payload = readToken(cookieValue(req, "mundo_dev"));
+  if (!payload || payload.scope !== "developer") return null;
+  const user = data.users.find((u) => u.id === payload.uid);
+  if (!user || user.blocked || (user.sessionVersion || 0) !== (payload.sv || 0)) return null;
+  return user;
+}
+function newRecoveryCode(user) {
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const pick = () => Array.from(crypto.randomBytes(4)).map((b) => alphabet[b % alphabet.length]).join("");
+  const code = `MA-${pick()}-${pick()}-${pick()}`;
+  user.recoverySalt = crypto.randomBytes(16).toString("hex");
+  user.recoveryHash = hashPass(code, user.recoverySalt);
+  return code;
+}
+function setDevCookie(req, res, user) {
+  res.setHeader("Set-Cookie",
+    `mundo_dev=${encodeURIComponent(devSessionToken(user))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}${req.headers["x-forwarded-proto"] === "https" ? "; Secure" : ""}`);
 }
 const loginTries = new Map();
 
@@ -252,32 +304,152 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (p === "/api/submit" && req.method === "POST") {
+
+    // ----- Contas de desenvolvedor -----
+    const authLimited = (req, email) => {
+      const key = "dev:" + (req.socket.remoteAddress || "?") + ":" + email;
+      const tries = (loginTries.get(key) || []).filter((t) => Date.now() - t < 10 * 60 * 1000);
+      loginTries.set(key, tries);
+      return { key, tries, blocked: tries.length >= 10 };
+    };
+    if (p === "/api/auth/me" && req.method === "GET") {
+      return sendJson(res, 200, { user: publicUser(currentDeveloper(req)) });
+    }
+    if (p === "/api/auth/register" && req.method === "POST") {
       const b = await readBody(req);
+      const name = clean(b.name, 60), email = normEmail(b.email), pass = String(b.password || "");
+      if (name.length < 2) return sendJson(res, 400, { error: "Escreva seu nome." });
+      if (!isEmail(email)) return sendJson(res, 400, { error: "Escreva um e-mail válido." });
+      if (pass.length < 6) return sendJson(res, 400, { error: "Crie uma senha com pelo menos 6 caracteres." });
+      if (data.users.some((u) => u.email === email))
+        return sendJson(res, 400, { error: "Já existe uma conta com esse e-mail. Faça login ou recupere a senha." });
+      const user = {
+        id: "usr-" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex"),
+        name, email, role: "developer", blocked: false, sessionVersion: 0,
+        salt: crypto.randomBytes(16).toString("hex"), passHash: null,
+        recoverySalt: null, recoveryHash: null, createdAt: now.toISOString(),
+      };
+      user.passHash = hashPass(pass, user.salt);
+      const recoveryCode = newRecoveryCode(user);
+      data.users.push(user); save();
+      setDevCookie(req, res, user);
+      return sendJson(res, 200, { ok: true, user: publicUser(user), recoveryCode });
+    }
+    if (p === "/api/auth/login" && req.method === "POST") {
+      const b = await readBody(req);
+      const email = normEmail(b.email), pass = String(b.password || "");
+      const lim = authLimited(req, email);
+      if (lim.blocked) return sendJson(res, 429, { error: "Muitas tentativas. Aguarde alguns minutos." });
+      const user = data.users.find((u) => u.email === email);
+      const ok = user && safeEqual(hashPass(pass, user.salt), user.passHash);
+      if (!ok) {
+        lim.tries.push(Date.now()); loginTries.set(lim.key, lim.tries);
+        return sendJson(res, 401, { error: "E-mail ou senha incorretos." });
+      }
+      if (user.blocked) return sendJson(res, 403, { error: "Sua conta foi bloqueada pelo administrador do MUNDO APP." });
+      setDevCookie(req, res, user);
+      return sendJson(res, 200, { ok: true, user: publicUser(user) });
+    }
+    if (p === "/api/auth/logout" && req.method === "POST") {
+      res.setHeader("Set-Cookie", "mundo_dev=; Path=/; HttpOnly; Max-Age=0");
+      return sendJson(res, 200, { ok: true });
+    }
+    if (p === "/api/auth/recover" && req.method === "POST") {
+      const b = await readBody(req);
+      const email = normEmail(b.email), code = clean(b.recoveryCode, 40).toUpperCase(), pass = String(b.password || "");
+      const lim = authLimited(req, email);
+      if (lim.blocked) return sendJson(res, 429, { error: "Muitas tentativas. Aguarde alguns minutos." });
+      if (pass.length < 6) return sendJson(res, 400, { error: "Crie uma nova senha com pelo menos 6 caracteres." });
+      const user = data.users.find((u) => u.email === email);
+      const ok = user && user.recoveryHash && safeEqual(hashPass(code, user.recoverySalt), user.recoveryHash);
+      if (!ok) {
+        lim.tries.push(Date.now()); loginTries.set(lim.key, lim.tries);
+        return sendJson(res, 401, { error: "E-mail ou código de recuperação incorretos." });
+      }
+      if (user.blocked) return sendJson(res, 403, { error: "Sua conta foi bloqueada pelo administrador do MUNDO APP." });
+      user.salt = crypto.randomBytes(16).toString("hex");
+      user.passHash = hashPass(pass, user.salt);
+      user.sessionVersion = (user.sessionVersion || 0) + 1;
+      const recoveryCode = newRecoveryCode(user);
+      save();
+      setDevCookie(req, res, user);
+      return sendJson(res, 200, { ok: true, user: publicUser(user), recoveryCode });
+    }
+
+    // Campos editáveis de um projeto (nunca status/destaque/Pix/testado).
+    const projectFields = (b, user) => ({
+      type: b.type === "app" ? "app" : "jogo",
+      name: clean(b.name, 80), creator: user.name,
+      category: CATEGORIES.includes(b.category) ? b.category : "Outros",
+      desc: clean(b.desc, 1200), cover: clean(b.cover, 500),
+      gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isUrl).slice(0, 6) : [],
+      priceType: b.priceType === "pago" ? "pago" : "gratis",
+      price: clean(b.price, 30), link: clean(b.link, 500),
+      linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
+      orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
+      plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
+      contact: clean(b.contact, 200) || user.email, pixProof: clean(b.pixProof, 500),
+    });
+    const projectError = (f) => {
+      if (!f.name || !isUrl(f.link) || !isUrl(f.cover))
+        return "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://).";
+      if (f.priceType === "pago" && !f.price) return "Informe o preço ou marque como Grátis.";
+      return null;
+    };
+
+    if (p === "/api/dev/projects" && req.method === "GET") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para ver seus projetos." });
+      const projects = allItems().filter((i) => i.ownerId === user.id)
+        .map((i) => ({ ...i, featuredActive: featuredActive(i, now), rating: ratingOf(i.id) }));
+      return sendJson(res, 200, { user: publicUser(user), projects });
+    }
+    if ((p === "/api/dev/project/update" || p === "/api/dev/project/delete") && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para gerenciar seus projetos." });
+      const b = await readBody(req);
+      const idx = data.items.findIndex((i) => i.id === b.id);
+      const current = allItems().find((i) => i.id === b.id);
+      if (!current) return sendJson(res, 404, { error: "Projeto não encontrado." });
+      if (current.ownerId !== user.id || idx < 0)
+        return sendJson(res, 403, { error: "Você só pode gerenciar os seus próprios projetos." });
+      if (p.endsWith("delete")) {
+        data.items.splice(idx, 1); save();
+        return sendJson(res, 200, { ok: true });
+      }
+      const fields = projectFields(b, user);
+      const err = projectError(fields);
+      if (err) return sendJson(res, 400, { error: err });
+      if (!fields.gallery.length) fields.gallery = [fields.cover];
+      const wasApproved = current.status === "approved";
+      const it = { ...current, ...fields, ownerId: user.id, updatedAt: now.toISOString() };
+      if (fields.plan !== current.plan) it.pixConfirmed = false;
+      if (wasApproved) {
+        // Edição de projeto aprovado volta para aprovação, protegendo a vitrine.
+        it.status = "pending"; it.paused = false;
+        it.featured = false; it.sponsored = false; it.featuredUntil = null;
+      }
+      data.items[idx] = it; save();
+      return sendJson(res, 200, { ok: true, backToPending: wasApproved, project: { ...it, featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
+    }
+
+    if (p === "/api/submit" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para enviar seu jogo ou aplicativo." });
+      const b = await readBody(req);
+      const fields = projectFields(b, user);
+      const err = projectError(fields);
+      if (err) return sendJson(res, 400, { error: err });
+      if (!fields.gallery.length) fields.gallery = [fields.cover];
       const item = {
         id: "item-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
-        type: b.type === "app" ? "app" : "jogo",
-        name: clean(b.name, 80), creator: clean(b.creator, 60),
-        category: CATEGORIES.includes(b.category) ? b.category : "Outros",
-        desc: clean(b.desc, 1200), cover: clean(b.cover, 500),
-        gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isUrl).slice(0, 6) : [],
-        priceType: b.priceType === "pago" ? "pago" : "gratis",
-        price: clean(b.price, 30), link: clean(b.link, 500),
-        linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
-        orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
-        plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
-        contact: clean(b.contact, 200), pixProof: clean(b.pixProof, 500),
+        ...fields, ownerId: user.id,
         status: "pending", paused: false, featured: false, featuredUntil: null,
         sponsored: false, pixConfirmed: false, tested: false,
         createdAt: now.toISOString(),
       };
-      if (!item.name || !item.creator || !isUrl(item.link) || !isUrl(item.cover))
-        return sendJson(res, 400, { error: "Preencha nome, criador, link do jogo/app e link da capa (endereços completos, começando com https://)." });
-      if (item.priceType === "pago" && !item.price)
-        return sendJson(res, 400, { error: "Informe o preço ou marque como Grátis." });
-      if (!item.gallery.length) item.gallery = [item.cover];
       data.items.push(item); save();
-      return sendJson(res, 200, { ok: true });
+      return sendJson(res, 200, { ok: true, id: item.id });
     }
 
     if (p === "/api/rate" && req.method === "POST") {
@@ -342,10 +514,19 @@ const server = http.createServer(async (req, res) => {
       if (!isAdmin(req)) return sendJson(res, 401, { error: "Faça login no painel." });
 
       if (p === "/api/admin/state" && req.method === "GET") {
-        const items = allItems().map((i) => ({ ...i, featuredActive: featuredActive(i, now), rating: ratingOf(i.id) }));
+        const items = allItems().map((i) => {
+          const owner = data.users.find((u) => u.id === i.ownerId);
+          return { ...i, featuredActive: featuredActive(i, now), rating: ratingOf(i.id),
+            ownerName: owner ? owner.name : (i.ownerId === "admin" ? "Daniel (administrador)" : ""),
+            ownerEmail: owner ? owner.email : "" };
+        });
+        const developers = data.users.map((u) => ({
+          id: u.id, name: u.name, email: u.email, createdAt: u.createdAt, blocked: !!u.blocked,
+          projectCount: allItems().filter((i) => i.ownerId === u.id).length,
+        }));
         const ocupadas = items.filter((i) => i.featuredActive).length;
         return sendJson(res, 200, {
-          items, reports: data.reports, settings: data.settings,
+          items, reports: data.reports, settings: data.settings, developers,
           radar: { vagas: data.settings.vagas, ocupadas, livres: Math.max(0, data.settings.vagas - ocupadas) },
         });
       }
@@ -395,6 +576,23 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, item: { ...it, featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
       }
 
+      if (p === "/api/admin/developer" && req.method === "POST") {
+        const b = await readBody(req);
+        const user = data.users.find((u) => u.id === b.id);
+        if (!user) return sendJson(res, 404, { error: "Desenvolvedor não encontrado." });
+        if (b.action === "recovery") {
+          const recoveryCode = newRecoveryCode(user); save();
+          return sendJson(res, 200, { ok: true, recoveryCode, name: user.name, email: user.email });
+        }
+        if (b.action === "block" || b.action === "unblock") {
+          user.blocked = b.action === "block";
+          user.sessionVersion = (user.sessionVersion || 0) + 1;
+          save();
+          return sendJson(res, 200, { ok: true, blocked: user.blocked });
+        }
+        return sendJson(res, 400, { error: "Ação desconhecida." });
+      }
+
       if (p === "/api/admin/settings" && req.method === "POST") {
         const b = await readBody(req);
         data.settings.price7 = clean(b.price7, 30);
@@ -439,6 +637,8 @@ const server = http.createServer(async (req, res) => {
         data.secret = secret;
         data.settings = Object.assign(defaultData().settings, incoming.settings || {});
         data.admin = Object.assign(defaultData().admin, incoming.admin || {});
+        if (!Array.isArray(data.users)) data.users = [];
+        if (!Array.isArray(data.reports)) data.reports = [];
         save();
         return sendJson(res, 200, { ok: true });
       }

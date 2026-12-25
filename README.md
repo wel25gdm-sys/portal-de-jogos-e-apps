@@ -6,12 +6,16 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
 - Vitrine com busca, filtro Tudo/Jogos/Apps, categorias, carrossel de
   destaques, Em alta, Patrocinados e Radar de Vagas de Destaque.
-- Criadores enviam jogo/app (Base, Destaque 7 ou 30 dias via Pix) e o item
-  entra como Pendente.
+- Conta gratuita de desenvolvedor (nome, e-mail e senha) com área
+  individual: enviar jogo/app (Base, Destaque 7 ou 30 dias via Pix, entra
+  como Pendente), acompanhar status e editar/excluir só os próprios
+  projetos. Edição de projeto aprovado volta para Pendente. Recuperação de
+  senha por código mostrado uma vez no cadastro (o ADM também gera código).
+  Visitantes usam a vitrine sem cadastro.
 - Painel ADM só pelo endereço separado `/?adm=1` (ou `/adm`), com login por
   e-mail + senha criada no primeiro acesso dentro do painel.
 - Catálogo inicial (Raposa Aventureira e Coroa de Ouro) permanente no código.
-- Envios/avaliações/reportes/ajustes/senha em `data.json` no servidor, com
+- Contas/envios/avaliações/reportes/ajustes/senhas (só hash) em `data.json` no servidor, com
   backup exportável/importável no ADM. No plano grátis da Render, um
   reinício pode apagar o arquivo — por isso o backup existe.
 - Capa de compartilhamento 1200x630 e ícones derivados da imagem de

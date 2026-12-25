@@ -78,7 +78,7 @@ function openExternal(it) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null };
+const state = { view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, user: null, authMode: "login", myProjects: [], editing: null, recoveryCode: null };
 
 async function loadCatalog() {
   state.data = await api("/api/catalog");
@@ -162,12 +162,15 @@ function renderPortal() {
       </div></section>`;
   } else if (state.view === "enviar") {
     main = renderEnviar();
+  } else if (state.view === "conta") {
+    main = renderConta();
   }
 
   app.innerHTML = `
   <header class="top"><div class="wrap">
     <div class="brand"><h1><img src="/logo-mundo-app.png?v=4" alt="MUNDO APP"></h1>
       <p><b>Descubra. Jogue. Explore.</b>por Daniel</p>
+      <button class="btn small ${state.user ? "" : "ghost"}" id="account-btn">${state.user ? "Minha área" : "Entrar"}</button>
     </div>
     <div class="search">${ICONS.search}<input id="q" type="search" placeholder="Pesquisar jogos e apps" value="${esc(state.search)}" autocomplete="off"></div>
     <div class="seg">
@@ -194,52 +197,163 @@ function planPrice(plan) {
   const v = plan === "d7" ? s.price7 : plan === "d30" ? s.price30 : "";
   return v ? (/^r\$/i.test(v) ? v : "R$ " + v) : "valor a combinar";
 }
-function renderEnviar() {
-  const s = state.data.settings;
+function renderConta() {
+  if (state.recoveryCode) {
+    return `<section><div class="wrap">
+      <h2 class="sec">Guarde seu código de recuperação</h2>
+      <div class="note">Este código aparece <b>só agora</b>. Anote ou tire um print e guarde num lugar seguro.
+      Se você esquecer a senha, é com ele que você cria uma nova — sem ele, só o Daniel consegue gerar outro pelo painel.</div>
+      <div class="code-box" id="recovery-code">${esc(state.recoveryCode)}</div>
+      <button class="btn ghost" id="copy-code" style="width:100%;padding:14px;margin-bottom:10px">Copiar código</button>
+      <button class="btn" id="code-saved" style="width:100%;padding:15px">Já guardei, ir para minha área</button>
+    </div></section>`;
+  }
+  if (state.user) {
+    const list = state.myProjects;
+    return `<section><div class="wrap">
+      <h2 class="sec">Minha área</h2>
+      <div class="adm-card" style="margin-bottom:16px">
+        <b>${esc(state.user.name)}</b>
+        <div class="info"><span>Conta de desenvolvedor:</span> ${esc(state.user.email)}</div>
+        <div class="adm-btns">
+          <button class="btn small" id="new-project">Enviar novo projeto</button>
+          <button class="btn small gray" id="logout-dev">Sair</button>
+        </div>
+      </div>
+      <h2 class="sec">Meus projetos</h2>
+      ${list.length ? list.map((it) => `
+        <div class="adm-card">
+          <div class="rowcard">
+            <img class="ic" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
+            <div class="tt"><b>${esc(it.name)}</b><span>${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}</div>
+            ${statusBadge(it)}
+          </div>
+          <div class="info">
+            ${it.status === "pending" ? "Aguardando aprovação do Daniel para aparecer na vitrine."
+              : it.status === "rejected" ? "Não foi aprovado. Você pode corrigir e editar — ao salvar, volta para aprovação."
+              : it.paused ? "Pausado pelo Daniel (link em verificação)."
+              : "Na vitrine do MUNDO APP."}
+            ${it.featuredActive ? `<br><span>Destaque:</span> ${it.sponsored ? "Patrocinado até " + fmtDate(it.featuredUntil) : "Editorial"}` : ""}
+            <br><span>Plano:</span> ${it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base"}
+          </div>
+          <div class="adm-btns">
+            <button class="btn small ghost" data-edit="${it.id}">Editar</button>
+            <button class="btn small danger" data-del="${it.id}">Excluir</button>
+          </div>
+        </div>`).join("")
+        : `<div class="empty">Você ainda não enviou nenhum projeto.<br>Toque em <b>Enviar novo projeto</b> para começar.</div>`}
+    </div></section>`;
+  }
+  const mode = state.authMode;
+  const tabs = [["login", "Entrar"], ["register", "Criar conta grátis"], ["recover", "Esqueci a senha"]];
+  let form = "";
+  if (mode === "register") {
+    form = `<form id="auth-form" data-mode="register">
+      <div class="field"><label class="lb">Seu nome *</label><input class="in" name="name" required maxlength="60" autocomplete="name" placeholder="Nome que aparece nos seus projetos"></div>
+      <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
+      <div class="field"><label class="lb">Crie uma senha *</label><input class="in" name="password" type="password" required autocomplete="new-password" placeholder="Pelo menos 6 caracteres"></div>
+      <div class="field"><label class="lb">Repita a senha *</label><input class="in" name="password2" type="password" required autocomplete="new-password"></div>
+      <button class="btn" type="submit" style="width:100%;padding:15px">Criar minha conta grátis</button>
+      <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao criar a conta, você recebe um <b>código de recuperação</b> para guardar. É ele que permite criar uma senha nova se você esquecer.</p>
+    </form>`;
+  } else if (mode === "recover") {
+    form = `<form id="auth-form" data-mode="recover">
+      <div class="field"><label class="lb">E-mail da conta *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
+      <div class="field"><label class="lb">Código de recuperação *</label><input class="in" name="recoveryCode" required placeholder="Ex.: MA-XXXX-XXXX-XXXX" autocomplete="off"></div>
+      <div class="field"><label class="lb">Nova senha *</label><input class="in" name="password" type="password" required autocomplete="new-password" placeholder="Pelo menos 6 caracteres"></div>
+      <button class="btn" type="submit" style="width:100%;padding:15px">Criar nova senha e entrar</button>
+      <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Perdeu o código também? Fale com o Daniel: ele gera um código novo para você pelo painel.</p>
+    </form>`;
+  } else {
+    form = `<form id="auth-form" data-mode="login">
+      <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
+      <div class="field"><label class="lb">Senha *</label><input class="in" name="password" type="password" required autocomplete="current-password"></div>
+      <button class="btn" type="submit" style="width:100%;padding:15px">Entrar</button>
+    </form>`;
+  }
   return `<section><div class="wrap">
-    <h2 class="sec">Enviar jogo ou aplicativo</h2>
-    <p style="color:var(--mut);line-height:1.55;margin-top:0">Preencha e envie. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação do Daniel. Contato e comprovante ficam só no painel dele, nunca públicos.</p>
+    <h2 class="sec">Área do desenvolvedor</h2>
+    <p style="color:var(--mut);line-height:1.55;margin-top:0">Visitantes usam a vitrine sem cadastro. Para <b>enviar e gerenciar seus jogos e aplicativos</b>, crie sua conta gratuita de desenvolvedor.</p>
+    <div class="seg" style="margin:0 0 18px">${tabs.map(([k, label]) =>
+      `<button type="button" data-authmode="${k}" class="${mode === k ? "on" : ""}">${label}</button>`).join("")}</div>
+    <div id="auth-err"></div>
+    ${form}
+  </div></section>`;
+}
+
+async function loadMyProjects() {
+  if (!state.user) { state.myProjects = []; return; }
+  const r = await api("/api/dev/projects");
+  state.myProjects = r.projects;
+}
+
+function renderEnviar() {
+  if (!state.user) {
+    return `<section><div class="wrap">
+      <h2 class="sec">Enviar jogo ou aplicativo</h2>
+      <div class="empty">Para enviar seu jogo ou aplicativo, você precisa de uma <b>conta gratuita de desenvolvedor</b>.<br>
+      Assim você acompanha a aprovação e gerencia só os seus projetos.</div>
+      <button class="btn" id="go-register" style="width:100%;padding:15px;margin-top:16px">Criar conta grátis</button>
+      <button class="btn ghost" id="go-login" style="width:100%;padding:15px;margin-top:10px">Já tenho conta, entrar</button>
+    </div></section>`;
+  }
+  return renderProjectForm(state.editing);
+}
+
+function renderProjectForm(it) {
+  const s = state.data.settings;
+  const v = it || {};
+  const sel = (a, b) => a === b ? " selected" : "";
+  const type = v.type || "jogo", priceType = v.priceType || "gratis", plan = v.plan || "base";
+  return `<section><div class="wrap">
+    <h2 class="sec">${it ? "Editar projeto" : "Enviar jogo ou aplicativo"}</h2>
+    <p style="color:var(--mut);line-height:1.55;margin-top:0">${it
+      ? (it.status === "approved"
+        ? "Ao salvar, o projeto <b>volta para Pendente</b> e sai da vitrine até o Daniel aprovar de novo."
+        : "Salve as correções. O projeto continua aguardando a aprovação do Daniel.")
+      : "Preencha e envie. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação do Daniel."} Contato e comprovante ficam só no painel dele, nunca públicos.</p>
     <div id="send-err"></div>
-    <form id="send-form">
+    <form id="send-form" data-edit-id="${it ? esc(it.id) : ""}" data-type="${type}" data-price="${priceType}" data-plan="${plan}">
       <div class="field"><label class="lb">O que você está enviando?</label>
         <div class="seg" style="margin:0">
-          <button type="button" data-type="jogo" class="on">${ICONS.pad} Jogo</button>
-          <button type="button" data-type="app">${ICONS.phone} Aplicativo</button>
+          <button type="button" data-type="jogo" class="${type === "jogo" ? "on" : ""}">${ICONS.pad} Jogo</button>
+          <button type="button" data-type="app" class="${type === "app" ? "on" : ""}">${ICONS.phone} Aplicativo</button>
         </div></div>
-      <div class="field"><label class="lb">Nome *</label><input class="in" name="name" required maxlength="80" placeholder="Nome do jogo ou app"></div>
-      <div class="field"><label class="lb">Seu nome (criador) *</label><input class="in" name="creator" required maxlength="60"></div>
+      <div class="field"><label class="lb">Nome *</label><input class="in" name="name" required maxlength="80" placeholder="Nome do jogo ou app" value="${esc(v.name || "")}"></div>
+      <div class="field"><label class="lb">Criador (sua conta)</label><input class="in" name="creator" maxlength="60" value="${esc(state.user.name)}" readonly></div>
       <div class="field"><label class="lb">Categoria</label>
-        <select class="in" name="category">${state.data.categories.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
-      <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200" placeholder="Conte o que é, como joga/usa, o que tem de legal..."></textarea></div>
-      <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" placeholder="https://.../capa.jpg"></div>
+        <select class="in" name="category">${state.data.categories.map((c) => `<option${sel(c, v.category)}>${esc(c)}</option>`).join("")}</select></div>
+      <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200" placeholder="Conte o que é, como joga/usa, o que tem de legal...">${esc(v.desc || "")}</textarea></div>
+      <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" placeholder="https://.../capa.jpg" value="${esc(v.cover || "")}"></div>
       <div class="field"><label class="lb">Galeria <small>(links de imagens, um por linha — opcional)</small></label>
-        <textarea class="in" name="gallery" placeholder="https://.../foto1.jpg&#10;https://.../foto2.jpg"></textarea></div>
+        <textarea class="in" name="gallery" placeholder="https://.../foto1.jpg&#10;https://.../foto2.jpg">${esc((v.gallery || []).join("\n"))}</textarea></div>
       <div class="field"><label class="lb">Preço</label>
         <div class="seg" style="margin:0">
-          <button type="button" data-price="gratis" class="on">Grátis</button>
-          <button type="button" data-price="pago">Pago</button>
+          <button type="button" data-price="gratis" class="${priceType === "gratis" ? "on" : ""}">Grátis</button>
+          <button type="button" data-price="pago" class="${priceType === "pago" ? "on" : ""}">Pago</button>
         </div></div>
-      <div class="field hidden" id="price-field"><label class="lb">Preço (R$)</label><input class="in" name="price" inputmode="decimal" placeholder="Ex.: 9,90"></div>
-      <div class="field"><label class="lb">Link do jogo/app *</label><input class="in" name="link" required inputmode="url" placeholder="https://..."></div>
+      <div class="field ${priceType === "pago" ? "" : "hidden"}" id="price-field"><label class="lb">Preço (R$)</label><input class="in" name="price" inputmode="decimal" placeholder="Ex.: 9,90" value="${esc(v.price || "")}"></div>
+      <div class="field"><label class="lb">Link do jogo/app *</label><input class="in" name="link" required inputmode="url" placeholder="https://..." value="${esc(v.link || "")}"></div>
       <div class="field"><label class="lb">Tipo de link</label>
-        <select class="in" name="linkType"><option value="web">Web (abre no navegador)</option><option value="apk">APK (baixar Android)</option><option value="externo">Externo (loja/site)</option></select></div>
+        <select class="in" name="linkType"><option value="web"${sel("web", v.linkType)}>Web (abre no navegador)</option><option value="apk"${sel("apk", v.linkType)}>APK (baixar Android)</option><option value="externo"${sel("externo", v.linkType)}>Externo (loja/site)</option></select></div>
       <div class="field"><label class="lb">Orientação</label>
-        <select class="in" name="orientation"><option>Em pé</option><option>Deitado</option><option>Deitado ou em pé</option></select></div>
-      <div class="field"><label class="lb">Requisitos <small>(opcional)</small></label><input class="in" name="requirements" maxlength="200" placeholder="Ex.: Android 8+, internet"></div>
+        <select class="in" name="orientation"><option${sel("Em pé", v.orientation)}>Em pé</option><option${sel("Deitado", v.orientation)}>Deitado</option><option${sel("Deitado ou em pé", v.orientation)}>Deitado ou em pé</option></select></div>
+      <div class="field"><label class="lb">Requisitos <small>(opcional)</small></label><input class="in" name="requirements" maxlength="200" placeholder="Ex.: Android 8+, internet" value="${esc(v.requirements || "")}"></div>
       <div class="field"><label class="lb">Plano de divulgação</label>
         <div class="planos">
-          <div class="plano on" data-plan="base"><div><b>Base</b><p>Entra na vitrine após aprovação.</p></div><span class="pr">Grátis</span></div>
-          <div class="plano" data-plan="d7"><div><b>Destaque 7 dias</b><p>Carrossel de destaques + selo Patrocinado por 7 dias, após confirmação do Pix.</p></div><span class="pr">${esc(planPrice("d7"))}</span></div>
-          <div class="plano" data-plan="d30"><div><b>Destaque 30 dias</b><p>Carrossel de destaques + selo Patrocinado por 30 dias, após confirmação do Pix.</p></div><span class="pr">${esc(planPrice("d30"))}</span></div>
+          <div class="plano ${plan === "base" ? "on" : ""}" data-plan="base"><div><b>Base</b><p>Entra na vitrine após aprovação.</p></div><span class="pr">Grátis</span></div>
+          <div class="plano ${plan === "d7" ? "on" : ""}" data-plan="d7"><div><b>Destaque 7 dias</b><p>Carrossel de destaques + selo Patrocinado por 7 dias, após confirmação do Pix.</p></div><span class="pr">${esc(planPrice("d7"))}</span></div>
+          <div class="plano ${plan === "d30" ? "on" : ""}" data-plan="d30"><div><b>Destaque 30 dias</b><p>Carrossel de destaques + selo Patrocinado por 30 dias, após confirmação do Pix.</p></div><span class="pr">${esc(planPrice("d30"))}</span></div>
         </div></div>
-      <div class="field hidden" id="pix-box">
+      <div class="field ${plan === "base" ? "hidden" : ""}" id="pix-box">
         <div class="note">${s.pixKey
           ? `Para o destaque, faça o Pix para a chave <b>${esc(s.pixKey)}</b> e cole abaixo o link/ID do comprovante. O destaque só entra depois que o Daniel confirmar o recebimento.`
           : "Para o destaque, o Daniel confirma o valor e a chave Pix com você pelo contato abaixo. O destaque só entra depois da confirmação do pagamento."}</div>
       </div>
-      <div class="field"><label class="lb">Seu contato <small>(WhatsApp ou e-mail — só o Daniel vê)</small></label><input class="in" name="contact" maxlength="200"></div>
-      <div class="field"><label class="lb">Comprovante/link do Pix <small>(se escolheu destaque — só o Daniel vê)</small></label><input class="in" name="pixProof" maxlength="500"></div>
-      <button class="btn" style="width:100%;padding:16px;font-size:16.5px" type="submit">Enviar para aprovação</button>
+      <div class="field"><label class="lb">Seu contato <small>(WhatsApp ou e-mail — só o Daniel vê)</small></label><input class="in" name="contact" maxlength="200" value="${esc(v.contact || state.user.email)}"></div>
+      <div class="field"><label class="lb">Comprovante/link do Pix <small>(se escolheu destaque — só o Daniel vê)</small></label><input class="in" name="pixProof" maxlength="500" value="${esc(v.pixProof || "")}"></div>
+      <button class="btn" style="width:100%;padding:16px;font-size:16.5px" type="submit">${it ? "Salvar alterações" : "Enviar para aprovação"}</button>
+      ${it ? `<button class="btn gray" type="button" id="cancel-edit" style="width:100%;padding:14px;margin-top:10px">Cancelar e voltar para minha área</button>` : ""}
     </form>
   </div></section>`;
 }
@@ -284,6 +398,68 @@ function renderDetail(it) {
 }
 
 function bindPortal() {
+  const accBtn = $("#account-btn");
+  if (accBtn) accBtn.onclick = async () => {
+    state.view = "conta"; state.detail = null; window.scrollTo(0, 0);
+    if (state.user) { try { await loadMyProjects(); } catch (e) {} }
+    renderPortal();
+  };
+  const goReg = $("#go-register"), goLogin = $("#go-login");
+  if (goReg) goReg.onclick = () => { state.authMode = "register"; state.view = "conta"; renderPortal(); };
+  if (goLogin) goLogin.onclick = () => { state.authMode = "login"; state.view = "conta"; renderPortal(); };
+  document.querySelectorAll("[data-authmode]").forEach((b) => b.onclick = () => { state.authMode = b.dataset.authmode; renderPortal(); });
+  const authForm = $("#auth-form");
+  if (authForm) authForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(authForm), mode = authForm.dataset.mode;
+    if (mode === "register" && fd.get("password") !== fd.get("password2")) {
+      $("#auth-err").innerHTML = `<div class="err">As senhas não são iguais. Confira e tente de novo.</div>`;
+      return;
+    }
+    const payload = { name: fd.get("name"), email: fd.get("email"), password: fd.get("password"), recoveryCode: fd.get("recoveryCode") };
+    try {
+      const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify(payload) });
+      state.user = r.user;
+      await loadMyProjects().catch(() => {});
+      if (r.recoveryCode) state.recoveryCode = r.recoveryCode;
+      toast(mode === "register" ? "Conta criada! Bem-vindo ao MUNDO APP." : "Bem-vindo de volta!");
+      window.scrollTo(0, 0); renderPortal();
+    } catch (err) {
+      $("#auth-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
+    }
+  };
+  const copyCode = $("#copy-code");
+  if (copyCode) copyCode.onclick = async () => {
+    try { await navigator.clipboard.writeText(state.recoveryCode); toast("Código copiado! Guarde num lugar seguro."); }
+    catch (e) { toast(state.recoveryCode); }
+  };
+  const codeSaved = $("#code-saved");
+  if (codeSaved) codeSaved.onclick = () => { state.recoveryCode = null; state.view = "conta"; renderPortal(); };
+  const newProj = $("#new-project");
+  if (newProj) newProj.onclick = () => { state.editing = null; state.view = "enviar"; window.scrollTo(0, 0); renderPortal(); };
+  const logoutDev = $("#logout-dev");
+  if (logoutDev) logoutDev.onclick = async () => {
+    await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
+    state.user = null; state.myProjects = []; state.editing = null; state.view = "vitrine";
+    toast("Você saiu da sua conta.");
+    renderPortal();
+  };
+  document.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => {
+    state.editing = state.myProjects.find((i) => i.id === b.dataset.edit) || null;
+    state.view = "enviar"; window.scrollTo(0, 0); renderPortal();
+  });
+  document.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+    const it = state.myProjects.find((i) => i.id === b.dataset.del);
+    if (!confirm(`Excluir "${it ? it.name : "este projeto"}" do MUNDO APP?`)) return;
+    try {
+      await api("/api/dev/project/delete", { method: "POST", body: JSON.stringify({ id: b.dataset.del }) });
+      await loadMyProjects();
+      toast("Projeto excluído.");
+      renderPortal();
+    } catch (e) { toast(e.message); }
+  });
+  const cancelEdit = $("#cancel-edit");
+  if (cancelEdit) cancelEdit.onclick = () => { state.editing = null; state.view = "conta"; renderPortal(); };
   const q = $("#q");
   if (q) q.addEventListener("input", () => {
     state.search = q.value;
@@ -293,7 +469,7 @@ function bindPortal() {
   });
   document.querySelectorAll("[data-filter]").forEach((b) => b.onclick = () => { state.filter = b.dataset.filter; renderPortal(); });
   document.querySelectorAll("[data-chip]").forEach((b) => b.onclick = () => { state.category = b.dataset.chip; renderPortal(); });
-  document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { state.view = b.dataset.view; state.detail = null; window.scrollTo(0, 0); renderPortal(); });
+  document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { state.view = b.dataset.view; state.detail = null; if (state.view === "enviar") state.editing = null; window.scrollTo(0, 0); renderPortal(); });
   document.querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { state.category = b.dataset.cat; state.view = "vitrine"; window.scrollTo(0, 0); renderPortal(); });
   document.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => {
     state.detail = state.data.items.find((i) => i.id === el.dataset.open) || null;
@@ -339,7 +515,7 @@ function bindPortal() {
   };
   const sf = $("#send-form");
   if (sf) {
-    let type = "jogo", priceType = "gratis", plan = "base";
+    let type = sf.dataset.type || "jogo", priceType = sf.dataset.price || "gratis", plan = sf.dataset.plan || "base";
     sf.querySelectorAll("[data-type]").forEach((b) => b.onclick = () => {
       type = b.dataset.type;
       sf.querySelectorAll("[data-type]").forEach((x) => x.classList.toggle("on", x === b));
@@ -367,10 +543,18 @@ function bindPortal() {
         contact: fd.get("contact"), pixProof: fd.get("pixProof"),
       };
       try {
-        await api("/api/submit", { method: "POST", body: JSON.stringify(payload) });
-        sf.innerHTML = `<div class="ok-note"><b>Enviado!</b> Seu ${type === "app" ? "aplicativo" : "jogo"} entrou como <b>Pendente</b> e aparece na vitrine depois da aprovação do Daniel.${plan !== "base" ? " O destaque entra depois que ele confirmar o Pix." : ""}</div>
-          <button class="btn" style="width:100%;margin-top:16px;padding:15px" onclick="location.reload()">Voltar para a vitrine</button>`;
+        const editId = sf.dataset.editId;
+        const r = await api(editId ? "/api/dev/project/update" : "/api/submit",
+          { method: "POST", body: JSON.stringify(editId ? { ...payload, id: editId } : payload) });
+        state.editing = null;
+        await loadMyProjects().catch(() => {});
+        await loadCatalog().catch(() => {});
+        state.view = "conta";
+        toast(editId
+          ? (r.backToPending ? "Alterações salvas! O projeto voltou para aprovação do Daniel." : "Alterações salvas!")
+          : "Enviado! Seu projeto entrou como Pendente, aguardando aprovação.");
         window.scrollTo(0, 0);
+        renderPortal();
       } catch (err) {
         $("#send-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
         window.scrollTo(0, 0);
@@ -383,6 +567,11 @@ async function bootPortal() {
   $("#app").innerHTML = `<div class="wrap" style="padding-top:60px;text-align:center;color:var(--mut)">Carregando o MUNDO APP...</div>`;
   try {
     await loadCatalog();
+    try {
+      const me = await api("/api/auth/me");
+      state.user = me.user;
+      if (state.user) await loadMyProjects();
+    } catch (e) { state.user = null; }
     const itemId = params.get("item");
     if (itemId) state.detail = state.data.items.find((i) => i.id === itemId) || null;
     renderPortal();
@@ -392,11 +581,11 @@ async function bootPortal() {
 }
 
 /* ================= ADM PORTAL ================= */
-const adm = { tab: "pendente", data: null };
+const adm = { tab: "pendente", data: null, recovery: null };
 const ADM_TABS = [
   ["pendente", "Pendente"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
   ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"],
-  ["reportes", "Reportes"], ["ajustes", "Ajustes"],
+  ["reportes", "Reportes"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
 ];
 function admFilter(items) {
   switch (adm.tab) {
@@ -431,6 +620,7 @@ function admCard(it) {
       ${it.featuredActive ? `<br><span>Destaque:</span> ${it.sponsored ? "Patrocinado até " + fmtDate(it.featuredUntil) : "Editorial (sem prazo)"}` : ""}
       <br><span>Link:</span> <a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.link)}</a>
       ${it.desc ? `<br><span>Descrição:</span> ${esc(it.desc)}` : ""}
+      ${it.ownerName ? `<br><span>Desenvolvedor dono:</span> ${esc(it.ownerName)}${it.ownerEmail ? " · " + esc(it.ownerEmail) : ""}` : ""}
       ${it.contact ? `<br><span>Contato do criador:</span> ${esc(it.contact)}` : ""}
       ${it.pixProof ? `<br><span>Comprovante Pix:</span> ${esc(it.pixProof)}` : ""}
       <br><span>Enviado em:</span> ${fmtDate(it.createdAt)}
@@ -481,6 +671,21 @@ function renderAdm() {
         <div class="adm-btns"><button class="btn small ${r.status === "aberto" ? "" : "gray"}" data-report="${r.id}" data-st="${r.status === "aberto" ? "resolvido" : "aberto"}">${r.status === "aberto" ? "Marcar resolvido" : "Reabrir"}</button></div>
       </div>`).join("")
       : `<div class="empty">Nenhum reporte. Quando alguém reportar um link quebrado, aparece aqui.</div>`;
+  } else if (adm.tab === "desenvolvedores") {
+    const devs = d.developers || [];
+    main = (adm.recovery ? `<div class="adm-card"><b>Código de recuperação de ${esc(adm.recovery.name)}</b>
+      <div class="info">Passe este código para ${esc(adm.recovery.email)} por um canal seguro. Ele aparece só agora e invalida o código antigo.</div>
+      <div class="code-box">${esc(adm.recovery.code)}</div></div>` : "")
+      + (devs.length ? devs.map((u) => `
+      <div class="adm-card"><b>${esc(u.name)}</b> ${u.blocked ? '<span class="status rejected">Bloqueado</span>' : '<span class="status approved">Ativo</span>'}
+        <div class="info"><span>E-mail:</span> ${esc(u.email)}<br>
+        <span>Conta criada em:</span> ${fmtDate(u.createdAt)} · <span>Projetos:</span> ${u.projectCount}</div>
+        <div class="adm-btns">
+          <button class="btn small ghost" data-dev-recovery="${u.id}">Gerar código de recuperação</button>
+          <button class="btn small ${u.blocked ? "" : "danger"}" data-dev-block="${u.id}" data-v="${u.blocked ? "unblock" : "block"}">${u.blocked ? "Desbloquear conta" : "Bloquear conta"}</button>
+        </div>
+      </div>`).join("")
+      : `<div class="empty">Nenhum desenvolvedor cadastrado ainda. Quando criarem contas, aparecem aqui.</div>`);
   } else if (adm.tab === "ajustes") {
     const s = d.settings;
     main = `
@@ -541,6 +746,23 @@ function renderAdm() {
       return admAction(id, act, v.trim() ? { priceType: "pago", price: v.trim() } : { priceType: "gratis", price: "" });
     }
     admAction(id, act);
+  });
+  document.querySelectorAll("[data-dev-recovery]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Gerar um código de recuperação novo? O código antigo desse desenvolvedor deixa de valer.")) return;
+    try {
+      const r = await api("/api/admin/developer", { method: "POST", body: JSON.stringify({ id: b.dataset.devRecovery, action: "recovery" }) });
+      adm.recovery = { name: r.name, email: r.email, code: r.recoveryCode };
+      renderAdm(); window.scrollTo(0, 0);
+    } catch (e) { toast(e.message); }
+  });
+  document.querySelectorAll("[data-dev-block]").forEach((b) => b.onclick = async () => {
+    const block = b.dataset.v === "block";
+    if (!confirm(block ? "Bloquear esta conta? O desenvolvedor não consegue mais entrar nem gerenciar projetos." : "Desbloquear esta conta?")) return;
+    try {
+      await api("/api/admin/developer", { method: "POST", body: JSON.stringify({ id: b.dataset.devBlock, action: b.dataset.v }) });
+      toast(block ? "Conta bloqueada." : "Conta desbloqueada.");
+      await loadAdm();
+    } catch (e) { toast(e.message); }
   });
   document.querySelectorAll("[data-report]").forEach((b) => b.onclick = async () => {
     try {
