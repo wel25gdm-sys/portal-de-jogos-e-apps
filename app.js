@@ -354,7 +354,7 @@ function discoverSection(items) {
     <b>Descobrir algo novo</b>
     <p>Um projeto aprovado sorteado para você conhecer.</p>
     ${chosen ? `<div class="list"><div class="rowcard disc-rowcard">
-      <img class="ic" src="${esc(chosen.cover)}" alt="" loading="lazy" data-open="${chosen.id}" onerror="this.src='/icon-192.png'">
+      <img class="ic" src="${esc(thumbSrc(chosen))}" alt="" loading="lazy" data-open="${chosen.id}" onerror="this.src='/icon-192.png'">
       <div class="tt" data-open="${chosen.id}"><b>${esc(chosen.name)}</b>
         <span>${creatorLink(chosen)} · ${esc(catLabel(chosen.category))} · ${ratingText(chosen)}</span></div>
       ${badges(chosen)}
@@ -407,9 +407,14 @@ function creatorLink(it) {
     ? `<button type="button" class="creator-link" data-dev="${esc(it.devSlug)}" title="Ver perfil de ${name}">${name}</button>`
     : name;
 }
+// Miniatura quadrada ao lado do título: prioriza o ícone quadrado (1:1)
+// quando o criador preencheu; sem ícone, mostra a capa INTEIRA em
+// object-contain (CSS), sem zoom cortando o texto da arte. O banner
+// grande horizontal continua usando a capa como sempre.
+function thumbSrc(it) { return (it && it.icon) || (it && it.cover) || "/icon-192.png"; }
 function rowCard(it) {
   return `<div class="rowcard">
-    <img class="ic" src="${esc(it.cover)}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
+    <img class="ic" src="${esc(thumbSrc(it))}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
     <div class="tt" data-open="${it.id}"><b>${esc(it.name)}</b>
       <span>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</span></div>
     <button class="btn small play-btn" data-play="${it.id}">${actionLabel(it)}</button>
@@ -896,7 +901,7 @@ function renderCreatorPlans() {
     ${approved.length ? approved.map((it) => `
       <div class="adm-card">
         <div class="rowcard">
-          <img class="ic" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
+          <img class="ic" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
           <div class="tt"><b>${esc(it.name)}</b><span>${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
           ${statusBadge(it)}
         </div>
@@ -945,7 +950,7 @@ function renderCreatorPerformance() {
     ${perf.projects && perf.projects.length ? perf.projects.map((project) => `
       <div class="adm-card">
         <div class="rowcard">
-          <img class="ic" src="${esc(project.cover)}" alt="" onerror="this.src='/icon-192.png'">
+          <img class="ic" src="${esc(thumbSrc(project))}" alt="" onerror="this.src='/icon-192.png'">
           <div class="tt"><b>${esc(project.name)}</b><span>${esc(catLabel(project.category))} · ${ratingText(project)}</span></div>
           ${statusBadge(project)}
         </div>
@@ -1068,7 +1073,7 @@ function renderConta() {
       ${list.length ? list.map((it) => `
         <div class="adm-card">
           <div class="rowcard">
-            <img class="ic" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
+            <img class="ic" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
             <div class="tt"><b>${esc(it.name)}</b><span>${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
             ${statusBadge(it)}
           </div>
@@ -1250,6 +1255,7 @@ function renderProjectForm(it) {
       </fieldset>
       <fieldset class="form-sec"><legend>2 · Imagens, preço e link</legend>
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" placeholder="https://.../capa.jpg" value="${esc(v.cover || "")}"></div>
+      <div class="field"><label class="lb">Ícone quadrado (1:1) <small>(opcional — miniatura ao lado do título; sem ele, a capa aparece inteira sem corte)</small></label><input class="in" name="icon" inputmode="url" maxlength="500" placeholder="https://.../icone.png" value="${esc(v.icon || "")}"></div>
       <div class="field"><label class="lb">Preço</label>
         <div class="seg" style="margin:0">
           <button type="button" data-price="gratis" class="${priceType === "gratis" ? "on" : ""}">Grátis</button>
@@ -1427,7 +1433,7 @@ function renderDetail(it) {
     <div class="proj-wrap">
       <div class="proj-hero"><img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" onerror="this.src='/capa.png'"></div>
       <div class="proj-head">
-        <img class="proj-icon" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
+        <img class="proj-icon" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
         <div class="proj-title">
           <h1>${esc(it.name)}</h1>
           <p>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</p>
@@ -2155,7 +2161,7 @@ function bindPortal() {
       const payload = {
         type, priceType, plan,
         name: fd.get("name"), creator: fd.get("creator"), category: fd.get("category"), version: fd.get("version"),
-        desc: fd.get("desc"), cover: fd.get("cover"), video: fd.get("video"),
+        desc: fd.get("desc"), cover: fd.get("cover"), icon: fd.get("icon"), video: fd.get("video"),
         gallery: String(fd.get("gallery") || "").split(/\n+/).map((s) => s.trim()).filter(Boolean),
         price: fd.get("price"), link: fd.get("link"), linkType: fd.get("linkType"),
         orientation: fd.get("orientation"), requirements: fd.get("requirements"),
@@ -2301,7 +2307,7 @@ function admCard(it) {
   const planTxt = it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base";
   return `<div class="adm-card">
     <div class="rowcard">
-      <img class="ic" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
+      <img class="ic" src="${esc(thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
       <div class="tt"><b>${esc(it.name)}</b><span>${esc(it.creator)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
       ${statusBadge(it)}
     </div>
@@ -2523,7 +2529,7 @@ function statsRanking(title, list, format) {
     ${list && list.length ? list.map((r, idx) => `
       <button class="rank-row" data-analyze="${r.id}">
         <span class="rank-pos">${idx + 1}º</span>
-        <img src="${esc(r.cover)}" alt="" onerror="this.src='/icon-192.png'">
+        <img src="${esc(thumbSrc(r))}" alt="" onerror="this.src='/icon-192.png'">
         <span class="rank-name"><b>${esc(r.name)}</b><small>${r.type === "app" ? "Aplicativo" : "Jogo"}${r.paused ? " · pausado" : r.status !== "approved" ? " · fora da vitrine" : ""}</small></span>
         <span class="rank-val">${format(r)}</span>
       </button>`).join("")
@@ -2649,6 +2655,7 @@ function admEditForm(it) {
       <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" value="${esc(it.version || "1.0.0")}"></div>
       <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200">${esc(it.desc || "")}</textarea></div>
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" value="${esc(it.cover)}"></div>
+      <div class="field"><label class="lb">Ícone quadrado (1:1) <small>(opcional — miniatura ao lado do título)</small></label><input class="in" name="icon" inputmode="url" maxlength="500" placeholder="https://.../icone.png" value="${esc(it.icon || "")}"></div>
       <div class="field"><label class="lb">Galeria <small>(links de imagens, um por linha)</small></label>
         <textarea class="in" name="gallery">${esc((it.gallery || []).join("\n"))}</textarea></div>
       <div class="field"><label class="lb">Vídeo de apresentação <small>(YouTube, Vimeo ou .mp4 — opcional)</small></label><input class="in" name="video" inputmode="url" maxlength="500" value="${esc(it.video || "")}"></div>
@@ -2906,7 +2913,7 @@ function renderAdm() {
     const payload = {
       id: editForm.dataset.id, action: "edit",
       type: fd.get("type"), name: fd.get("name"), creator: fd.get("creator"), category: fd.get("category"),
-      desc: fd.get("desc"), cover: fd.get("cover"), version: fd.get("version"), video: fd.get("video"),
+      desc: fd.get("desc"), cover: fd.get("cover"), icon: fd.get("icon"), version: fd.get("version"), video: fd.get("video"),
       gallery: String(fd.get("gallery") || "").split(/\n+/).map((x) => x.trim()).filter(Boolean),
       priceType: fd.get("priceType"), price: fd.get("price"), link: fd.get("link"), linkType: fd.get("linkType"),
       orientation: fd.get("orientation"), requirements: fd.get("requirements"), plan: fd.get("plan"),

@@ -49,6 +49,7 @@ const SEED = [
     category: "Aventura",
     desc: "15 fases em 5 mundos, voo, chefões, medalhas, várias raposas jogáveis, modo online e Infinito. Direto no celular, sem baixar nada.",
     cover: "https://jogo-raposinha.onrender.com/og-cover.jpg",
+    icon: "", // ícone quadrado opcional (1:1); vazio = miniatura usa a capa inteira
     gallery: ["https://jogo-raposinha.onrender.com/og-cover.jpg"],
     priceType: "gratis",
     price: "",
@@ -78,6 +79,7 @@ const SEED = [
     category: "Quebra-cabeças",
     desc: "Combine gemas, faça combos explosivos, enfrente Guardiões chefão, use a Carta Real e reconstrua o reino. 120 fases para desafiar os amigos.",
     cover: "https://coroa-de-ouro.onrender.com/assets/capa-oficial-v25.jpg",
+    icon: "",
     gallery: ["https://coroa-de-ouro.onrender.com/assets/capa-oficial-v25.jpg"],
     priceType: "gratis",
     price: "",
@@ -152,6 +154,38 @@ function defaultData() {
     secret: crypto.randomBytes(32).toString("hex"),
   };
 }
+
+// Vínculo dos dois jogos do Daniel à conta de criador dele (25/12/2026).
+// A conta é identificada só pelo e-mail exato já conhecido do ADM; nenhuma
+// senha é criada/definida aqui — a senha é a que o Daniel criou/criar dentro
+// do app (hash no servidor). Se a conta ainda não existe, nada acontece até
+// ela ser criada/logar com esse e-mail, quando o vínculo é aplicado.
+// Não dá ADM à conta, não expõe o e-mail publicamente e não duplica
+// projeto/perfil: só troca o dono dos seeds de "admin" para a conta,
+// preservando status, destaque, métricas, avaliações e /dev/daniel.
+const DANIEL_SEED_IDS = SEED.map((i) => i.id);
+function isDanielCreator(user) {
+  return !!(user && String(user.email || "").trim().toLowerCase() === ADMIN_EMAIL);
+}
+function claimDanielProjectsIn(state, user) {
+  if (!user || String(user.email || "").trim().toLowerCase() !== ADMIN_EMAIL) return false;
+  let changed = false;
+  for (const seed of SEED) {
+    const idx = state.items.findIndex((i) => i && i.id === seed.id);
+    const currentOwner = idx >= 0 ? (state.items[idx].ownerId || "admin") : "admin";
+    if (currentOwner === user.id) continue;
+    // Só vincula o que ainda é do ADM/seed; projeto já de outro criador
+    // nunca é tomado.
+    if (currentOwner !== "admin") continue;
+    if (idx >= 0) state.items[idx] = { ...state.items[idx], ownerId: user.id };
+    else state.items.push({ ...seed, ownerId: user.id, history: [] });
+    changed = true;
+  }
+  return changed;
+}
+function claimDanielProjects(user) { return claimDanielProjectsIn(data, user); }
+let danielClaimNeedsSave = false; // migração feita na carga, gravar na subida
+function danielCreator() { return data.users.find((u) => isDanielCreator(u)) || null; }
 function normalizeData(raw) {
   const base = defaultData();
   const out = Object.assign(base, raw && typeof raw === "object" ? raw : {});
@@ -212,6 +246,11 @@ function normalizeData(raw) {
     if (a && /^\/comunidade(\/|$)/.test(String(a.link || ""))) a.link = "/";
   }
   if (!out.secret) out.secret = base.secret;
+  // Conta do Daniel já existente: vincula os dois jogos a ela na carga
+  // (deploy/backup restaurado), sem esperar novo login.
+  const danielUser = out.users.find((u) => u && typeof u === "object" &&
+    String(u.email || "").trim().toLowerCase() === ADMIN_EMAIL);
+  if (danielUser && claimDanielProjectsIn(out, danielUser)) danielClaimNeedsSave = true;
   return out;
 }
 let data = defaultData();
@@ -321,6 +360,7 @@ function allItems() {
     if (!merged.ownerId) merged.ownerId = "admin";
     if (!merged.version) merged.version = "1.0.0";
     if (typeof merged.video !== "string") merged.video = "";
+    if (typeof merged.icon !== "string") merged.icon = "";
     if (!Array.isArray(merged.history)) merged.history = [];
     byId.set(it.id, merged);
   }
@@ -574,6 +614,8 @@ function storedSlug(user) {
 // conta), então o endereço não muda entre reinícios nem ao trocar o nome
 // de exibição. "daniel" é reservado para o perfil do dono da loja.
 function slugOf(user) {
+  // A conta de criador do Daniel usa o perfil oficial /dev/daniel.
+  if (isDanielCreator(user)) return ADMIN_SLUG;
   const stored = storedSlug(user);
   if (stored) return stored;
   const taken = new Set([ADMIN_SLUG]);
@@ -602,18 +644,25 @@ function uniqueSlugForNewUser(name) {
 }
 function profileOf(user) {
   const p = (user && user.profile) || {};
+  // Daniel: o que ele já preencheu no ADM (Meu perfil público) continua
+  // valendo como base; o que preencher na conta de criador tem prioridade.
+  const base = isDanielCreator(user) ? (data.adminProfile || {}) : {};
+  const pick = (k) => p[k] || base[k] || "";
   return {
     slug: slugOf(user),
-    displayName: p.displayName || user.name,
-    photo: p.photo || "", logo: p.logo || "", banner: p.banner || "",
-    bio: p.bio || "",
+    displayName: p.displayName || base.displayName || user.name,
+    photo: pick("photo"), logo: pick("logo"), banner: pick("banner"),
+    bio: pick("bio"),
     links: Object.assign({ instagram: "", youtube: "", tiktok: "", x: "", site: "" },
+      base.links && typeof base.links === "object" ? base.links : {},
       p.links && typeof p.links === "object" ? p.links : {}),
-    hidden: !!p.hidden, updatedAt: p.updatedAt || null,
+    hidden: !!p.hidden, updatedAt: p.updatedAt || base.updatedAt || null,
   };
 }
 function adminProfile() {
   const p = data.adminProfile || {};
+  const daniel = danielCreator();
+  if (daniel) return { ...profileOf(daniel), slug: ADMIN_SLUG, hidden: false };
   return {
     slug: ADMIN_SLUG,
     displayName: p.displayName || "Daniel",
@@ -639,8 +688,14 @@ function devInfoOf(item) {
 function findDeveloperBySlug(slug) {
   const wanted = String(slug || "").trim().toLowerCase();
   if (!wanted) return null;
-  if (wanted === ADMIN_SLUG) return { key: "admin", user: null, profile: adminProfile() };
-  const user = data.users.find((u) => slugOf(u) === wanted);
+  if (wanted === ADMIN_SLUG) {
+    const daniel = danielCreator();
+    if (daniel && !daniel.blocked)
+      return { key: daniel.id, user: daniel, profile: profileOf(daniel) };
+    return { key: "admin", user: null, profile: adminProfile() };
+  }
+  // Slug antigo da conta do Daniel continua abrindo o mesmo perfil.
+  const user = data.users.find((u) => slugOf(u) === wanted || storedSlug(u) === wanted);
   if (!user) return null;
   return { key: user.id, user, profile: profileOf(user) };
 }
@@ -655,9 +710,9 @@ function publicProfilePayload(found, viewer, now, admin) {
     slug: profile.slug, name: profile.displayName,
     photo: profile.photo, logo: profile.logo, banner: profile.banner,
     bio: profile.bio, links: profile.links,
-    isAdminProfile: key === "admin",
+    isAdminProfile: key === "admin" || isDanielCreator(user),
     hidden: !!profile.hidden,
-    isMe, canEdit: isMe || !!(admin && key === "admin"),
+    isMe, canEdit: isMe || !!(admin && (key === "admin" || isDanielCreator(user))),
     projectsCount: projects.length,
     totalViews: projects.reduce((a, i) => a + (i.stats ? i.stats.views : 0), 0),
     totalClicks: projects.reduce((a, i) => a + (i.stats ? i.stats.clicks : 0), 0),
@@ -840,7 +895,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
   // Rankings reais (só quem tem número > 0; nota sem avaliação não entra).
   const rankBase = (id, value, extra) => {
     const it = byId.get(id);
-    return it ? { id, name: it.name, cover: it.cover, type: it.type, status: it.status,
+    return it ? { id, name: it.name, cover: it.cover, icon: it.icon || "", type: it.type, status: it.status,
       paused: !!it.paused, value, ...(extra || {}) } : null;
   };
   const counterOf = (id, kind) => period === "all"
@@ -1523,6 +1578,8 @@ const server = http.createServer(async (req, res) => {
       if (error) return sendJson(res, 400, { error });
       user.profile = { ...(user.profile || {}), ...fields,
         slug: slugOf(user), updatedAt: now.toISOString() };
+      if (isDanielCreator(user))
+        data.adminProfile = { ...fields, slug: ADMIN_SLUG, updatedAt: now.toISOString() };
       await save();
       return sendJson(res, 200, { ok: true,
         profile: profileOf(user) });
@@ -1545,7 +1602,9 @@ const server = http.createServer(async (req, res) => {
       };
       user.passHash = hashPass(pass, user.salt);
       const recoveryCode = newRecoveryCode(user);
-      data.users.push(user); await save();
+      data.users.push(user);
+      claimDanielProjects(user); // conta do Daniel: os dois jogos já entram vinculados
+      await save();
       setDevCookie(req, res, user);
       return sendJson(res, 200, { ok: true, user: publicUser(user), recoveryCode });
     }
@@ -1561,6 +1620,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 401, { error: "E-mail ou senha incorretos." });
       }
       if (user.blocked) return sendJson(res, 403, { error: "Sua conta foi bloqueada pelo administrador do MUNDO APP." });
+      if (claimDanielProjects(user)) await save();
       setDevCookie(req, res, user);
       return sendJson(res, 200, { ok: true, user: publicUser(user) });
     }
@@ -1585,6 +1645,7 @@ const server = http.createServer(async (req, res) => {
       user.passHash = hashPass(pass, user.salt);
       user.sessionVersion = (user.sessionVersion || 0) + 1;
       const recoveryCode = newRecoveryCode(user);
+      claimDanielProjects(user);
       await save();
       setDevCookie(req, res, user);
       return sendJson(res, 200, { ok: true, user: publicUser(user), recoveryCode });
@@ -1595,7 +1656,7 @@ const server = http.createServer(async (req, res) => {
       type: b.type === "app" ? "app" : "jogo",
       name: clean(b.name, 80), creator: user ? user.name : clean(b.creator, 60),
       category: normalizeCategory(b.category),
-      desc: clean(b.desc, 1200), cover: clean(b.cover, 500),
+      desc: clean(b.desc, 1200), cover: clean(b.cover, 500), icon: clean(b.icon, 500),
       gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isUrl).slice(0, 6) : [],
       priceType: b.priceType === "pago" ? "pago" : "gratis",
       price: clean(b.price, 30), link: clean(b.link, 500),
@@ -1611,6 +1672,8 @@ const server = http.createServer(async (req, res) => {
         return "Informe seu nome de criador e um contato (WhatsApp ou e-mail). É por ele que o Daniel fala com você sobre a aprovação e o Pix do destaque.";
       if (!f.name || !isUrl(f.link) || !isUrl(f.cover))
         return "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://).";
+      if (f.icon && !httpsUrlOrEmpty(f.icon))
+        return "O ícone quadrado precisa ser um link de imagem https:// válido, ou deixe o campo vazio.";
       if (f.priceType === "pago" && !f.price) return "Informe o preço ou marque como Grátis.";
       if (f.video && !videoEmbed(f.video)) return VIDEO_ERROR;
       return null;
@@ -1619,6 +1682,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/dev/projects" && req.method === "GET") {
       const user = currentDeveloper(req);
       if (!user) return sendJson(res, 401, { error: "Faça login para ver seus projetos." });
+      if (claimDanielProjects(user)) await save();
       const projects = allItems().filter((i) => i.ownerId === user.id)
         .map((i) => {
           // Só os próprios projetos; nem o hash do código de acompanhamento
@@ -1658,7 +1722,7 @@ const server = http.createServer(async (req, res) => {
             } : null,
           }));
         return {
-          id: project.id, name: project.name, cover: project.cover,
+          id: project.id, name: project.name, cover: project.cover, icon: project.icon || "",
           type: project.type, category: project.category, status: project.status,
           paused: !!project.paused, stats: project.stats, rating: project.rating,
           comments,
@@ -1691,7 +1755,12 @@ const server = http.createServer(async (req, res) => {
       if (current.ownerId !== user.id || idx < 0)
         return sendJson(res, 403, { error: "Você só pode gerenciar os seus próprios projetos." });
       if (p.endsWith("delete")) {
-        data.items.splice(idx, 1);
+        // Projeto do catálogo inicial não pode "ressuscitar" do seed ao
+        // apagar o registro: fica uma lápide recusada/pausada, como no ADM.
+        if (DANIEL_SEED_IDS.includes(current.id))
+          data.items[idx] = { ...current, status: "rejected", paused: true,
+            featured: false, sponsored: false, featuredUntil: null };
+        else data.items.splice(idx, 1);
         delete data.itemStats[current.id]; delete data.ratings[current.id]; dropItemStatEvents(current.id);
         data.reviews = (data.reviews || []).filter((r) => r.itemId !== current.id);
         data.notifications = data.notifications.filter((n) => n.itemId !== current.id);
@@ -2323,7 +2392,7 @@ const server = http.createServer(async (req, res) => {
             type: b.type === "app" ? "app" : "jogo",
             name: clean(b.name, 80), creator: clean(b.creator, 60) || it.creator,
             category: normalizeCategory(b.category),
-            desc: clean(b.desc, 1200), cover: clean(b.cover, 500),
+            desc: clean(b.desc, 1200), cover: clean(b.cover, 500), icon: clean(b.icon, 500),
             gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isUrl).slice(0, 6) : [],
             priceType: b.priceType === "pago" ? "pago" : "gratis",
             price: clean(b.price, 30), link: clean(b.link, 500),
@@ -2336,6 +2405,8 @@ const server = http.createServer(async (req, res) => {
           };
           if (!f.name || !isUrl(f.link) || !isUrl(f.cover))
             return sendJson(res, 400, { error: "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://)." });
+          if (f.icon && !httpsUrlOrEmpty(f.icon))
+            return sendJson(res, 400, { error: "O ícone quadrado precisa ser um link de imagem https:// válido, ou deixe o campo vazio." });
           if (f.priceType === "pago" && !f.price) return sendJson(res, 400, { error: "Informe o preço ou marque como Grátis." });
           if (f.video && !videoEmbed(f.video)) return sendJson(res, 400, { error: VIDEO_ERROR });
           if (!f.gallery.length) f.gallery = [f.cover];
@@ -2426,6 +2497,10 @@ const server = http.createServer(async (req, res) => {
           const { fields, error } = profileFieldsFrom(b, "Daniel");
           if (error) return sendJson(res, 400, { error });
           data.adminProfile = { ...fields, slug: ADMIN_SLUG, updatedAt: now.toISOString() };
+          const daniel = danielCreator();
+          if (daniel) daniel.profile = { ...(daniel.profile || {}), ...fields,
+            slug: (daniel.profile && daniel.profile.slug) || ADMIN_SLUG,
+            updatedAt: now.toISOString() };
           await save();
           return sendJson(res, 200, { ok: true,
             profile: adminProfile() });
@@ -2456,6 +2531,10 @@ const server = http.createServer(async (req, res) => {
           const mine = data.items.filter((i) => i.ownerId === user.id);
           if (b.mode === "deleteProjects") {
             data.items = data.items.filter((i) => i.ownerId !== user.id);
+            // Seeds excluídos junto não ressuscitam do catálogo inicial.
+            for (const it of mine) if (DANIEL_SEED_IDS.includes(it.id))
+              data.items.push({ ...it, ownerId: "admin", status: "rejected",
+                paused: true, featured: false, sponsored: false, featuredUntil: null });
             for (const it of mine) { delete data.ratings[it.id]; data.reviews = (data.reviews || []).filter((r) => r.itemId !== it.id); }
           } else {
             for (const it of mine) it.ownerId = "admin";
@@ -2698,12 +2777,17 @@ const server = http.createServer(async (req, res) => {
 const port = process.env.PORT || 3000;
 if (require.main === module) {
   initStorage()
-    .then((mode) => server.listen(port, () => {
+    .then(async (mode) => {
+      // Grava o vínculo dos jogos do Daniel feito na carga (conta já
+      // existente), para persistir no banco permanente.
+      if (danielClaimNeedsSave) { danielClaimNeedsSave = false; await save(); }
+      server.listen(port, () => {
       console.log(`${TITLE} ouvindo na porta ${port} (armazenamento: ${mode})`);
       checkFeaturedExpiry(true).catch(() => {});
       const expiryTimer = setInterval(() => checkFeaturedExpiry(true).catch(() => {}), 30 * 60 * 1000);
       if (expiryTimer.unref) expiryTimer.unref();
-    }))
+      });
+    })
     .catch((e) => {
       // Com DATABASE_URL configurada, nunca servir com armazenamento temporário
       // por engano: isso apagaria a senha/contas no próximo reinício.

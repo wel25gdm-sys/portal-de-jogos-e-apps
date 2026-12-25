@@ -368,3 +368,15 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   fechar a gaveta e estado das notificações em selo. Subtítulo do topo
   quebra de linha sem reticências. Funções intactas. Cache
   app.js?v=26 / SW mundo-app-v26.
+- Miniaturas quadradas sem corte + vínculo dos jogos do Daniel (25/12):
+  miniatura ao lado do título usa `object-contain` com fundo neutro
+  (claro/escuro), mostrando a capa inteira sem zoom; campo opcional
+  "Ícone quadrado (1:1)" no cadastro/edição do criador e no ADM (URL
+  https validada) tem prioridade na miniatura. Banner grande horizontal
+  do carrossel e capa da página intactos. Raposa Aventureira e Coroa de
+  Ouro vinculados à conta de criador do Daniel (e-mail do ADM, sem senha
+  no código): migração na carga se a conta já existe e claim automático
+  no cadastro/login/recuperação desse e-mail exato, preservando
+  status/destaque/métricas/avaliações e o perfil /dev/daniel (slug antigo
+  da conta continua abrindo). A conta não vira ADM e nenhum outro criador
+  vê/edita esses projetos. Cache app.js?v=27 / SW mundo-app-v27.
