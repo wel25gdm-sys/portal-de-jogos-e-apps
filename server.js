@@ -494,7 +494,10 @@ function createNotification(userId, opts) {
   const user = data.users.find((u) => u.id === userId);
   if (!user || user.blocked) return null;
   const kind = NOTIF_KINDS.includes(opts.kind) ? opts.kind : "projeto";
-  if (!notifPrefsOf(user)[kind]) return null; // preferência desligada não gera
+  // Aprovação é retorno essencial do criador (banner na Área do criador):
+  // gera mesmo se a preferência de avisos estiver desligada. Push continua
+  // só para PWA instalado com permissão, sem duplicar.
+  if (!opts.force && !notifPrefsOf(user)[kind]) return null; // preferência desligada não gera
   const dedupeKey = opts.dedupeKey || "";
   if (dedupeKey && data.notifications.some((n) => n.userId === userId && n.dedupeKey === dedupeKey))
     return null; // mesmo acontecimento nunca duplica para o mesmo usuário
@@ -1054,10 +1057,10 @@ function addHistory(item, type, label, by, reason) {
   item.history.push(entry);
   if (item.history.length > 100) item.history = item.history.slice(-100);
 }
-function notifyOwner(item, type, title, message) {
+function notifyOwner(item, type, title, message, opts) {
   if (!item.ownerId || item.ownerId === "admin") return null;
   return createNotification(item.ownerId, { kind: "projeto", type, title, message, item,
-    target: { kind: "panel" } });
+    target: { kind: "panel" }, ...(opts || {}) });
 }
 
 // ---------- Web Push (PWA instalado + permissão do celular) ----------
@@ -2898,10 +2901,14 @@ const server = http.createServer(async (req, res) => {
           confirmPix: ["pix", "Pix confirmado pelo Daniel.", "Pix confirmado ✓", `O Daniel confirmou o Pix do destaque de "${it.name}".`],
         };
         const ev = EVENTOS[action];
+        // Aprovar de novo quem já está aprovado/publicado não gera outro
+        // banner nem outro push: um retorno por aprovação de verdade.
+        const jaAprovadoPublicado = current.status === "approved" && !current.paused;
         if (ev) {
           const decisionReason = ["approve", "reject", "requestChanges"].includes(action) ? reason : "";
           addHistory(it, ev[0], ev[1], "administrador", decisionReason || undefined);
-          if (ev[2]) notifyOwner(it, ev[0], ev[2], ev[3]);
+          if (ev[2] && !(action === "approve" && jaAprovadoPublicado))
+            notifyOwner(it, ev[0], ev[2], ev[3], action === "approve" ? { force: true } : null);
         }
         if (featuredActive(it, now) && !wasFeatured) it.featuredActivatedAt = now.toISOString();
         const idx = data.items.findIndex((i) => i.id === it.id);
@@ -2917,7 +2924,7 @@ const server = http.createServer(async (req, res) => {
               "Destaque ativado! ⭐",
               `Seu projeto "${it.name}" entrou em destaque${it.plan === "d30" ? " por 30 dias" : it.plan === "d7" ? " por 7 dias" : ""}.`);
         }
-        if (action === "approve") {
+        if (action === "approve" && !jaAprovadoPublicado) {
           pushCreator(it, "creator:approved:" + it.id + ":" + (it.decision ? it.decision.at : now.toISOString()),
             "Projeto aprovado! 🎉",
             `Seu projeto "${it.name}" foi aprovado e já está na vitrine do MUNDO APP.`);

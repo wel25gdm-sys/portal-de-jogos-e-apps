@@ -576,7 +576,9 @@ window.addEventListener("popstate", (e) => {
     if (state.user) { state.view = "enviar"; renderPortal(); }
     return;
   }
-  if (state.view === "enviar" && state.user && !state.submittedClaim) {
+  if (state.view === "enviar" && state.user) {
+    // Inclui a confirmação pós-envio: Voltar fecha para o painel e nunca
+    // reabre o formulário já enviado.
     closeCreatorForm(state.creatorTab === "cadastrar" ? "projetos" : state.creatorTab);
     return;
   }
@@ -1339,6 +1341,29 @@ function renderCreatorPerformance() {
       : `<div class="empty">Você ainda não tem projetos. Cadastre um jogo ou app para acompanhar visualizações, cliques, notas e comentários aqui.</div>`}
   </div>`;
 }
+function approvalBannersHtml() {
+  // Um banner por aprovação ainda não lida, só dos projetos do dono e só
+  // enquanto o projeto segue aprovado/publicado. O X marca o aviso como
+  // lido no servidor; o histórico continua em Avisos.
+  const banners = (state.notifications || []).filter((n) => {
+    if (n.read || n.type !== "aprovado" || !n.itemId) return false;
+    const it = state.myProjects.find((p) => p.id === n.itemId);
+    return it && it.status === "approved" && !it.paused;
+  });
+  return banners.map((n) => {
+    const it = state.myProjects.find((p) => p.id === n.itemId);
+    return `<div class="approval-banner" role="status">
+      <img src="${esc(it.cover || "/capa.png")}" alt="" loading="lazy" decoding="async" onerror="this.src='/capa.png'">
+      <div class="approval-copy">
+        <small>🎉 Projeto aprovado</small>
+        <b>${esc(it.name)} já está no início do app!</b>
+        <p>A administração aprovou seu projeto e ele já está disponível na vitrine do MUNDO APP.</p>
+        <button type="button" class="btn small" data-approval-open="${esc(it.id)}">Abrir na Vitrine</button>
+      </div>
+      <button type="button" class="approval-close" data-approval-dismiss="${esc(n.id)}" aria-label="Fechar aviso de aprovação" title="Fechar">✕</button>
+    </div>`;
+  }).join("");
+}
 function renderConta() {
   if (state.recoveryCode) {
     return `<section><div class="wrap">
@@ -1356,6 +1381,7 @@ function renderConta() {
     const stat = (label, value) => `<div class="stat"><b>${value || 0}</b><span>${label}</span></div>`;
     return `<section><div class="wrap">
       <h2 class="sec">Área do criador</h2>
+      ${approvalBannersHtml()}
       <div class="adm-card" style="margin-bottom:16px">
         <b>${esc(state.user.name)}</b>
         <div class="info"><span>Conta de criador:</span> ${esc(state.user.email)}</div>
@@ -1555,13 +1581,27 @@ function renderEnviar() {
   if (state.submittedClaim) {
     const c = state.submittedClaim;
     return `<section><div class="wrap">
-      <h2 class="sec">Projeto enviado! 🎉</h2>
-      <div class="ok-note"><b>⏳ Aguardando aprovação</b><br><b>${esc(c.name)}</b> entrou como <b>Pendente</b>. Assim que a administração aprovar, ele aparecerá na tela inicial do MUNDO APP.</div>
-      <p style="color:var(--mut);line-height:1.55">Acompanhe o andamento em <b>Meus Projetos</b>, dentro da sua conta. Guarde também seu <b>código privado de acompanhamento</b> — ele aparece só agora, é só seu e não deve ser compartilhado.</p>
-      <div class="code-box" id="claim-code">${esc(c.code)}</div>
-      <button class="btn ghost" id="copy-claim" style="width:100%;padding:14px;margin-bottom:10px">Copiar código de acompanhamento</button>
-      <button class="btn" id="go-my-projects" style="width:100%;padding:15px">Ver em Meus Projetos</button>
-      <button class="btn gray" id="send-another" style="width:100%;padding:14px;margin-top:10px">Cadastrar outro projeto</button>
+      <div class="submit-card">
+        <div class="submit-cover">
+          <img src="${esc(c.cover || "/capa.png")}" alt="Capa de ${esc(c.name)}" onerror="this.src='/capa.png'">
+          <span class="submit-check" aria-hidden="true">✓</span>
+        </div>
+        <div class="submit-body">
+          <span class="submit-badge">⏳ Status: Pendente</span>
+          <h2>${c.resubmitted ? "Correção recebida!" : "Envio recebido! 🎉"}</h2>
+          <p class="submit-name">${esc(c.name)}</p>
+          <p>Seu projeto está <b>aguardando aprovação da administração</b>. Assim que for aprovado, ele aparece na vitrine, no início do MUNDO APP. Acompanhe o andamento em <b>Meus Projetos</b>.</p>
+          <div class="submit-actions">
+            <button class="btn" id="go-my-projects" type="button">Ver em Meus Projetos</button>
+            <button class="btn gray" id="send-another" type="button">Cadastrar outro projeto</button>
+          </div>
+          ${c.code ? `<div class="submit-code">
+            <p>Guarde seu <b>código privado de acompanhamento</b> — ele aparece só agora, é só seu e não deve ser compartilhado.</p>
+            <div class="code-box" id="claim-code">${esc(c.code)}</div>
+            <button class="btn ghost" id="copy-claim" type="button" style="width:100%;padding:14px">Copiar código de acompanhamento</button>
+          </div>` : ""}
+        </div>
+      </div>
     </div></section>`;
   }
   return renderProjectForm(state.editing);
@@ -2089,6 +2129,24 @@ function bindPortal() {
     state.submittedClaim = null; state.creatorTab = "projetos"; state.view = "conta";
     await loadMyProjects().catch(() => {}); window.scrollTo(0, 0); renderPortal();
   };
+  document.querySelectorAll("[data-approval-dismiss]").forEach((b) => b.onclick = async () => {
+    const id = b.dataset.approvalDismiss;
+    const n = state.notifications.find((x) => x.id === id);
+    if (n && !n.read) { n.read = true; state.unread = Math.max(0, state.unread - 1); }
+    rerenderKeepScroll();
+    try {
+      const r = await api("/api/notifications/read", { method: "POST", body: JSON.stringify({ id }) });
+      state.unread = r.unread || 0;
+      rerenderKeepScroll();
+    } catch (e) { /* sem internet: o aviso volta na próxima abertura */ }
+  });
+  document.querySelectorAll("[data-approval-open]").forEach((b) => b.onclick = async () => {
+    const id = b.dataset.approvalOpen;
+    if (!state.data || !state.data.items.some((i) => i.id === id))
+      await loadCatalog().catch(() => {});
+    state.view = "vitrine";
+    openProject(id);
+  });
   const creatorTabs = document.querySelector(".creator-tabs");
   if (creatorTabs) {
     creatorTabs.scrollLeft = state.creatorTabsScroll || 0;
@@ -2626,24 +2684,28 @@ function bindPortal() {
         const r = await api(editId ? "/api/dev/project/update" : "/api/submit",
           { method: "POST", body: JSON.stringify(editId ? { ...payload, id: editId } : payload) });
         state.editing = null;
-        if (!editId && r.claimCode) {
-          // Código privado de acompanhamento (e associação, sem conta):
-          // mostrado uma única vez, logo após o envio.
-          state.submittedClaim = { code: r.claimCode, name: payload.name };
-          history.replaceState({ mundo: "creator-panel" }, "", "/");
-          if (!state.user) state.pendingClaimCode = r.claimCode;
+        await loadMyProjects().catch(() => {});
+        await loadCatalog().catch(() => {});
+        // O formulário enviado sai do histórico: Voltar do celular não o reabre.
+        history.replaceState({ mundo: "creator-panel" }, "", "/");
+        if (!editId || r.resubmitted || r.backToPending) {
+          // Confirmação pós-envio (cadastro novo, reenvio após correção ou
+          // edição que voltou para análise): card com capa, nome e status
+          // Pendente em destaque. Código de acompanhamento, quando existe,
+          // continua aparecendo uma única vez dentro do card.
+          state.submittedClaim = {
+            code: !editId && r.claimCode ? r.claimCode : "",
+            name: payload.name, cover: payload.cover,
+            resubmitted: !!r.resubmitted,
+          };
+          state.creatorTab = "projetos";
+          state.view = "enviar";
           window.scrollTo(0, 0); renderPortal();
           return;
         }
-        await loadMyProjects().catch(() => {});
-        await loadCatalog().catch(() => {});
-        history.replaceState({ mundo: "creator-panel" }, "", "/");
         state.creatorTab = "projetos";
         state.view = "conta";
-        toast(editId
-          ? (r.resubmitted ? "Corrigido e reenviado! O projeto voltou para Pendente, aguardando nova análise da administração."
-            : r.backToPending ? "Alterações salvas! O projeto voltou para aprovação da administração." : "Alterações salvas!")
-          : "Enviado! Seu projeto entrou como Pendente, aguardando aprovação.");
+        toast("Alterações salvas!");
         window.scrollTo(0, 0);
         renderPortal();
       } catch (err) {

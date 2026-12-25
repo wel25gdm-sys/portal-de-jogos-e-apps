@@ -501,3 +501,16 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   Voltar do celular mantidos; e-mail de contato editável só para
   conferência interna da administração, nunca público.
   Cache app.js?v=38 / SW mundo-app-v38.
+- Retornos visuais do criador (25/12): pós-envio (cadastro novo, reenvio
+  após correção ou edição que volta para análise) mostra card de
+  confirmação com capa/nome, status Pendente em destaque, aguardando
+  aprovação da administração, atalhos Ver em Meus Projetos/Cadastrar
+  outro e código de acompanhamento quando existe; Voltar do celular não
+  reabre o formulário enviado. Pós-aprovação: ADM aprovar publica na
+  vitrine/início e, ao abrir a Área do criador, um banner elegante por
+  aprovação não lida (só do dono, projeto aprovado/publicado) com capa,
+  botão Abrir na Vitrine e X que marca o aviso como lido no servidor
+  (histórico fica em Avisos, não reaparece). Aprovação gera o aviso mesmo
+  com preferência de avisos desligada; aprovar de novo quem já está
+  publicado não duplica banner/push. Push automático mantido só para PWA
+  instalado com permissão. Cache app.js?v=39 / SW mundo-app-v39.
