@@ -138,3 +138,35 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   comparação jogos x apps), sem expor quem favoritou. Não confundir com as
   categorias favoritas da etapa 8 (interesses). Tudo no mesmo banco Neon e
   incluído no backup.
+- Central de Notificações Inteligentes (etapa 10): sino no topo para
+  usuário logado, com contador de não lidas atualizando sozinho (30s e ao
+  voltar para a aba), lista com ícone/tipo/título/texto/data, tocar leva
+  ao destino (página do projeto, Minha área ou link interno) e marca como
+  lida; marcar uma/todas como lidas e excluir individualmente. Os avisos
+  antigos do painel do desenvolvedor (aprovação/recusa/correção/pausa/
+  reativação/destaque/Pix/moderação) são os mesmos registros — aparecem na
+  central e no painel sem cópia. Gatilhos: novo lançamento (primeira
+  publicação) avisa os usuários, com motivo mais específico para quem tem
+  a categoria nos interesses (um acontecimento = uma notificação por
+  usuário, sem duplicar lançamento + categoria; o dono recebe só a
+  aprovação); projeto favoritado que ganha versão nova publicada avisa
+  quem salvou na biblioteca (edição menor sem mudar a versão não avisa;
+  dedupe por projeto+versão); comunicados administrativos na aba
+  Comunicados do ADM existente (título, texto, link interno opcional,
+  para todos ou só desenvolvedores com projeto, com confirmação mostrando
+  quantos recebem e histórico de enviados; só a sessão ADM envia).
+  Preferências por tipo (lançamentos, favoritos atualizados, categorias
+  favoritas, comunicados, avisos dos meus projetos) salvas na conta;
+  desligado não gera notificação daquele tipo. Isolamento total (cada um
+  só lê/marca/exclui as próprias), deduplicação por chave de acontecimento
+  e retenção de 200 notificações por usuário. Tudo no mesmo banco Neon e
+  incluído no backup (notificações, preferências e comunicados).
+  Push futuro (sem serviço externo nesta etapa): o modelo já guarda
+  kind/type, destino (target) e payload estruturado, criados sempre pelo
+  ponto único createNotification no server.js. Para ligar push depois
+  falta: gerar chaves VAPID e guardá-las no ambiente do servidor,
+  registrar no service worker um handler "push" que mostre a notificação
+  com o payload, guardar a assinatura (endpoint + chaves) de cada
+  aparelho do usuário com a permissão dele, e enviar a partir de
+  createNotification usando a biblioteca web-push (ou equivalente) —
+  respeitando as mesmas preferências por tipo.

@@ -56,6 +56,8 @@ const SEED = [
     requirements: "Celular com navegador e internet",
     plan: "base",
     version: "1.0.0",
+    publishedVersion: "1.0.0",
+    everPublished: true,
     status: "approved",
     paused: false,
     featured: true,
@@ -83,6 +85,8 @@ const SEED = [
     requirements: "Celular com navegador e internet",
     plan: "base",
     version: "1.0.0",
+    publishedVersion: "1.0.0",
+    everPublished: true,
     status: "approved",
     paused: false,
     featured: true,
@@ -110,7 +114,8 @@ function defaultData() {
     itemStats: {}, // itemId -> { views, clicks, seen } (contagem real, etapa 2)
     statDaily: {}, // etapa 7: "AAAA-MM-DD" -> { views, clicks, items } (quebra diária do MESMO contador)
     statMonthly: {}, // etapa 7: "AAAA-MM" -> idem, dias antigos agregados (retenção)
-    notifications: [], // avisos dentro do painel do desenvolvedor
+    notifications: [], // central de notificações (etapa 10; inclui os avisos antigos do painel)
+    announcements: [], // etapa 10: comunicados administrativos enviados pelo Daniel
     favorites: [], // etapa 9: biblioteca pessoal { id, userId, itemId, savedAt, snapshot }
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
@@ -132,6 +137,9 @@ function normalizeData(raw) {
   if (!out.statDaily || typeof out.statDaily !== "object" || Array.isArray(out.statDaily)) out.statDaily = {};
   if (!out.statMonthly || typeof out.statMonthly !== "object" || Array.isArray(out.statMonthly)) out.statMonthly = {};
   if (!Array.isArray(out.notifications)) out.notifications = [];
+  out.notifications = out.notifications.filter((n) => n && typeof n === "object" && n.userId);
+  if (!Array.isArray(out.announcements)) out.announcements = [];
+  out.announcements = out.announcements.filter((a) => a && typeof a === "object" && a.id);
   if (!Array.isArray(out.favorites)) out.favorites = [];
   out.favorites = out.favorites.filter((f) => f && typeof f === "object" && f.userId && f.itemId);
   if (!out.secret) out.secret = base.secret;
@@ -286,14 +294,114 @@ function publicReview(r, user) {
     reportedByMe: !!(user && (r.reports || []).some((x) => x.userId === user.id)),
   };
 }
-function notifyUser(userId, item, type, title, message) {
-  if (!userId || !data.users.some((u) => u.id === userId)) return;
-  data.notifications.push({
+// ---------- Etapa 10: Central de Notificações Inteligentes ----------
+// Um único registro por acontecimento e por usuário, no mesmo banco. Os
+// avisos antigos do painel do desenvolvedor (aprovação, recusa, pausa,
+// destaque, Pix, moderação) são os mesmos registros, agora também na
+// central do sino — sem cópia nem duplicação. O modelo já nasce pronto
+// para push futuro: kind/type, destino (target) e payload estruturado,
+// criados sempre por createNotification (ponto único). Para ligar push
+// depois falta só: chaves VAPID no servidor, service worker com handler
+// "push", guardar a assinatura de cada aparelho e enviar daqui — nenhum
+// serviço externo foi contratado nesta etapa.
+const NOTIF_KINDS = ["lancamentos", "favoritos", "categorias", "comunicados", "projeto"];
+const NOTIF_KEEP_PER_USER = 200; // retenção: guarda as 200 mais recentes por usuário
+function notifPrefsOf(user) {
+  const saved = (user && user.notificationPreferences) || {};
+  const prefs = {};
+  for (const kind of NOTIF_KINDS) prefs[kind] = saved[kind] !== false;
+  return prefs;
+}
+function unreadCountOf(userId) {
+  return data.notifications.filter((n) => n.userId === userId && !n.read).length;
+}
+function createNotification(userId, opts) {
+  const user = data.users.find((u) => u.id === userId);
+  if (!user || user.blocked) return null;
+  const kind = NOTIF_KINDS.includes(opts.kind) ? opts.kind : "projeto";
+  if (!notifPrefsOf(user)[kind]) return null; // preferência desligada não gera
+  const dedupeKey = opts.dedupeKey || "";
+  if (dedupeKey && data.notifications.some((n) => n.userId === userId && n.dedupeKey === dedupeKey))
+    return null; // mesmo acontecimento nunca duplica para o mesmo usuário
+  const item = opts.item || null;
+  const target = opts.target || (item ? { kind: "project", id: item.id } : { kind: "panel" });
+  const notif = {
     id: "ntf-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
-    userId, itemId: item ? item.id : "", itemName: item ? item.name : "", type, title, message,
+    userId, kind, type: opts.type || kind,
+    title: opts.title || "", message: opts.message || "",
+    itemId: item ? item.id : "", itemName: item ? item.name : "",
+    target, dedupeKey,
+    payload: { kind, type: opts.type || kind, title: opts.title || "",
+      message: opts.message || "", target, itemId: item ? item.id : "" },
     read: false, createdAt: new Date().toISOString(),
-  });
-  if (data.notifications.length > 2000) data.notifications = data.notifications.slice(-2000);
+  };
+  data.notifications.push(notif);
+  // Retenção por usuário: apaga as mais antigas dele acima do limite.
+  const mine = data.notifications.filter((n) => n.userId === userId);
+  if (mine.length > NOTIF_KEEP_PER_USER) {
+    const drop = new Set(mine.slice(0, mine.length - NOTIF_KEEP_PER_USER).map((n) => n.id));
+    data.notifications = data.notifications.filter((n) => !drop.has(n.id));
+  }
+  return notif;
+}
+function notifyUser(userId, item, type, title, message) {
+  return createNotification(userId, { kind: "projeto", type, title, message, item });
+}
+// Novo lançamento (primeira publicação): um aviso por usuário — quem tem a
+// categoria nos interesses recebe o motivo mais específico (categorias),
+// os demais recebem lançamento geral. O dono não recebe (já tem aprovação).
+function notifyLaunch(item) {
+  let sent = 0;
+  for (const user of data.users) {
+    if (user.id === item.ownerId || user.blocked) continue;
+    const prefs = notifPrefsOf(user);
+    const favCat = Array.isArray(user.favoriteCategories) &&
+      user.favoriteCategories.includes(item.category);
+    let kind = null, title = "", message = "";
+    if (favCat && prefs.categorias) {
+      kind = "categorias";
+      title = `Novidade em ${item.category} 🎉`;
+      message = `"${item.name}", de ${item.creator}, acabou de chegar na categoria ${item.category}, uma das suas favoritas.`;
+    } else if (prefs.lancamentos) {
+      kind = "lancamentos";
+      title = "Novo lançamento no MUNDO APP 🎉";
+      message = `"${item.name}", de ${item.creator}, acabou de ser publicado na vitrine.`;
+    }
+    if (kind && createNotification(user.id, { kind, type: "lancamento", title, message, item,
+      dedupeKey: `launch:${item.id}` })) sent++;
+  }
+  return sent;
+}
+// Projeto favoritado ganhou versão nova publicada: avisa quem salvou na
+// biblioteca (menos o dono). Dedupe por projeto+versão.
+function notifyFavoriteUpdate(item) {
+  const userIds = [...new Set((data.favorites || [])
+    .filter((f) => f.itemId === item.id).map((f) => f.userId))];
+  let sent = 0;
+  for (const userId of userIds) {
+    if (userId === item.ownerId) continue;
+    if (createNotification(userId, { kind: "favoritos", type: "favorito_atualizado",
+      title: "Seu favorito foi atualizado ❤️",
+      message: `"${item.name}" ganhou a versão ${item.version || "1.0.0"}. Toque para ver o que mudou.`,
+      item, dedupeKey: `favupd:${item.id}:${item.version || "1.0.0"}` })) sent++;
+  }
+  return sent;
+}
+function announcementAudience(audience) {
+  const ownerIds = new Set(allItems().map((i) => i.ownerId).filter((x) => x && x !== "admin"));
+  return data.users.filter((u) => !u.blocked && notifPrefsOf(u).comunicados &&
+    (audience !== "desenvolvedores" || ownerIds.has(u.id)));
+}
+function publicNotification(n) {
+  // Registros antigos (antes da etapa 10) ganham kind/destino na leitura,
+  // sem reescrever nem duplicar o registro guardado.
+  return {
+    id: n.id, kind: NOTIF_KINDS.includes(n.kind) ? n.kind : "projeto",
+    type: n.type || "projeto", title: n.title || "", message: n.message || "",
+    itemId: n.itemId || "", itemName: n.itemName || "",
+    target: n.target || (n.itemId ? { kind: "project", id: n.itemId } : { kind: "panel" }),
+    read: !!n.read, createdAt: n.createdAt,
+  };
 }
 // Etapa 5: vídeo de apresentação opcional. Só aceitamos link https de
 // YouTube, Vimeo ou arquivo .mp4 direto — nunca código embutido arbitrário.
@@ -348,7 +456,7 @@ function recentStatsOf(id, now) {
   return { views, clicks };
 }
 function publicItem(it, now) {
-  const { contact, pixProof, ownerId, history, decision, ...pub } = it;
+  const { contact, pixProof, ownerId, history, decision, everPublished, publishedVersion, ...pub } = it;
   const embed = videoEmbed(it.video);
   const publishedAt = publishedAtOf(it);
   return { ...pub, version: it.version || "1.0.0", video: embed ? it.video : "",
@@ -644,14 +752,9 @@ function addHistory(item, type, label, by, reason) {
   if (item.history.length > 100) item.history = item.history.slice(-100);
 }
 function notifyOwner(item, type, title, message) {
-  if (!item.ownerId || item.ownerId === "admin") return;
-  if (!data.users.some((u) => u.id === item.ownerId)) return;
-  data.notifications.push({
-    id: "ntf-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
-    userId: item.ownerId, itemId: item.id, itemName: item.name, type, title, message,
-    read: false, createdAt: new Date().toISOString(),
-  });
-  if (data.notifications.length > 2000) data.notifications = data.notifications.slice(-2000);
+  if (!item.ownerId || item.ownerId === "admin") return null;
+  return createNotification(item.ownerId, { kind: "projeto", type, title, message, item,
+    target: { kind: "panel" } });
 }
 
 // ---------- Autenticação (ADM e desenvolvedores, sessões separadas) ----------
@@ -699,7 +802,9 @@ const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v || "");
 function publicUser(u) {
   return u ? { id: u.id, name: u.name, email: u.email, role: "developer", createdAt: u.createdAt,
     favoriteCategories: Array.isArray(u.favoriteCategories) ? u.favoriteCategories : [],
-    favoriteIds: favoriteIdsOf(u.id) } : null;
+    favoriteIds: favoriteIdsOf(u.id),
+    notificationPreferences: notifPrefsOf(u),
+    unreadNotifications: unreadCountOf(u.id) } : null;
 }
 function devSessionToken(user) {
   return signToken({ scope: "developer", uid: user.id, sv: user.sessionVersion || 0, exp: Date.now() + 1000 * 60 * 60 * 24 * 30 });
@@ -883,6 +988,50 @@ const server = http.createServer(async (req, res) => {
       await save();
       return sendJson(res, 200, { ok: true, favoriteCategories: cats });
     }
+    // Etapa 10: Central de Notificações. Cada usuário só lê/marca/exclui as
+    // próprias; preferências ficam salvas na conta existente.
+    if (p === "/api/notifications" && req.method === "GET") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para ver suas notificações." });
+      const mine = data.notifications.filter((n) => n.userId === user.id)
+        .slice().reverse().slice(0, 100).map(publicNotification);
+      return sendJson(res, 200, { notifications: mine,
+        unread: unreadCountOf(user.id), preferences: notifPrefsOf(user) });
+    }
+    if ((p === "/api/notifications/read" || p === "/api/dev/notifications/read") && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para ver suas notificações." });
+      const b = await readBody(req);
+      let changed = 0;
+      for (const n of data.notifications) {
+        if (n.userId !== user.id || n.read) continue;
+        if (b.all === true || n.id === b.id) { n.read = true; changed++; }
+      }
+      if (changed) await save();
+      return sendJson(res, 200, { ok: true, changed, unread: unreadCountOf(user.id) });
+    }
+    if (p === "/api/notifications/delete" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para ver suas notificações." });
+      const b = await readBody(req);
+      const idx = data.notifications.findIndex((n) => n.id === b.id && n.userId === user.id);
+      if (idx < 0) return sendJson(res, 404, { error: "Notificação não encontrada." });
+      data.notifications.splice(idx, 1);
+      await save();
+      return sendJson(res, 200, { ok: true, unread: unreadCountOf(user.id) });
+    }
+    if (p === "/api/notifications/preferences" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para ajustar suas notificações." });
+      const b = await readBody(req);
+      const incoming = (b && b.preferences) || {};
+      const prefs = notifPrefsOf(user);
+      for (const kind of NOTIF_KINDS)
+        if (typeof incoming[kind] === "boolean") prefs[kind] = incoming[kind];
+      user.notificationPreferences = prefs;
+      await save();
+      return sendJson(res, 200, { ok: true, preferences: prefs });
+    }
     // Etapa 9: Biblioteca Pessoal do usuário autenticado. Cada um só vê e
     // altera a própria; favoritar exige projeto aprovado e não pausado.
     if (p === "/api/library" && req.method === "GET") {
@@ -1021,22 +1170,11 @@ const server = http.createServer(async (req, res) => {
         visualizacoes: projects.reduce((a, i) => a + i.stats.views, 0),
         cliques: projects.reduce((a, i) => a + i.stats.clicks, 0),
       };
-      const notifications = data.notifications.filter((n) => n.userId === user.id).slice().reverse().slice(0, 50);
+      // Mesmos registros da central do sino (etapa 10), sem cópia.
+      const notifications = data.notifications.filter((n) => n.userId === user.id)
+        .slice().reverse().slice(0, 50).map(publicNotification);
       return sendJson(res, 200, { user: publicUser(user), projects, dashboard, notifications,
-        unread: notifications.filter((n) => !n.read).length });
-    }
-    if (p === "/api/dev/notifications/read" && req.method === "POST") {
-      const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Faça login para ver suas notificações." });
-      const b = await readBody(req);
-      let changed = 0;
-      for (const n of data.notifications) {
-        if (n.userId !== user.id || n.read) continue;
-        if (b.all === true || n.id === b.id) { n.read = true; changed++; }
-      }
-      if (changed) await save();
-      return sendJson(res, 200, { ok: true, changed,
-        unread: data.notifications.filter((n) => n.userId === user.id && !n.read).length });
+        unread: unreadCountOf(user.id) });
     }
     if ((p === "/api/dev/project/update" || p === "/api/dev/project/delete") && req.method === "POST") {
       const user = currentDeveloper(req);
@@ -1062,6 +1200,9 @@ const server = http.createServer(async (req, res) => {
       const wasApproved = current.status === "approved";
       const resubmitting = current.status === "changes_requested" || current.status === "rejected";
       const it = { ...current, ...fields, ownerId: user.id, updatedAt: now.toISOString() };
+      // Etapa 10: guarda qual versão estava publicada, para a aprovação da
+      // edição saber se é versão nova (avisa favoritos) ou só ajuste menor.
+      if (!it.publishedVersion && wasApproved) it.publishedVersion = current.version || "1.0.0";
       if (fields.plan !== current.plan) it.pixConfirmed = false;
       if (wasApproved || resubmitting) {
         // Edição de aprovado volta para aprovação (protege a vitrine);
@@ -1341,6 +1482,12 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           items, reports: data.reports, settings: data.settings, developers, stats, ratingsDetail, reviewsDetail,
           categories: CATEGORIES,
+          announcements: (data.announcements || []).slice().reverse(),
+          announcementAudience: {
+            todos: announcementAudience("todos").length,
+            desenvolvedores: announcementAudience("desenvolvedores").length,
+            totalUsuarios: data.users.filter((u) => !u.blocked).length,
+          },
           radar: { vagas: data.settings.vagas, ocupadas, livres: Math.max(0, data.settings.vagas - ocupadas) },
         });
       }
@@ -1351,6 +1498,7 @@ const server = http.createServer(async (req, res) => {
         if (!current) return sendJson(res, 404, { error: "Item não encontrado." });
         const it = { ...current };
         const action = b.action;
+        let launchEvent = false, favUpdateEvent = false;
         // Análise de projetos: recusar e solicitar alterações exigem motivo
         // escrito (o desenvolvedor lê o motivo e corrige). Aprovar aceita
         // observação opcional no mesmo campo.
@@ -1364,6 +1512,16 @@ const server = http.createServer(async (req, res) => {
           if (querDestaquePago && !it.pixConfirmed && b.pixConfirmed !== true)
             return sendJson(res, 400, { error: "Confirme o Pix recebido antes de aprovar com destaque pago." });
           if (b.pixConfirmed === true) it.pixConfirmed = true;
+          // Etapa 10: primeira publicação é lançamento; republicação com
+          // versão nova avisa quem favoritou. Repetir a aprovação sem
+          // mudança real não gera aviso de novo (dedupe reforça).
+          const firstPublish = !current.everPublished &&
+            !(current.history || []).some((h) => h && h.type === "aprovado");
+          if (firstPublish) launchEvent = true;
+          else if ((it.version || "1.0.0") !== (current.publishedVersion || current.version || "1.0.0"))
+            favUpdateEvent = true;
+          it.everPublished = true;
+          it.publishedVersion = it.version || "1.0.0";
           it.status = "approved"; it.paused = false;
           it.decision = { type: "approved", reason, at: now.toISOString(), by: "administrador" };
           if (querDestaquePago) {
@@ -1381,7 +1539,15 @@ const server = http.createServer(async (req, res) => {
           it.decision = { type: "changes_requested", reason, at: now.toISOString(), by: "administrador" };
         }
         else if (action === "pause") it.paused = true;
-        else if (action === "unpause") it.paused = false;
+        else if (action === "unpause") {
+          it.paused = false;
+          if (it.status === "approved") {
+            if ((it.version || "1.0.0") !== (current.publishedVersion || current.version || "1.0.0"))
+              favUpdateEvent = true;
+            it.everPublished = true;
+            it.publishedVersion = it.version || "1.0.0";
+          }
+        }
         else if (action === "confirmPix") it.pixConfirmed = true;
         else if (action === "feature7" || action === "feature30") {
           if (!it.pixConfirmed && b.pixConfirmed !== true)
@@ -1415,6 +1581,17 @@ const server = http.createServer(async (req, res) => {
           if (f.priceType === "pago" && !f.price) return sendJson(res, 400, { error: "Informe o preço ou marque como Grátis." });
           if (f.video && !videoEmbed(f.video)) return sendJson(res, 400, { error: VIDEO_ERROR });
           if (!f.gallery.length) f.gallery = [f.cover];
+          // Etapa 10: edição do ADM em projeto no ar com versão nova é
+          // atualização publicada para quem favoritou. Edição menor, sem
+          // mudar a versão, não avisa ninguém.
+          if (current.status === "approved" && !current.paused &&
+              f.version !== (current.version || "1.0.0")) {
+            favUpdateEvent = true;
+            it.publishedVersion = f.version;
+            it.everPublished = true;
+          } else if (!it.publishedVersion && current.status === "approved") {
+            it.publishedVersion = current.version || "1.0.0";
+          }
           Object.assign(it, f, { updatedAt: now.toISOString() });
         } else if (action === "clearRatings") {
           delete data.ratings[it.id];
@@ -1455,6 +1632,8 @@ const server = http.createServer(async (req, res) => {
           addHistory(it, ev[0], ev[1], "administrador", decisionReason || undefined);
           if (ev[2]) notifyOwner(it, ev[0], ev[2], ev[3]);
         }
+        if (launchEvent) notifyLaunch(it);
+        if (favUpdateEvent) notifyFavoriteUpdate(it);
         const idx = data.items.findIndex((i) => i.id === it.id);
         if (idx >= 0) data.items[idx] = it; else data.items.push(it);
         await save();
@@ -1540,6 +1719,41 @@ const server = http.createServer(async (req, res) => {
         } else return sendJson(res, 400, { error: "Ação desconhecida." });
         await save();
         return sendJson(res, 200, { ok: true, rating: ratingOf(review.itemId) });
+      }
+
+      // Comunicados administrativos (etapa 10): só a sessão ADM chega aqui.
+      if (p === "/api/admin/announcement" && req.method === "POST") {
+        const b = await readBody(req);
+        const title = clean(b.title, 120), message = clean(b.message, 1000);
+        const audience = b.audience === "desenvolvedores" ? "desenvolvedores" : "todos";
+        let link = clean(b.link, 300);
+        if (!title || !message)
+          return sendJson(res, 400, { error: "Escreva o título e o texto do comunicado." });
+        if (link) {
+          // Link opcional só interno: caminho do próprio MUNDO APP.
+          const internal = /^\/[^\s]*$/.test(link) && !link.startsWith("//");
+          const ownHost = PUBLIC_HOSTS.some((h) => link.startsWith(`https://${h}/`) || link === `https://${h}`);
+          if (!internal && !ownHost)
+            return sendJson(res, 400, { error: "O link do comunicado precisa ser interno, começando com / (ex.: /projeto/nome-do-jogo)." });
+          if (ownHost) { try { link = new URL(link).pathname; } catch (e) { link = "/"; } }
+        }
+        const recipients = announcementAudience(audience);
+        const ann = {
+          id: "ann-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
+          title, message, link, audience,
+          recipients: recipients.length, createdAt: now.toISOString(),
+        };
+        if (!Array.isArray(data.announcements)) data.announcements = [];
+        data.announcements.push(ann);
+        if (data.announcements.length > 100) data.announcements = data.announcements.slice(-100);
+        let sent = 0;
+        for (const user of recipients) {
+          if (createNotification(user.id, { kind: "comunicados", type: "comunicado",
+            title, message, target: link ? { kind: "url", url: link } : { kind: "panel" },
+            dedupeKey: `ann:${ann.id}` })) sent++;
+        }
+        await save();
+        return sendJson(res, 200, { ok: true, sent, announcement: ann });
       }
 
       if (p === "/api/admin/report" && req.method === "POST") {

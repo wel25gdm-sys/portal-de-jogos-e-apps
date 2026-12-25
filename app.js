@@ -48,6 +48,7 @@ const ICONS = {
   search: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
   pad: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9h4M8 7v4M15 10h.01M18 13h.01M7.5 5h9a5 5 0 0 1 4.9 6.2l-.7 3.4a3 3 0 0 1-5.3 1.6L14 14.5H10l-1.4 1.7a3 3 0 0 1-5.3-1.6l-.7-3.4A5 5 0 0 1 7.5 5z"/></svg>',
   phone: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>',
+  bell: '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/></svg>',
 };
 
 const EYE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -114,7 +115,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { favCats: [], favEdit: false, favoriteIds: [], library: null, libraryTab: "todos", librarySearch: "", librarySort: "recent", pendingFavorite: null, favAuthMode: "login", favAuthOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
+const state = { favCats: [], favEdit: false, favoriteIds: [], library: null, libraryTab: "todos", librarySearch: "", librarySort: "recent", pendingFavorite: null, favAuthMode: "login", favAuthOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -309,6 +310,75 @@ function rowCard(it) {
     <button class="btn small" data-play="${it.id}">${actionLabel(it)}</button>
   </div>`;
 }
+// Etapa 10: Central de Notificações (sino no topo). Os avisos antigos do
+// painel do desenvolvedor são os mesmos registros — aparecem aqui e lá,
+// sem cópia. Preferências ficam salvas na conta.
+const NOTIF_KIND_META = {
+  lancamentos: { icon: "🚀", label: "Novos lançamentos", desc: "Quando um jogo ou aplicativo novo for publicado." },
+  favoritos: { icon: "❤️", label: "Favoritos atualizados", desc: "Quando um projeto da sua biblioteca ganhar versão nova." },
+  categorias: { icon: "⭐", label: "Categorias favoritas", desc: "Novidades nas categorias que você escolheu como favoritas." },
+  comunicados: { icon: "📣", label: "Comunicados do Daniel", desc: "Avisos oficiais da administração do MUNDO APP." },
+  projeto: { icon: "🛠️", label: "Avisos dos meus projetos", desc: "Aprovação, recusa, pausa, destaque, Pix e moderação dos seus projetos e comentários." },
+};
+async function loadNotifications() {
+  if (!state.user) { state.notifications = []; state.unread = 0; state.notifPrefs = null; return; }
+  const r = await api("/api/notifications");
+  state.notifications = r.notifications || [];
+  state.unread = r.unread || 0;
+  state.notifPrefs = r.preferences || null;
+}
+function bellBtn() {
+  if (!state.user) return "";
+  return `<button type="button" class="bell-btn" id="bell-btn" aria-label="Notificações${state.unread ? ` (${state.unread} não lidas)` : ""}" title="Notificações">${ICONS.bell}${state.unread ? `<span class="bell-badge">${state.unread > 99 ? "99+" : state.unread}</span>` : ""}</button>`;
+}
+function renderNotifCenter() {
+  const notifs = state.notifications || [];
+  const prefs = state.notifPrefs || {};
+  return `<div class="sheet-overlay" id="notif-overlay"><div class="sheet notif-sheet">
+    <button class="sheet-close" id="notif-close" aria-label="Fechar notificações">✕</button>
+    <b style="font-size:18px">Notificações${state.unread ? ` (${state.unread} nova${state.unread > 1 ? "s" : ""})` : ""}</b>
+    <div class="adm-btns" style="margin:12px 0 4px">
+      ${state.unread ? `<button class="btn small ghost" id="notif-read-all-center">Marcar todas como lidas</button>` : ""}
+      <button class="btn small ghost" id="notif-prefs-toggle">${state.notifPrefsOpen ? "Fechar preferências" : "⚙️ Preferências"}</button>
+    </div>
+    ${state.notifPrefsOpen ? `<div class="notif-prefs">
+      <b>Quais avisos você quer receber?</b>
+      <p>Desligado não gera notificação daquele tipo. Fica salvo na sua conta.</p>
+      ${Object.entries(NOTIF_KIND_META).map(([kind, meta]) => `
+      <label class="pref-row">
+        <span class="pref-txt"><b>${meta.icon} ${meta.label}</b><small>${meta.desc}</small></span>
+        <input type="checkbox" class="pref-switch" data-notif-pref="${kind}" ${prefs[kind] !== false ? "checked" : ""}>
+      </label>`).join("")}
+    </div>` : ""}
+    ${notifs.length ? `<div class="notif-list">${notifs.map((n) => {
+      const meta = NOTIF_KIND_META[n.kind] || NOTIF_KIND_META.projeto;
+      return `<div class="notif-item ${n.read ? "" : "unread"}" data-notif-open="${n.id}" role="button" tabindex="0">
+        <span class="notif-icon">${meta.icon}</span>
+        <div class="notif-body">
+          <b>${esc(n.title)}</b>${n.read ? "" : ' <span class="status pending">Nova</span>'}
+          <p>${esc(n.message)}</p>
+          <small>${meta.label} · ${fmtDateTime(n.createdAt)}</small>
+        </div>
+        <button type="button" class="notif-del" data-notif-del="${n.id}" aria-label="Excluir notificação" title="Excluir">✕</button>
+      </div>`;
+    }).join("")}</div>`
+    : `<div class="empty" style="margin-top:14px">Nenhuma notificação ainda.<br>Lançamentos, atualizações dos seus favoritos, novidades das suas categorias e comunicados do Daniel aparecem aqui.</div>`}
+  </div></div>`;
+}
+function openNotificationTarget(n) {
+  const target = n.target || {};
+  state.notifOpen = false;
+  if (target.kind === "project" && target.id) { openProject(target.id); return; }
+  if (target.kind === "url" && target.url) {
+    const m = String(target.url).match(/^\/projeto\/([^/]+)\/?$/);
+    if (m) { openProject(decodeURIComponent(m[1])); return; }
+    if (target.url === "/") { state.view = "vitrine"; renderPortal(); window.scrollTo(0, 0); return; }
+    location.href = target.url;
+    return;
+  }
+  state.view = "conta"; state.detail = null;
+  renderPortal(); window.scrollTo(0, 0);
+}
 function renderPortal() {
   const app = $("#app");
   const items = visibleItems();
@@ -375,7 +445,8 @@ function renderPortal() {
   <header class="top"><div class="wrap">
     <div class="brand"><h1><img src="/logo-mundo-app.png?v=4" alt="MUNDO APP"></h1>
       <p><b>Descubra. Jogue. Explore.</b>por Daniel</p>
-      <button class="btn small ${state.user ? "" : "ghost"}" id="account-btn">${state.user ? "Minha área" + (state.unread ? ` (${state.unread})` : "") : "Entrar"}</button>
+      ${bellBtn()}
+      <button class="btn small ${state.user ? "" : "ghost"}" id="account-btn">${state.user ? "Minha área" : "Entrar"}</button>
     </div>
     <div class="search">${ICONS.search}<input id="q" type="search" placeholder="Pesquisar jogos e apps" value="${esc(state.search)}" autocomplete="off"></div>
     <div class="seg">
@@ -394,7 +465,8 @@ function renderPortal() {
     <button data-view="enviar" class="${state.view === "enviar" ? "on" : ""}">${ICONS.plus}Enviar</button>
   </nav>
   ${state.detail ? renderDetail(state.detail) : state.detailUnavailable ? renderUnavailable() : ""}
-  ${state.favAuthOpen ? renderFavAuth() : ""}`;
+  ${state.favAuthOpen ? renderFavAuth() : ""}
+  ${state.notifOpen && state.user ? renderNotifCenter() : ""}`;
   bindPortal();
 }
 
@@ -506,7 +578,6 @@ function renderConta() {
     const list = state.myProjects;
     const d = state.dashboard || { total: list.length, pendentes: 0, emCorrecao: 0, aprovados: 0, recusados: 0, pausados: 0, visualizacoes: 0, cliques: 0 };
     const stat = (label, value) => `<div class="stat"><b>${value || 0}</b><span>${label}</span></div>`;
-    const notifs = state.notifications || [];
     return `<section><div class="wrap">
       <h2 class="sec">Painel do desenvolvedor</h2>
       <div class="adm-card" style="margin-bottom:16px">
@@ -531,15 +602,13 @@ function renderConta() {
       </div>
       <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin-top:0">Visualizações e cliques são contados de verdade a partir desta etapa (o mesmo aparelho conta uma vez por dia em cada projeto, e suas próprias visitas não contam).</p>
       <h2 class="sec">Notificações${state.unread ? ` (${state.unread} nova${state.unread > 1 ? "s" : ""})` : ""}</h2>
-      ${notifs.length ? `
-        ${state.unread ? `<button class="btn small ghost" id="notif-read-all" style="margin-bottom:12px">Marcar todas como lidas</button>` : ""}
-        ${notifs.map((n) => `
-        <div class="notif ${n.read ? "" : "unread"}">
-          <b>${esc(n.title)}</b>${n.read ? "" : ' <span class="status pending">Nova</span>'}
-          <div class="info">${esc(n.message)}<br><span>${fmtDateTime(n.createdAt)}</span></div>
-          ${n.read ? "" : `<div class="adm-btns"><button class="btn small ghost" data-notif-read="${n.id}">Marcar como lida</button></div>`}
-        </div>`).join("")}`
-        : `<div class="empty">Nenhuma notificação ainda.<br>Quando o Daniel aprovar, recusar, pausar ou reativar um projeto seu, o aviso aparece aqui.</div>`}
+      <div class="disc-card" style="margin-bottom:18px">
+        <b>🔔 Central de notificações</b>
+        <p>${state.unread
+          ? `Você tem <b>${state.unread} notificação${state.unread > 1 ? "ões" : ""} não lida${state.unread > 1 ? "s" : ""}</b>: lançamentos, favoritos atualizados, categorias favoritas, comunicados do Daniel e avisos dos seus projetos.`
+          : "Lançamentos, favoritos atualizados, categorias favoritas, comunicados do Daniel e avisos dos seus projetos (aprovação, recusa, pausa, destaque e Pix) ficam na central do sino, no topo."}</p>
+        <button class="btn small" id="open-notif-center">Abrir central de notificações</button>
+      </div>
       <h2 class="sec">Meus jogos e aplicativos</h2>
       ${list.length ? list.map((it) => `
         <div class="adm-card">
@@ -943,9 +1012,12 @@ async function toggleFavorite(id) {
 }
 async function afterAuth() {
   if (state.user && Array.isArray(state.user.favoriteIds)) state.favoriteIds = state.user.favoriteIds.slice();
+  if (state.user && state.user.notificationPreferences) state.notifPrefs = state.user.notificationPreferences;
+  if (state.user && typeof state.user.unreadNotifications === "number") state.unread = state.user.unreadNotifications;
   await syncFavAfterAuth().catch(() => {});
   await loadMyProjects().catch(() => {});
   await loadLibrary().catch(() => {});
+  await loadNotifications().catch(() => {});
   if (state.pendingFavorite) {
     const id = state.pendingFavorite;
     state.pendingFavorite = null;
@@ -999,7 +1071,7 @@ function bindPortal() {
   const logoutDev = $("#logout-dev");
   if (logoutDev) logoutDev.onclick = async () => {
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
-    state.user = null; state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; state.historyFor = null; state.editing = null; state.view = "vitrine";
+    state.user = null; state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.view = "vitrine";
     state.favoriteIds = []; state.library = null; state.pendingFavorite = null; state.librarySearch = "";
     toast("Você saiu da sua conta.");
     renderPortal();
@@ -1024,14 +1096,68 @@ function bindPortal() {
     state.historyFor = state.historyFor === b.dataset.history ? null : b.dataset.history;
     renderPortal();
   });
-  const readAll = $("#notif-read-all");
-  if (readAll) readAll.onclick = async () => {
-    try { await api("/api/dev/notifications/read", { method: "POST", body: JSON.stringify({ all: true }) }); await loadMyProjects(); renderPortal(); }
-    catch (e) { toast(e.message); }
+  const openCenter = async () => {
+    state.notifOpen = true;
+    rerenderKeepScroll();
+    try { await loadNotifications(); rerenderKeepScroll(); } catch (e) {}
   };
-  document.querySelectorAll("[data-notif-read]").forEach((b) => b.onclick = async () => {
-    try { await api("/api/dev/notifications/read", { method: "POST", body: JSON.stringify({ id: b.dataset.notifRead }) }); await loadMyProjects(); renderPortal(); }
-    catch (e) { toast(e.message); }
+  const bell = $("#bell-btn");
+  if (bell) bell.onclick = openCenter;
+  const openNotifCenter = $("#open-notif-center");
+  if (openNotifCenter) openNotifCenter.onclick = openCenter;
+  const notifClose = $("#notif-close");
+  if (notifClose) notifClose.onclick = () => { state.notifOpen = false; rerenderKeepScroll(); };
+  const notifOverlay = $("#notif-overlay");
+  if (notifOverlay) notifOverlay.onclick = (e) => {
+    if (e.target === notifOverlay) { state.notifOpen = false; rerenderKeepScroll(); }
+  };
+  const readAllCenter = $("#notif-read-all-center");
+  if (readAllCenter) readAllCenter.onclick = async () => {
+    try {
+      const r = await api("/api/notifications/read", { method: "POST", body: JSON.stringify({ all: true }) });
+      state.notifications = state.notifications.map((n) => ({ ...n, read: true }));
+      state.unread = r.unread || 0;
+      rerenderKeepScroll();
+    } catch (e) { toast(e.message); }
+  };
+  const prefsToggle = $("#notif-prefs-toggle");
+  if (prefsToggle) prefsToggle.onclick = () => { state.notifPrefsOpen = !state.notifPrefsOpen; rerenderKeepScroll(); };
+  document.querySelectorAll("[data-notif-pref]").forEach((input) => input.onchange = async () => {
+    const kind = input.dataset.notifPref;
+    const prev = state.notifPrefs ? { ...state.notifPrefs } : null;
+    state.notifPrefs = { ...(state.notifPrefs || {}), [kind]: input.checked };
+    try {
+      const r = await api("/api/notifications/preferences", { method: "POST",
+        body: JSON.stringify({ preferences: { [kind]: input.checked } }) });
+      state.notifPrefs = r.preferences;
+      toast(input.checked ? "Avisos ativados." : "Avisos desativados. Você não recebe mais esse tipo.");
+    } catch (e) {
+      state.notifPrefs = prev;
+      input.checked = !input.checked;
+      toast(e.message);
+    }
+  });
+  document.querySelectorAll("[data-notif-del]").forEach((b) => b.onclick = async (e) => {
+    e.stopPropagation();
+    try {
+      const r = await api("/api/notifications/delete", { method: "POST",
+        body: JSON.stringify({ id: b.dataset.notifDel }) });
+      state.notifications = state.notifications.filter((n) => n.id !== b.dataset.notifDel);
+      state.unread = r.unread || 0;
+      rerenderKeepScroll();
+    } catch (err) { toast(err.message); }
+  });
+  document.querySelectorAll("[data-notif-open]").forEach((el) => el.onclick = async () => {
+    const n = state.notifications.find((x) => x.id === el.dataset.notifOpen);
+    if (!n) return;
+    if (!n.read) {
+      n.read = true;
+      state.unread = Math.max(0, state.unread - 1);
+      api("/api/notifications/read", { method: "POST", body: JSON.stringify({ id: n.id }) })
+        .then((r) => { state.unread = r.unread || 0; })
+        .catch(() => {});
+    }
+    openNotificationTarget(n);
   });
   const q = $("#q");
   if (q) q.addEventListener("input", () => {
@@ -1336,6 +1462,18 @@ function startCatalogWatch() {
     if (!document.hidden) refreshCatalogIfChanged();
   });
   window.addEventListener("focus", () => refreshCatalogIfChanged());
+  // Etapa 10: contador do sino atualiza sozinho, sem recarregar a página.
+  const refreshBell = async () => {
+    if (!state.user || document.hidden) return;
+    const before = state.unread;
+    const beforeIds = state.notifications.map((n) => n.id).join(",");
+    try { await loadNotifications(); } catch (e) { return; }
+    if (state.unread !== before || state.notifications.map((n) => n.id).join(",") !== beforeIds)
+      rerenderKeepScroll();
+  };
+  setInterval(refreshBell, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshBell(); });
+  window.addEventListener("focus", refreshBell);
 }
 async function bootPortal() {
   state.favCats = loadFavCatsLocal();
@@ -1346,8 +1484,10 @@ async function bootPortal() {
       const me = await api("/api/auth/me");
       state.user = me.user;
       if (state.user && Array.isArray(state.user.favoriteIds)) state.favoriteIds = state.user.favoriteIds.slice();
+      if (state.user && state.user.notificationPreferences) state.notifPrefs = state.user.notificationPreferences;
+      if (state.user && typeof state.user.unreadNotifications === "number") state.unread = state.user.unreadNotifications;
       await syncFavAfterAuth().catch(() => {});
-      if (state.user) { await loadMyProjects(); await loadLibrary().catch(() => {}); }
+      if (state.user) { await loadMyProjects(); await loadLibrary().catch(() => {}); await loadNotifications().catch(() => {}); }
     } catch (e) { state.user = null; }
     const itemId = routeProjectId();
     renderPortal();
@@ -1364,7 +1504,7 @@ const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: nu
 const ADM_TABS = [
   ["inicio", "Início"], ["estatisticas", "Estatísticas"], ["pendente", "Pendente"], ["correcao", "Em correção"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
   ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"],
-  ["reportes", "Reportes"], ["comentarios", "Comentários"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
+  ["reportes", "Reportes"], ["comentarios", "Comentários"], ["comunicados", "Comunicados"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
 ];
 function admFilter(items) {
   switch (adm.tab) {
@@ -1799,6 +1939,34 @@ function renderAdm() {
       + (denunciados.length ? `<h2 class="sec">Denunciados (${denunciados.length})</h2>` + denunciados.map((r) => admReviewCard(r, true)).join("") : "")
       + (reviews.length ? `<h2 class="sec">Todas as avaliações com conta (${reviews.length})</h2>` + reviews.map((r) => admReviewCard(r, true)).join("")
         : `<div class="empty">Nenhuma avaliação com conta ainda. Quando avaliarem os projetos, os comentários aparecem aqui para moderação.</div>`);
+  } else if (adm.tab === "comunicados") {
+    const aud = d.announcementAudience || { todos: 0, desenvolvedores: 0, totalUsuarios: 0 };
+    const history = d.announcements || [];
+    main = `<div class="adm-card"><b>Enviar comunicado 📣</b>
+      <div class="info">O comunicado aparece na central de notificações (sino) de quem receber. Quem desligou "Comunicados do Daniel" nas preferências não recebe — a contagem abaixo já considera isso. Só você envia.</div>
+      <div id="ann-err" style="margin-top:12px"></div>
+      <form id="ann-form" style="margin-top:6px">
+        <div class="field"><label class="lb">Enviar para</label>
+          <select class="in" name="audience" id="ann-audience">
+            <option value="todos">Todos os usuários (${aud.todos} recebem)</option>
+            <option value="desenvolvedores">Só desenvolvedores com projeto (${aud.desenvolvedores} recebem)</option>
+          </select></div>
+        <div class="field"><label class="lb">Título *</label>
+          <input class="in" name="title" required maxlength="120" placeholder="Ex.: Novidade no MUNDO APP"></div>
+        <div class="field"><label class="lb">Texto *</label>
+          <textarea class="in" name="message" required maxlength="1000" placeholder="Escreva o comunicado para os usuários"></textarea></div>
+        <div class="field"><label class="lb">Link interno <small>(opcional — ex.: /projeto/nome-do-jogo)</small></label>
+          <input class="in" name="link" maxlength="300" placeholder="/projeto/..."></div>
+        <button class="btn" type="submit" style="width:100%;padding:15px">Enviar comunicado</button>
+      </form></div>
+      <h2 class="sec">Comunicados enviados (${history.length})</h2>
+      ${history.length ? history.map((a) => `
+      <div class="adm-card"><b>${esc(a.title)}</b>
+        <span class="status ${a.audience === "desenvolvedores" ? "correction" : "approved"}">${a.audience === "desenvolvedores" ? "Desenvolvedores" : "Todos"}</span>
+        <div class="info">${esc(a.message)}<br>
+        <span>Enviado em:</span> ${fmtDateTime(a.createdAt)} · <span>Receberam:</span> ${a.recipients} usuário(s)${a.link ? `<br><span>Link:</span> ${esc(a.link)}` : ""}</div>
+      </div>`).join("")
+      : `<div class="empty">Nenhum comunicado enviado ainda.</div>`}`;
   } else if (adm.tab === "desenvolvedores") {
     const devs = d.developers || [];
     main = (adm.recovery ? `<div class="adm-card"><b>Código de recuperação de ${esc(adm.recovery.name)}</b>
@@ -2026,6 +2194,25 @@ function renderAdm() {
       await loadAdm();
     } catch (e) { toast(e.message); }
   });
+  const annForm = $("#ann-form");
+  if (annForm) annForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(annForm);
+    const audience = fd.get("audience") === "desenvolvedores" ? "desenvolvedores" : "todos";
+    const aud = (adm.data && adm.data.announcementAudience) || {};
+    const count = audience === "desenvolvedores" ? (aud.desenvolvedores || 0) : (aud.todos || 0);
+    const who = audience === "desenvolvedores" ? "desenvolvedores com projeto" : "usuários";
+    if (!confirm(`Enviar este comunicado para ${count} ${who}?\n\n"${fd.get("title")}"\n\nEle aparece na central de notificações de cada um.`)) return;
+    try {
+      const r = await api("/api/admin/announcement", { method: "POST", body: JSON.stringify({
+        title: fd.get("title"), message: fd.get("message"), link: fd.get("link"), audience }) });
+      toast(`Comunicado enviado para ${r.sent} usuário(s)! 📣`);
+      await loadAdm();
+    } catch (err) {
+      $("#ann-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
+      window.scrollTo(0, 0);
+    }
+  };
   const sf = $("#settings-form");
   if (sf) sf.onsubmit = async (e) => {
     e.preventDefault();
