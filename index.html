@@ -338,11 +338,33 @@
   .pref-switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(15,23,42,.3);transition:left .15s}
   .pref-switch:checked{background:var(--blue)}
   .pref-switch:checked::after{left:25px}
+
+  /* Etapa 11: perfil público do desenvolvedor */
+  .creator-link{border:0;background:transparent;color:var(--blue-d);font-weight:700;font-size:inherit;padding:2px 0;text-decoration:underline;text-underline-offset:2px}
+  .dev-banner{margin:16px 0 0;border-radius:20px;overflow:hidden;background:linear-gradient(135deg,#084aab,#1293e8);box-shadow:0 10px 30px rgba(11,94,215,.22)}
+  .dev-banner img{width:100%;aspect-ratio:1200/630;object-fit:cover;display:block}
+  .dev-banner-default{aspect-ratio:1200/630;max-height:220px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:clamp(18px,5vw,28px);text-align:center;padding:20px;border-bottom:5px solid var(--yellow)}
+  .dev-head{display:flex;gap:16px;align-items:flex-end;margin-top:-42px;padding:0 6px}
+  .dev-avatar{width:96px;height:96px;border-radius:50%;object-fit:cover;flex:none;background:var(--soft);border:4px solid #fff;box-shadow:0 8px 22px rgba(15,23,42,.22)}
+  .dev-avatar.small{width:64px;height:64px;border-width:3px}
+  .avatar-initial{display:flex;align-items:center;justify-content:center;font-size:42px;font-weight:800;color:#fff;background:linear-gradient(135deg,var(--blue),var(--sky))}
+  .avatar-initial.small{font-size:28px}
+  .dev-title{flex:1;min-width:0;padding-bottom:4px}
+  .dev-title h1{margin:0;font-size:clamp(24px,6vw,36px);line-height:1.15;word-break:break-word}
+  .dev-title p{margin:6px 0 0;color:var(--mut);font-size:15px;line-height:1.45}
+  .dev-logo{max-height:44px;max-width:190px;object-fit:contain;margin-top:10px;display:block}
+  .dev-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .dev-preview{border:1.5px solid var(--line);border-radius:18px;overflow:hidden;margin-bottom:16px;background:#fff}
+  .dev-preview-banner{width:100%;aspect-ratio:1200/630;max-height:150px;object-fit:cover;display:block}
+  .dev-preview-head{display:flex;gap:14px;align-items:center;padding:14px 16px;margin-top:-30px}
+  .dev-preview-head b{display:block;font-size:18px;word-break:break-word}
+  .dev-preview-head span{display:block;color:var(--mut);font-size:13.5px;line-height:1.45;margin-top:3px;word-break:break-word}
+  @media(min-width:860px){.dev-avatar{width:116px;height:116px}.dev-head{margin-top:-54px}}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=15"></script>
+<script src="/app.js?v=16"></script>
 </body>
 </html>

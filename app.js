@@ -115,7 +115,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { favCats: [], favEdit: false, favoriteIds: [], library: null, libraryTab: "todos", librarySearch: "", librarySort: "recent", pendingFavorite: null, favAuthMode: "login", favAuthOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
+const state = { favCats: [], favEdit: false, favoriteIds: [], library: null, libraryTab: "todos", librarySearch: "", librarySort: "recent", pendingFavorite: null, pendingFollow: null, favAuthMode: "login", favAuthOpen: false, devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -126,7 +126,8 @@ function routeProjectId() {
 }
 function openProject(id, push) {
   const it = state.data ? state.data.items.find((i) => i.id === id) : null;
-  if (!state.detail && !state.detailUnavailable) state.savedScroll = window.scrollY || 0;
+  if (!state.detail && !state.detailUnavailable && !state.devProfile && !state.devUnavailable)
+    state.savedScroll = window.scrollY || 0;
   state.detail = it || null;
   state.detailUnavailable = !it;
   state.lightbox = null;
@@ -139,6 +140,46 @@ function openProject(id, push) {
 }
 function closeProject(push) {
   state.detail = null; state.detailUnavailable = false; state.lightbox = null;
+  if (state.devProfile) {
+    document.title = state.devProfile.name + " — MUNDO APP";
+    if (push !== false) history.pushState({ dev: state.devProfile.slug }, "", devPath(state.devProfile.slug));
+    renderPortal();
+    return;
+  }
+  document.title = "MUNDO APP — Descubra. Jogue. Explore.";
+  if (push !== false && location.pathname !== "/") history.pushState({}, "", "/");
+  renderPortal();
+  window.scrollTo(0, state.savedScroll || 0);
+}
+// Etapa 11: página pública do desenvolvedor em /dev/<slug>.
+function devPath(slug) { return "/dev/" + encodeURIComponent(slug); }
+function routeDevSlug() {
+  const m = location.pathname.match(/^\/dev\/([^/]+)\/?$/);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+}
+async function openDevProfile(slug, push) {
+  if (!state.detail && !state.detailUnavailable && !state.devProfile && !state.devUnavailable)
+    state.savedScroll = window.scrollY || 0;
+  state.detail = null; state.detailUnavailable = false; state.lightbox = null;
+  state.devProfileSlug = slug;
+  if (push !== false && location.pathname !== devPath(slug))
+    history.pushState({ dev: slug }, "", devPath(slug));
+  try {
+    const r = await api("/api/dev-profile/" + encodeURIComponent(slug));
+    if (state.devProfileSlug !== slug) return;
+    state.devProfile = r.profile; state.devUnavailable = false;
+    document.title = r.profile.name + " — MUNDO APP";
+  } catch (e) {
+    if (state.devProfileSlug !== slug) return;
+    state.devProfile = null; state.devUnavailable = true;
+    document.title = "MUNDO APP — Descubra. Jogue. Explore.";
+  }
+  renderPortal();
+  const d = $("#dev-detail"); if (d) d.scrollTop = 0;
+}
+function closeDevProfile(push) {
+  state.devProfile = null; state.devProfileSlug = null; state.devUnavailable = false;
   document.title = "MUNDO APP — Descubra. Jogue. Explore.";
   if (push !== false && location.pathname !== "/") history.pushState({}, "", "/");
   renderPortal();
@@ -146,9 +187,12 @@ function closeProject(push) {
 }
 window.addEventListener("popstate", () => {
   if (IS_ADM || !state.data) return;
+  const slug = routeDevSlug();
+  if (slug) { openDevProfile(slug, false); return; }
   const id = routeProjectId();
   if (id) openProject(id, false);
   else if (state.detail || state.detailUnavailable) closeProject(false);
+  else if (state.devProfile || state.devUnavailable) closeDevProfile(false);
 });
 
 async function loadCatalog() {
@@ -301,11 +345,18 @@ function discoverySections(items, featured, sponsored) {
     discoverSection(items),
   ].join("");
 }
+// Etapa 11: nome do criador leva ao perfil público do desenvolvedor.
+function creatorLink(it) {
+  const name = esc(it.devName || it.creator);
+  return it.devSlug
+    ? `<button type="button" class="creator-link" data-dev="${esc(it.devSlug)}" title="Ver perfil de ${name}">${name}</button>`
+    : name;
+}
 function rowCard(it) {
   return `<div class="rowcard">
     <img class="ic" src="${esc(it.cover)}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
     <div class="tt" data-open="${it.id}"><b>${esc(it.name)}</b>
-      <span>${esc(it.creator)} · ${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}</div>
+      <span>${creatorLink(it)} · ${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}</div>
     ${favBtn(it)}
     <button class="btn small" data-play="${it.id}">${actionLabel(it)}</button>
   </div>`;
@@ -317,6 +368,7 @@ const NOTIF_KIND_META = {
   lancamentos: { icon: "🚀", label: "Novos lançamentos", desc: "Quando um jogo ou aplicativo novo for publicado." },
   favoritos: { icon: "❤️", label: "Favoritos atualizados", desc: "Quando um projeto da sua biblioteca ganhar versão nova." },
   categorias: { icon: "⭐", label: "Categorias favoritas", desc: "Novidades nas categorias que você escolheu como favoritas." },
+  seguindo: { icon: "👤", label: "Desenvolvedores que sigo", desc: "Quando um desenvolvedor que você segue publicar um projeto novo aprovado." },
   comunicados: { icon: "📣", label: "Comunicados do Daniel", desc: "Avisos oficiais da administração do MUNDO APP." },
   projeto: { icon: "🛠️", label: "Avisos dos meus projetos", desc: "Aprovação, recusa, pausa, destaque, Pix e moderação dos seus projetos e comentários." },
 };
@@ -372,12 +424,153 @@ function openNotificationTarget(n) {
   if (target.kind === "url" && target.url) {
     const m = String(target.url).match(/^\/projeto\/([^/]+)\/?$/);
     if (m) { openProject(decodeURIComponent(m[1])); return; }
+    const md = String(target.url).match(/^\/dev\/([^/]+)\/?$/);
+    if (md) { openDevProfile(decodeURIComponent(md[1])); return; }
     if (target.url === "/") { state.view = "vitrine"; renderPortal(); window.scrollTo(0, 0); return; }
     location.href = target.url;
     return;
   }
   state.view = "conta"; state.detail = null;
   renderPortal(); window.scrollTo(0, 0);
+}
+
+/* ===== Etapa 11: Perfil Público dos Desenvolvedores ===== */
+const SOCIAL_META = [
+  ["instagram", "Instagram"], ["youtube", "YouTube"], ["tiktok", "TikTok"],
+  ["x", "X (Twitter)"], ["site", "Site"],
+];
+function profileAvatar(p, cls) {
+  const img = p.photo || p.logo;
+  if (img) return `<img class="${cls}" src="${esc(img)}" alt="Foto de ${esc(p.name)}" onerror="this.src='/icon-192.png'">`;
+  const initial = esc((p.name || "?").trim().charAt(0).toUpperCase() || "?");
+  return `<span class="${cls} avatar-initial" aria-hidden="true">${initial}</span>`;
+}
+function renderDevUnavailable() {
+  return `<div class="detail" id="dev-detail">
+    <div class="back"><button id="dev-close" aria-label="Voltar">←</button><b>MUNDO APP</b></div>
+    <div class="wrap" style="padding-top:34px">
+      <div class="empty"><b style="color:var(--ink);font-size:17px">Perfil não encontrado</b><br>
+      Este desenvolvedor não está no MUNDO APP agora, ou o perfil foi ocultado.</div>
+      <button class="btn" id="dev-unavailable-back" style="width:100%;padding:15px;margin-top:16px">Voltar para a vitrine</button>
+    </div>
+  </div>`;
+}
+function renderDevProfile(p) {
+  const links = SOCIAL_META.filter(([k]) => p.links && p.links[k]);
+  const stat = (label, value) => `<div class="stat"><b>${value || 0}</b><span>${label}</span></div>`;
+  const followBtn = p.isMe
+    ? `<button class="btn ghost" id="dev-edit-mine">Editar meu perfil</button>`
+    : `<button class="btn ${p.following ? "ghost" : ""}" id="dev-follow" aria-pressed="${!!p.following}">${p.following ? "✓ Seguindo" : "+ Seguir"}</button>`;
+  return `<div class="detail" id="dev-detail">
+    <div class="back"><button id="dev-close" aria-label="Voltar">←</button><b>${esc(p.name)}</b>
+      <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
+    <div class="proj-wrap">
+      ${p.banner
+        ? `<div class="dev-banner"><img src="${esc(p.banner)}" alt="Banner de ${esc(p.name)}" onerror="this.parentElement.style.display='none'"></div>`
+        : `<div class="dev-banner dev-banner-default"><span>Descubra. Jogue. Explore.</span></div>`}
+      ${p.hidden ? `<div class="note" style="margin-top:14px">Este perfil está <b>oculto</b> pela moderação e não aparece para os visitantes. Só você e o Daniel veem esta prévia.</div>` : ""}
+      <div class="dev-head">
+        ${profileAvatar(p, "dev-avatar")}
+        <div class="dev-title">
+          <h1>${esc(p.name)}</h1>
+          <p>${p.isAdminProfile ? "Criador do MUNDO APP" : "Desenvolvedor no MUNDO APP"}${p.memberSince ? " · desde " + fmtDate(p.memberSince) : ""}</p>
+          ${p.logo && p.photo ? `<img class="dev-logo" src="${esc(p.logo)}" alt="Logotipo de ${esc(p.name)}" onerror="this.style.display='none'">` : ""}
+        </div>
+      </div>
+      ${p.bio ? `<p class="desc" style="margin-top:14px">${esc(p.bio)}</p>`
+        : `<p class="desc" style="margin-top:14px;color:var(--mut)">${p.isMe ? "Você ainda não escreveu sua apresentação. Toque em Editar meu perfil para contar quem você é." : "Este desenvolvedor ainda não escreveu uma apresentação."}</p>`}
+      ${links.length ? `<div class="dev-links">${links.map(([k, label]) =>
+        `<button type="button" class="chip-btn" data-social="${esc(p.links[k])}" data-social-name="${label}">${label} ↗</button>`).join("")}</div>` : ""}
+      <div class="actions proj-actions">
+        ${followBtn}
+        <button class="btn ghost" id="dev-share">Compartilhar perfil</button>
+      </div>
+      <div class="stats" style="margin-top:18px">
+        ${stat(p.followers === 1 ? "Seguidor" : "Seguidores", p.followers)}
+        ${stat(p.projectsCount === 1 ? "Projeto publicado" : "Projetos publicados", p.projectsCount)}
+        ${stat("Visualizações dos projetos", p.totalViews)}
+        ${stat("Cliques em Jogar/Abrir/Baixar", p.totalClicks)}
+      </div>
+      <h2 class="sec proj-sec">Jogos e aplicativos de ${esc(p.name)}</h2>
+      ${p.projects && p.projects.length
+        ? `<div class="list">${p.projects.map(rowCard).join("")}</div>`
+        : `<div class="empty">Ainda sem projetos publicados por aqui.<br>${p.isMe ? "Quando o Daniel aprovar seu primeiro projeto, ele aparece nesta página automaticamente." : "Siga este desenvolvedor para ser avisado quando ele publicar o primeiro projeto aprovado."}</div>`}
+    </div>
+  </div>`;
+}
+// Formulário de edição do perfil (painel do dev e ADM do Daniel).
+function profileFormHtml(formId, p, errId) {
+  const v = p || {};
+  const links = v.links || {};
+  const field = (label, name, value, ph) => `<div class="field"><label class="lb">${label}</label>
+    <input class="in" name="${name}" inputmode="url" maxlength="500" placeholder="${ph}" value="${esc(value || "")}"></div>`;
+  return `<div id="${errId}"></div>
+  <form id="${formId}" style="margin-top:6px">
+    <div class="dev-preview" data-profile-preview>
+      ${v.banner ? `<img class="dev-preview-banner" src="${esc(v.banner)}" alt="" onerror="this.style.display='none'">` : `<div class="dev-preview-banner dev-banner-default"><span>Descubra. Jogue. Explore.</span></div>`}
+      <div class="dev-preview-head">
+        ${profileAvatar({ name: v.displayName || v.name || "?", photo: v.photo, logo: v.logo }, "dev-avatar small")}
+        <div><b data-preview-name>${esc(v.displayName || v.name || "")}</b>
+        <span data-preview-bio>${esc(v.bio || "Sua apresentação aparece aqui.")}</span></div>
+      </div>
+    </div>
+    <div class="field"><label class="lb">Nome de exibição / estúdio *</label>
+      <input class="in" name="displayName" required maxlength="60" value="${esc(v.displayName || v.name || "")}" placeholder="Nome que aparece no seu perfil e nos projetos"></div>
+    <div class="field"><label class="lb">Apresentação <small>(até 600 caracteres)</small></label>
+      <textarea class="in" name="bio" maxlength="600" placeholder="Conte quem você é, o que cria e o que vem por aí...">${esc(v.bio || "")}</textarea></div>
+    ${field("Foto <small>(link da imagem https — opcional)</small>", "photo", v.photo, "https://.../foto.jpg")}
+    ${field("Logotipo <small>(link da imagem https — opcional)</small>", "logo", v.logo, "https://.../logo.png")}
+    ${field("Banner <small>(link da imagem https, deitada — opcional)</small>", "banner", v.banner, "https://.../banner.jpg")}
+    <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin:0 0 14px">Redes sociais: cole o link completo ou só o @usuário. Deixe vazio o que não tiver. Seu e-mail e contato <b>nunca</b> aparecem no perfil público.</p>
+    ${SOCIAL_META.map(([k, label]) => field(label, "link_" + k, links[k],
+      k === "site" ? "https://seusite.com.br" : "@seuusuario ou https://...")).join("")}
+    <button class="btn" type="submit" style="width:100%;padding:15px">Salvar perfil público</button>
+  </form>`;
+}
+function profilePayloadFromForm(form) {
+  const fd = new FormData(form);
+  const links = {};
+  for (const [k] of SOCIAL_META) links[k] = fd.get("link_" + k);
+  return {
+    displayName: fd.get("displayName"), bio: fd.get("bio"),
+    photo: fd.get("photo"), logo: fd.get("logo"), banner: fd.get("banner"), links,
+  };
+}
+function bindProfilePreview(form) {
+  if (!form) return;
+  const nameEl = form.querySelector("[data-preview-name]");
+  const bioEl = form.querySelector("[data-preview-bio]");
+  form.addEventListener("input", () => {
+    const fd = new FormData(form);
+    if (nameEl) nameEl.textContent = String(fd.get("displayName") || "").trim() || "Seu nome";
+    if (bioEl) bioEl.textContent = String(fd.get("bio") || "").trim() || "Sua apresentação aparece aqui.";
+  });
+}
+async function toggleFollow() {
+  const p = state.devProfile;
+  if (!p) return;
+  if (!state.user) {
+    state.pendingFollow = p.slug;
+    state.favAuthOpen = true;
+    rerenderKeepScroll();
+    return;
+  }
+  const want = !p.following;
+  p.following = want;
+  p.followers = Math.max(0, (p.followers || 0) + (want ? 1 : -1));
+  rerenderKeepScroll();
+  try {
+    const r = await api("/api/follow", { method: "POST",
+      body: JSON.stringify({ slug: p.slug, following: want }) });
+    p.following = r.following; p.followers = r.followers;
+    toast(want ? `Agora você segue ${p.name}. Avisaremos dos lançamentos dele! 👤` : `Você deixou de seguir ${p.name}.`);
+    rerenderKeepScroll();
+  } catch (e) {
+    p.following = !want;
+    p.followers = Math.max(0, (p.followers || 0) + (want ? -1 : 1));
+    toast(e.message);
+    rerenderKeepScroll();
+  }
 }
 function renderPortal() {
   const app = $("#app");
@@ -432,7 +625,7 @@ function renderPortal() {
       <section><div class="wrap"><h2 class="sec">Tudo no MUNDO APP</h2>
       ${items.length ? `<div class="grid">${items.map((it) => `
         <div class="gcard" data-open="${it.id}"><div class="gcard-imgwrap"><img src="${esc(it.cover)}" alt="" loading="lazy" onerror="this.src='/capa.png'">${favBtn(it)}</div>
-        <b>${esc(it.name)}</b><span>${esc(it.creator)} · ${ratingText(it)}</span>${badges(it)}</div>`).join("")}</div>`
+        <b>${esc(it.name)}</b><span>${creatorLink(it)} · ${ratingText(it)}</span>${badges(it)}</div>`).join("")}</div>`
         : `<div class="empty">Nada por aqui ainda.</div>`}
       </div></section>`;
   } else if (state.view === "enviar") {
@@ -464,6 +657,7 @@ function renderPortal() {
     <button data-view="explorar" class="${state.view === "explorar" ? "on" : ""}">${ICONS.compass}Explorar</button>
     <button data-view="enviar" class="${state.view === "enviar" ? "on" : ""}">${ICONS.plus}Enviar</button>
   </nav>
+  ${state.devProfile ? renderDevProfile(state.devProfile) : state.devUnavailable ? renderDevUnavailable() : ""}
   ${state.detail ? renderDetail(state.detail) : state.detailUnavailable ? renderUnavailable() : ""}
   ${state.favAuthOpen ? renderFavAuth() : ""}
   ${state.notifOpen && state.user ? renderNotifCenter() : ""}`;
@@ -506,7 +700,7 @@ function libraryHtml() {
     return `<div class="rowcard">
       <img class="ic" src="${esc(it.cover)}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
       <div class="tt" data-open="${it.id}"><b>${esc(it.name)}</b>
-        <span>${esc(it.creator)} · ${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}
+        <span>${creatorLink(it)} · ${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}
         <span class="lib-saved">Salvo em ${fmtDate(e.savedAt)}</span></div>
       ${favBtn(it)}
       <button class="btn small" data-play="${it.id}">${actionLabel(it)}</button>
@@ -537,7 +731,7 @@ function renderFavAuth() {
   if (state.user && state.recoveryCode) {
     return `<div class="sheet-overlay" id="fav-auth-overlay"><div class="sheet">
       <b style="font-size:17px">Guarde seu código de recuperação</b>
-      <p style="color:var(--mut);font-size:14px;line-height:1.55">Ele aparece só agora. Anote ou tire um print — é com ele que você cria uma senha nova se esquecer. Seu favorito já foi salvo na biblioteca.</p>
+      <p style="color:var(--mut);font-size:14px;line-height:1.55">Ele aparece só agora. Anote ou tire um print — é com ele que você cria uma senha nova se esquecer. Já concluímos o que você pediu.</p>
       <div class="code-box" style="margin:12px 0">${esc(state.recoveryCode)}</div>
       <button class="btn" id="fav-code-saved" style="width:100%;padding:14px">Já guardei o código</button>
     </div></div>`;
@@ -545,10 +739,15 @@ function renderFavAuth() {
   const mode = state.favAuthMode;
   const it = state.pendingFavorite && state.data
     ? state.data.items.find((i) => i.id === state.pendingFavorite) : null;
+  const following = state.pendingFollow && state.devProfile && state.devProfile.slug === state.pendingFollow
+    ? state.devProfile : null;
   return `<div class="sheet-overlay" id="fav-auth-overlay"><div class="sheet">
     <button class="sheet-close" id="fav-auth-close" aria-label="Fechar">✕</button>
-    <b style="font-size:17px">Entre para salvar ${it ? "“" + esc(it.name) + "”" : "nos favoritos"}</b>
-    <p style="color:var(--mut);font-size:14px;line-height:1.55;margin:6px 0 12px">A conta é gratuita e sua biblioteca fica guardada nela, em qualquer aparelho. Você continua nesta página.</p>
+    <b style="font-size:17px">${following ? "Entre para seguir " + esc(following.name)
+      : "Entre para salvar " + (it ? "“" + esc(it.name) + "”" : "nos favoritos")}</b>
+    <p style="color:var(--mut);font-size:14px;line-height:1.55;margin:6px 0 12px">${following
+      ? "A conta é gratuita e você passa a receber aviso quando ele publicar um projeto novo aprovado. Você continua nesta página."
+      : "A conta é gratuita e sua biblioteca fica guardada nela, em qualquer aparelho. Você continua nesta página."}</p>
     <div class="seg" style="margin:0 0 14px">
       <button type="button" data-favauthmode="login" class="${mode === "login" ? "on" : ""}">Entrar</button>
       <button type="button" data-favauthmode="register" class="${mode === "register" ? "on" : ""}">Criar conta grátis</button>
@@ -559,7 +758,7 @@ function renderFavAuth() {
       <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
       ${passField(mode === "register" ? "Crie uma senha *" : "Senha *", "password", `required autocomplete="${mode === "register" ? "new-password" : "current-password"}"${mode === "register" ? ' placeholder="Pelo menos 6 caracteres"' : ""}`)}
       ${mode === "register" ? passField("Repita a senha *", "password2", 'required autocomplete="new-password"') : ""}
-      <button class="btn" type="submit" style="width:100%;padding:14px">${mode === "register" ? "Criar conta e salvar" : "Entrar e salvar"}</button>
+      <button class="btn" type="submit" style="width:100%;padding:14px">${mode === "register" ? "Criar conta e continuar" : "Entrar e continuar"}</button>
     </form>
   </div></div>`;
 }
@@ -587,6 +786,18 @@ function renderConta() {
           <button class="btn small" id="new-project">+ Adicionar novo projeto</button>
           <button class="btn small gray" id="logout-dev">Sair</button>
         </div>
+      </div>
+      <h2 class="sec">Meu perfil público</h2>
+      <div class="disc-card" style="margin-bottom:18px">
+        <b>👤 ${esc((state.myProfile && state.myProfile.displayName) || state.user.name)}</b>
+        <p>Sua página pública no MUNDO APP: foto, apresentação, redes sociais, seguidores e seus projetos aprovados. Compartilhe o link para as pessoas te seguirem e serem avisadas dos seus lançamentos.${state.myProfile && state.myProfile.hidden ? "<br><b>Seu perfil está oculto pela moderação</b> e não aparece para visitantes." : ""}</p>
+        <p style="word-break:break-all"><b>${esc(location.origin)}/dev/${esc((state.myProfile && state.myProfile.slug) || state.user.profileSlug || "")}</b>${state.myProfile ? ` · ${state.myProfile.followers || 0} seguidor(es)` : ""}</p>
+        <div class="adm-btns">
+          <button class="btn small" data-dev="${esc((state.myProfile && state.myProfile.slug) || state.user.profileSlug || "")}">Ver meu perfil</button>
+          <button class="btn small ghost" id="profile-form-toggle">${state.profileFormOpen ? "Fechar edição" : "Editar perfil"}</button>
+          <button class="btn small ghost" id="profile-share-mine">Compartilhar</button>
+        </div>
+        ${state.profileFormOpen && state.myProfile ? profileFormHtml("profile-form", state.myProfile, "profile-err") : ""}
       </div>
       ${libraryHtml()}
       <h2 class="sec">Resumo dos meus projetos</h2>
@@ -688,6 +899,7 @@ async function loadMyProjects() {
   if (!state.user) { state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; return; }
   const r = await api("/api/dev/projects");
   state.myProjects = r.projects;
+  state.myProfile = r.profile || null;
   state.dashboard = r.dashboard || null;
   state.notifications = r.notifications || [];
   state.unread = r.unread || 0;
@@ -916,7 +1128,7 @@ function renderDetail(it) {
         <img class="proj-icon" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
         <div class="proj-title">
           <h1>${esc(it.name)}</h1>
-          <p>${esc(it.creator)} · ${esc(it.category)} · ${ratingText(it)}</p>
+          <p>${creatorLink(it)} · ${esc(it.category)} · ${ratingText(it)}</p>
           ${badges(it)}
         </div>
       </div>
@@ -948,7 +1160,7 @@ function renderDetail(it) {
         <aside class="proj-side">
           <h2 class="sec proj-sec">Informações</h2>
           <div class="meta proj-meta">
-            ${info("Desenvolvedor", esc(it.creator))}
+            ${info("Desenvolvedor", creatorLink(it))}
             ${info("Categoria", esc(it.category))}
             ${info("Tipo", `${it.type === "app" ? "Aplicativo" : "Jogo"} · ${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}`)}
             ${info("Preço", esc(priceLabel(it)))}
@@ -971,6 +1183,12 @@ function renderDetail(it) {
 
 function rerenderKeepScroll() {
   if (state.detail || state.detailUnavailable) { rerenderDetail(); return; }
+  if (state.devProfile || state.devUnavailable) {
+    const d = $("#dev-detail"); const top = d ? d.scrollTop : 0;
+    renderPortal();
+    const nd = $("#dev-detail"); if (nd && top) nd.scrollTop = top;
+    return;
+  }
   const y = window.scrollY || 0;
   renderPortal();
   window.scrollTo(0, y);
@@ -1027,11 +1245,26 @@ async function afterAuth() {
       toast("Salvo na sua biblioteca ❤️");
     } catch (e) { toast(e.message); }
   }
+  if (state.pendingFollow) {
+    const slug = state.pendingFollow;
+    state.pendingFollow = null;
+    try {
+      const r = await api("/api/follow", { method: "POST",
+        body: JSON.stringify({ slug, following: true }) });
+      if (state.devProfile && state.devProfile.slug === slug) {
+        state.devProfile.following = r.following;
+        state.devProfile.followers = r.followers;
+        toast(`Agora você segue ${state.devProfile.name}. Avisaremos dos lançamentos dele! 👤`);
+      }
+    } catch (e) { toast(e.message); }
+  }
 }
 function bindPortal() {
   const accBtn = $("#account-btn");
   if (accBtn) accBtn.onclick = async () => {
-    state.view = "conta"; state.detail = null; window.scrollTo(0, 0);
+    state.view = "conta"; state.detail = null; state.devProfile = null; state.devUnavailable = false;
+    if (location.pathname !== "/") history.pushState({}, "", "/");
+    window.scrollTo(0, 0);
     if (state.user) { try { await loadMyProjects(); await loadLibrary(); } catch (e) {} }
     renderPortal();
   };
@@ -1072,7 +1305,7 @@ function bindPortal() {
   if (logoutDev) logoutDev.onclick = async () => {
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
     state.user = null; state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.view = "vitrine";
-    state.favoriteIds = []; state.library = null; state.pendingFavorite = null; state.librarySearch = "";
+    state.favoriteIds = []; state.library = null; state.pendingFavorite = null; state.pendingFollow = null; state.myProfile = null; state.profileFormOpen = false; state.librarySearch = ""; if (state.devProfile) state.devProfile.following = false;
     toast("Você saiu da sua conta.");
     renderPortal();
   };
@@ -1168,7 +1401,7 @@ function bindPortal() {
   });
   document.querySelectorAll("[data-filter]").forEach((b) => b.onclick = () => { state.filter = b.dataset.filter; renderPortal(); });
   document.querySelectorAll("[data-chip]").forEach((b) => b.onclick = () => { state.category = b.dataset.chip; renderPortal(); });
-  document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { state.view = b.dataset.view; state.detail = null; if (state.view === "enviar") state.editing = null; window.scrollTo(0, 0); renderPortal(); });
+  document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { state.view = b.dataset.view; state.detail = null; state.detailUnavailable = false; state.devProfile = null; state.devUnavailable = false; if (location.pathname !== "/") history.pushState({}, "", "/"); if (state.view === "enviar") state.editing = null; window.scrollTo(0, 0); renderPortal(); });
   document.querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { state.category = b.dataset.cat; state.view = "vitrine"; window.scrollTo(0, 0); renderPortal(); });
   document.querySelectorAll("[data-favedit]").forEach((b) => b.onclick = () => { state.favEdit = true; renderPortal(); });
   document.querySelectorAll("[data-favdone]").forEach((b) => b.onclick = () => { state.favEdit = false; renderPortal(); });
@@ -1196,6 +1429,64 @@ function bindPortal() {
     e.stopPropagation();
     toggleFavorite(b.dataset.fav);
   });
+  // Etapa 11: perfil público do desenvolvedor.
+  document.querySelectorAll("[data-dev]").forEach((b) => b.onclick = (e) => {
+    e.stopPropagation();
+    if (b.dataset.dev) openDevProfile(b.dataset.dev);
+  });
+  const devClose = $("#dev-close");
+  if (devClose) devClose.onclick = () => closeDevProfile();
+  const devUnavBack = $("#dev-unavailable-back");
+  if (devUnavBack) devUnavBack.onclick = () => closeDevProfile();
+  const devFollow = $("#dev-follow");
+  if (devFollow) devFollow.onclick = () => toggleFollow();
+  const devEditMine = $("#dev-edit-mine");
+  if (devEditMine) devEditMine.onclick = async () => {
+    state.devProfile = null; state.devProfileSlug = null; state.devUnavailable = false;
+    state.view = "conta"; state.profileFormOpen = true;
+    if (location.pathname !== "/") history.pushState({}, "", "/");
+    window.scrollTo(0, 0);
+    try { await loadMyProjects(); } catch (e) {}
+    renderPortal();
+  };
+  const shareProfile = async (slug, name) => {
+    const link = location.origin + devPath(slug);
+    const text = `${name} no MUNDO APP — siga para ser avisado dos lançamentos. Descubra. Jogue. Explore.`;
+    if (navigator.share) { try { await navigator.share({ title: name + " — MUNDO APP", text, url: link }); return; } catch (e) {} }
+    try { await navigator.clipboard.writeText(text + "\n" + link); toast("Link do perfil copiado! É só colar onde quiser."); }
+    catch (e) { toast(link); }
+  };
+  const devShare = $("#dev-share");
+  if (devShare) devShare.onclick = () => shareProfile(state.devProfile.slug, state.devProfile.name);
+  const profileShareMine = $("#profile-share-mine");
+  if (profileShareMine) profileShareMine.onclick = () => shareProfile(
+    (state.myProfile && state.myProfile.slug) || state.user.profileSlug,
+    (state.myProfile && state.myProfile.displayName) || state.user.name);
+  document.querySelectorAll("[data-social]").forEach((b) => b.onclick = () => {
+    if (confirm(`Você vai sair do MUNDO APP para abrir o ${b.dataset.socialName} de ${state.devProfile ? state.devProfile.name : "este desenvolvedor"}. Continuar?`))
+      window.open(b.dataset.social, "_blank", "noopener");
+  });
+  const profileToggle = $("#profile-form-toggle");
+  if (profileToggle) profileToggle.onclick = () => { state.profileFormOpen = !state.profileFormOpen; rerenderKeepScroll(); };
+  const profileForm = $("#profile-form");
+  if (profileForm) {
+    bindProfilePreview(profileForm);
+    profileForm.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api("/api/dev/profile", { method: "POST",
+          body: JSON.stringify(profilePayloadFromForm(profileForm)) });
+        state.myProfile = r.profile;
+        if (state.user) { state.user.profileName = r.profile.displayName; state.user.profileSlug = r.profile.slug; }
+        state.profileFormOpen = false;
+        await loadCatalog().catch(() => {});
+        toast("Perfil público salvo! 👤");
+        rerenderKeepScroll();
+      } catch (err) {
+        $("#profile-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
+      }
+    };
+  }
   document.querySelectorAll("[data-lib-remove]").forEach((b) => b.onclick = async (e) => {
     e.stopPropagation();
     const id = b.dataset.libRemove;
@@ -1220,12 +1511,12 @@ function bindPortal() {
   if (libSort) libSort.onchange = () => { state.librarySort = libSort.value; rerenderKeepScroll(); };
   const favClose = $("#fav-auth-close");
   if (favClose) favClose.onclick = () => {
-    state.favAuthOpen = false; state.pendingFavorite = null; rerenderKeepScroll();
+    state.favAuthOpen = false; state.pendingFavorite = null; state.pendingFollow = null; rerenderKeepScroll();
   };
   const favOverlay = $("#fav-auth-overlay");
   if (favOverlay) favOverlay.onclick = (e) => {
     if (e.target === favOverlay && !state.recoveryCode) {
-      state.favAuthOpen = false; state.pendingFavorite = null; rerenderKeepScroll();
+      state.favAuthOpen = false; state.pendingFavorite = null; state.pendingFollow = null; rerenderKeepScroll();
     }
   };
   document.querySelectorAll("[data-favauthmode]").forEach((b) => b.onclick = () => {
@@ -1443,6 +1734,7 @@ async function refreshCatalogIfChanged() {
       if (it) state.detail = it;
       return; // não interrompe quem está na página do projeto
     }
+    if (state.devProfile || state.devUnavailable) return; // nem quem está no perfil
     if (state.view !== "vitrine" && state.view !== "explorar") return;
     const y = window.scrollY || 0;
     const q = $("#q");
@@ -1490,16 +1782,18 @@ async function bootPortal() {
       if (state.user) { await loadMyProjects(); await loadLibrary().catch(() => {}); await loadNotifications().catch(() => {}); }
     } catch (e) { state.user = null; }
     const itemId = routeProjectId();
+    const devSlug = routeDevSlug();
     renderPortal();
     startCatalogWatch();
-    if (itemId) openProject(itemId, false);
+    if (devSlug) openDevProfile(devSlug, false);
+    else if (itemId) openProject(itemId, false);
   } catch (e) {
     $("#app").innerHTML = `<div class="wrap" style="padding-top:60px"><div class="err">Não consegui carregar o MUNDO APP agora. Confira sua internet e <a href="/">toque para tentar de novo</a>.</div></div>`;
   }
 }
 
 /* ================= ADM PORTAL ================= */
-const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: null, ratingsFor: null, analyzing: null,
+const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: null, ratingsFor: null, analyzing: null, profileFormOpen: false,
   statsPeriod: "30", statsGranularity: "day", statsData: null, statsLoading: false, statsError: "", statsBucket: null };
 const ADM_TABS = [
   ["inicio", "Início"], ["estatisticas", "Estatísticas"], ["pendente", "Pendente"], ["correcao", "Em correção"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
@@ -1975,8 +2269,11 @@ function renderAdm() {
       + (devs.length ? devs.map((u) => `
       <div class="adm-card"><b>${esc(u.name)}</b> ${u.blocked ? '<span class="status rejected">Bloqueado</span>' : '<span class="status approved">Ativo</span>'}
         <div class="info"><span>E-mail:</span> ${esc(u.email)}<br>
-        <span>Conta criada em:</span> ${fmtDate(u.createdAt)} · <span>Projetos:</span> ${u.projectCount}</div>
+        <span>Conta criada em:</span> ${fmtDate(u.createdAt)} · <span>Projetos:</span> ${u.projectCount}<br>
+        <span>Perfil público:</span> /dev/${esc(u.profileSlug || "")} · <span>Seguidores:</span> ${u.followers || 0}${u.profileHidden ? ' · <b>oculto pela moderação</b>' : ""}</div>
         <div class="adm-btns">
+          <a class="btn small ghost" href="/dev/${esc(u.profileSlug || "")}" target="_blank" rel="noopener" style="text-decoration:none">Ver perfil</a>
+          <button class="btn small ${u.profileHidden ? "" : "gray"}" data-dev-profile-hide="${esc(u.profileSlug || "")}" data-v="${u.profileHidden ? "show" : "hide"}">${u.profileHidden ? "Reexibir perfil" : "Ocultar perfil"}</button>
           <button class="btn small ghost" data-dev-recovery="${u.id}">Gerar código de recuperação</button>
           <button class="btn small ${u.blocked ? "" : "danger"}" data-dev-block="${u.id}" data-v="${u.blocked ? "unblock" : "block"}">${u.blocked ? "Desbloquear conta" : "Bloquear conta"}</button>
           <button class="btn small danger" data-dev-delete="${u.id}" data-name="${esc(u.name)}" data-count="${u.projectCount}">Excluir conta</button>
@@ -1985,7 +2282,17 @@ function renderAdm() {
       : `<div class="empty">Nenhum desenvolvedor cadastrado ainda. Quando criarem contas, aparecem aqui.</div>`);
   } else if (adm.tab === "ajustes") {
     const s = d.settings;
+    const myProf = d.adminProfile || { displayName: "Daniel", slug: "daniel", links: {}, followers: 0 };
     main = `
+    <div class="adm-card"><b>Meu perfil público 👤</b>
+      <div class="info">Sua página de desenvolvedor no MUNDO APP, com a Raposa Aventureira, a Coroa de Ouro e seus próximos projetos. Quem te seguir é avisado dos seus lançamentos. Compartilhe o link:<br>
+      <b style="word-break:break-all">${esc(location.origin)}/dev/daniel</b> · ${myProf.followers || 0} seguidor(es)</div>
+      <div class="adm-btns">
+        <a class="btn small" href="/dev/daniel" target="_blank" rel="noopener" style="text-decoration:none">Ver meu perfil</a>
+        <button class="btn small ghost" id="adm-profile-toggle">${adm.profileFormOpen ? "Fechar edição" : "Editar meu perfil"}</button>
+      </div>
+      ${adm.profileFormOpen ? profileFormHtml("adm-profile-form", myProf, "adm-profile-err") : ""}
+    </div>
     <div class="adm-card"><b>Preços e Pix do destaque</b>
       <form id="settings-form" style="margin-top:14px">
         <div class="field"><label class="lb">Destaque 7 dias (R$) <small>— vazio mostra “valor a combinar”</small></label>
@@ -2213,6 +2520,37 @@ function renderAdm() {
       window.scrollTo(0, 0);
     }
   };
+  const admProfileToggle = $("#adm-profile-toggle");
+  if (admProfileToggle) admProfileToggle.onclick = () => { adm.profileFormOpen = !adm.profileFormOpen; renderAdm(); };
+  const admProfileForm = $("#adm-profile-form");
+  if (admProfileForm) {
+    bindProfilePreview(admProfileForm);
+    admProfileForm.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api("/api/admin/profile", { method: "POST",
+          body: JSON.stringify({ slug: "daniel", ...profilePayloadFromForm(admProfileForm) }) });
+        adm.data.adminProfile = r.profile;
+        adm.profileFormOpen = false;
+        toast("Seu perfil público foi salvo! 👤");
+        renderAdm();
+      } catch (err) {
+        $("#adm-profile-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
+      }
+    };
+  }
+  document.querySelectorAll("[data-dev-profile-hide]").forEach((b) => b.onclick = async () => {
+    const hide = b.dataset.v === "hide";
+    if (!confirm(hide
+      ? "Ocultar o perfil público deste desenvolvedor? A página /dev dele deixa de abrir para visitantes (os projetos continuam na vitrine)."
+      : "Reexibir o perfil público deste desenvolvedor?")) return;
+    try {
+      await api("/api/admin/profile", { method: "POST",
+        body: JSON.stringify({ slug: b.dataset.devProfileHide, hidden: hide }) });
+      toast(hide ? "Perfil ocultado." : "Perfil reexibido.");
+      await loadAdm();
+    } catch (e) { toast(e.message); }
+  });
   const sf = $("#settings-form");
   if (sf) sf.onsubmit = async (e) => {
     e.preventDefault();

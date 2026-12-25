@@ -117,6 +117,8 @@ function defaultData() {
     notifications: [], // central de notificações (etapa 10; inclui os avisos antigos do painel)
     announcements: [], // etapa 10: comunicados administrativos enviados pelo Daniel
     favorites: [], // etapa 9: biblioteca pessoal { id, userId, itemId, savedAt, snapshot }
+    follows: [], // etapa 11: seguidores { id, followerId, devKey (userId ou "admin"), createdAt }
+    adminProfile: null, // etapa 11: perfil público do Daniel (editável no ADM)
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
     admin: { passHash: null, salt: null, sessionVersion: 0 },
@@ -142,6 +144,10 @@ function normalizeData(raw) {
   out.announcements = out.announcements.filter((a) => a && typeof a === "object" && a.id);
   if (!Array.isArray(out.favorites)) out.favorites = [];
   out.favorites = out.favorites.filter((f) => f && typeof f === "object" && f.userId && f.itemId);
+  if (!Array.isArray(out.follows)) out.follows = [];
+  out.follows = out.follows.filter((f) => f && typeof f === "object" && f.followerId && f.devKey);
+  if (!out.adminProfile || typeof out.adminProfile !== "object" || Array.isArray(out.adminProfile))
+    out.adminProfile = null;
   if (!out.secret) out.secret = base.secret;
   return out;
 }
@@ -304,7 +310,7 @@ function publicReview(r, user) {
 // depois falta só: chaves VAPID no servidor, service worker com handler
 // "push", guardar a assinatura de cada aparelho e enviar daqui — nenhum
 // serviço externo foi contratado nesta etapa.
-const NOTIF_KINDS = ["lancamentos", "favoritos", "categorias", "comunicados", "projeto"];
+const NOTIF_KINDS = ["lancamentos", "favoritos", "categorias", "seguindo", "comunicados", "projeto"];
 const NOTIF_KEEP_PER_USER = 200; // retenção: guarda as 200 mais recentes por usuário
 function notifPrefsOf(user) {
   const saved = (user && user.notificationPreferences) || {};
@@ -347,18 +353,27 @@ function createNotification(userId, opts) {
 function notifyUser(userId, item, type, title, message) {
   return createNotification(userId, { kind: "projeto", type, title, message, item });
 }
-// Novo lançamento (primeira publicação): um aviso por usuário — quem tem a
-// categoria nos interesses recebe o motivo mais específico (categorias),
-// os demais recebem lançamento geral. O dono não recebe (já tem aprovação).
+// Novo lançamento (primeira publicação): um aviso por usuário, com o
+// motivo mais específico — quem segue o desenvolvedor (etapa 11) recebe
+// "seguindo"; senão, quem tem a categoria nos interesses recebe
+// "categorias"; os demais, lançamento geral. Preferência desligada cai
+// para o próximo motivo permitido. O dono não recebe (já tem aprovação).
 function notifyLaunch(item) {
   let sent = 0;
+  const dev = devInfoOf(item);
+  const followerIds = new Set((data.follows || [])
+    .filter((f) => f.devKey === (item.ownerId || "admin")).map((f) => f.followerId));
   for (const user of data.users) {
     if (user.id === item.ownerId || user.blocked) continue;
     const prefs = notifPrefsOf(user);
     const favCat = Array.isArray(user.favoriteCategories) &&
       user.favoriteCategories.includes(item.category);
     let kind = null, title = "", message = "";
-    if (favCat && prefs.categorias) {
+    if (followerIds.has(user.id) && prefs.seguindo) {
+      kind = "seguindo";
+      title = `${dev.name} publicou um novo projeto 🎉`;
+      message = `"${item.name}", de ${dev.name} — desenvolvedor que você segue — acabou de ser publicado na vitrine.`;
+    } else if (favCat && prefs.categorias) {
       kind = "categorias";
       title = `Novidade em ${item.category} 🎉`;
       message = `"${item.name}", de ${item.creator}, acabou de chegar na categoria ${item.category}, uma das suas favoritas.`;
@@ -459,7 +474,9 @@ function publicItem(it, now) {
   const { contact, pixProof, ownerId, history, decision, everPublished, publishedVersion, ...pub } = it;
   const embed = videoEmbed(it.video);
   const publishedAt = publishedAtOf(it);
+  const dev = devInfoOf(it);
   return { ...pub, version: it.version || "1.0.0", video: embed ? it.video : "",
+    devSlug: dev.slug, devName: dev.name,
     videoEmbed: embed || "", lastUpdate: lastUpdateOf(it), publishedAt,
     isNew: !!publishedAt && (now - new Date(publishedAt)) >= 0 && (now - new Date(publishedAt)) <= 30 * 86400000,
     stats: statsOf(it.id), recent: recentStatsOf(it.id, now),
@@ -499,6 +516,188 @@ function libraryEntries(user, now) {
           cover: (it && it.cover) || snap.cover || "", type: (it && it.type) || snap.type || "jogo",
           creator: (it && it.creator) || snap.creator || "", category: (it && it.category) || snap.category || "" } };
     });
+}
+
+// ---------- Etapa 11: Perfil Público dos Desenvolvedores ----------
+// Cada conta tem uma página pública /dev/<slug> (o Daniel, dono da loja,
+// tem /dev/daniel, editável no ADM). O perfil mora na conta existente
+// (user.profile) e no mesmo banco; seguidores ficam em data.follows,
+// vinculados à conta. Conta sem projeto aprovado também tem perfil
+// público, com estado honesto ("ainda sem projetos publicados") — assim
+// o link já pode ser divulgado antes do primeiro lançamento. Conta
+// bloqueada ou perfil ocultado pela moderação não abre publicamente.
+// Nunca expõe e-mail, contato, Pix ou código de recuperação.
+const ADMIN_SLUG = "daniel";
+function slugifyName(name) {
+  const s = String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)
+    .replace(/-+$/g, "");
+  return s || "desenvolvedor";
+}
+function storedSlug(user) {
+  const s = user && user.profile && user.profile.slug;
+  return typeof s === "string" && /^[a-z0-9-]{2,50}$/.test(s) ? s : "";
+}
+// Slug estável e sem colisão: o gravado no perfil vale para sempre; contas
+// antigas sem slug gravado recebem um determinístico (ordem de criação da
+// conta), então o endereço não muda entre reinícios nem ao trocar o nome
+// de exibição. "daniel" é reservado para o perfil do dono da loja.
+function slugOf(user) {
+  const stored = storedSlug(user);
+  if (stored) return stored;
+  const taken = new Set([ADMIN_SLUG]);
+  for (const u of data.users) { const s = storedSlug(u); if (s) taken.add(s); }
+  const ordered = data.users.slice().sort((a, b) =>
+    String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
+    String(a.id).localeCompare(String(b.id)));
+  let mine = "";
+  for (const u of ordered) {
+    if (storedSlug(u)) continue;
+    const base = slugifyName(u.name);
+    let slug = base, n = 2;
+    while (taken.has(slug)) slug = `${base}-${n++}`;
+    taken.add(slug);
+    if (u.id === user.id) mine = slug;
+  }
+  return mine || slugifyName(user.name);
+}
+function uniqueSlugForNewUser(name) {
+  const taken = new Set([ADMIN_SLUG]);
+  for (const u of data.users) taken.add(slugOf(u));
+  const base = slugifyName(name);
+  let slug = base, n = 2;
+  while (taken.has(slug)) slug = `${base}-${n++}`;
+  return slug;
+}
+function profileOf(user) {
+  const p = (user && user.profile) || {};
+  return {
+    slug: slugOf(user),
+    displayName: p.displayName || user.name,
+    photo: p.photo || "", logo: p.logo || "", banner: p.banner || "",
+    bio: p.bio || "",
+    links: Object.assign({ instagram: "", youtube: "", tiktok: "", x: "", site: "" },
+      p.links && typeof p.links === "object" ? p.links : {}),
+    hidden: !!p.hidden, updatedAt: p.updatedAt || null,
+  };
+}
+function adminProfile() {
+  const p = data.adminProfile || {};
+  return {
+    slug: ADMIN_SLUG,
+    displayName: p.displayName || "Daniel",
+    photo: p.photo || "", logo: p.logo || "", banner: p.banner || "",
+    bio: p.bio || "",
+    links: Object.assign({ instagram: "", youtube: "", tiktok: "", x: "", site: "" },
+      p.links && typeof p.links === "object" ? p.links : {}),
+    hidden: false, updatedAt: p.updatedAt || null,
+  };
+}
+// Quem é o desenvolvedor dono de um projeto (para cards/página/notificação).
+function devInfoOf(item) {
+  if (!item || !item.ownerId || item.ownerId === "admin") {
+    const p = adminProfile();
+    return { key: "admin", slug: ADMIN_SLUG, name: p.displayName };
+  }
+  const owner = data.users.find((u) => u.id === item.ownerId);
+  if (!owner) return { key: item.ownerId, slug: "", name: item.creator || "Desenvolvedor" };
+  const p = profileOf(owner);
+  return { key: owner.id, slug: p.slug, name: p.displayName };
+}
+function followersCountOf(devKey) {
+  return (data.follows || []).filter((f) => f.devKey === devKey).length;
+}
+function isFollowing(userId, devKey) {
+  return (data.follows || []).some((f) => f.followerId === userId && f.devKey === devKey);
+}
+// Resolve /dev/<slug>: devolve { key, user|null, profile } ou null.
+function findDeveloperBySlug(slug) {
+  const wanted = String(slug || "").trim().toLowerCase();
+  if (!wanted) return null;
+  if (wanted === ADMIN_SLUG) return { key: "admin", user: null, profile: adminProfile() };
+  const user = data.users.find((u) => slugOf(u) === wanted);
+  if (!user) return null;
+  return { key: user.id, user, profile: profileOf(user) };
+}
+function publicProfilePayload(found, viewer, now, admin) {
+  const { key, user, profile } = found;
+  const projects = allItems()
+    .filter((i) => (i.ownerId || "admin") === key && i.status === "approved" && !i.paused)
+    .sort((a, b) => String(publishedAtOf(b) || "").localeCompare(String(publishedAtOf(a) || "")))
+    .map((i) => publicItem(i, now));
+  const isMe = !!(viewer && user && viewer.id === user.id);
+  return {
+    slug: profile.slug, name: profile.displayName,
+    photo: profile.photo, logo: profile.logo, banner: profile.banner,
+    bio: profile.bio, links: profile.links,
+    isAdminProfile: key === "admin",
+    hidden: !!profile.hidden,
+    followers: followersCountOf(key),
+    following: !!(viewer && isFollowing(viewer.id, key)),
+    isMe, canEdit: isMe || !!(admin && key === "admin"),
+    projectsCount: projects.length,
+    totalViews: projects.reduce((a, i) => a + (i.stats ? i.stats.views : 0), 0),
+    totalClicks: projects.reduce((a, i) => a + (i.stats ? i.stats.clicks : 0), 0),
+    memberSince: user ? user.createdAt : null,
+    projects,
+  };
+}
+// Validação dos campos editáveis do perfil (mesma regra para dev e ADM).
+// Imagens por URL https, como já é no app (sem upload novo). Redes sociais
+// aceitam link completo do domínio certo ou @usuário, que vira link.
+const SOCIAL_DOMAINS = {
+  instagram: ["instagram.com"],
+  youtube: ["youtube.com", "youtu.be"],
+  tiktok: ["tiktok.com"],
+  x: ["x.com", "twitter.com"],
+};
+const SOCIAL_LABELS = { instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok", x: "X (Twitter)", site: "Site" };
+function httpsUrlOrEmpty(v) {
+  const s = clean(v, 500);
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:" && u.hostname.includes(".") ? s : null;
+  } catch (e) { return null; }
+}
+function socialLink(kind, raw) {
+  const v = clean(raw, 300);
+  if (!v) return "";
+  if (kind === "site") return httpsUrlOrEmpty(v);
+  const handle = v.replace(/^@/, "");
+  if (/^[A-Za-z0-9._-]{1,60}$/.test(handle) && !v.includes("/") && !v.includes(".")) {
+    if (kind === "instagram") return `https://instagram.com/${handle}`;
+    if (kind === "tiktok") return `https://www.tiktok.com/@${handle}`;
+    if (kind === "x") return `https://x.com/${handle}`;
+    if (kind === "youtube") return `https://www.youtube.com/@${handle}`;
+  }
+  const url = httpsUrlOrEmpty(v);
+  if (!url) return null;
+  const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+  return SOCIAL_DOMAINS[kind].includes(host) ? url : null;
+}
+function profileFieldsFrom(b, fallbackName) {
+  const displayName = clean(b.displayName, 60) || fallbackName;
+  if (displayName.length < 2) return { error: "Escreva o nome de exibição do perfil (pelo menos 2 letras)." };
+  const fields = { displayName, bio: clean(b.bio, 600), links: {} };
+  for (const img of ["photo", "logo", "banner"]) {
+    const v = httpsUrlOrEmpty(b[img]);
+    if (v === null) {
+      const label = img === "photo" ? "foto" : img === "logo" ? "logotipo" : "banner";
+      return { error: `O link da ${label} precisa ser um endereço https:// válido, ou deixe vazio.` };
+    }
+    fields[img] = v;
+  }
+  const incoming = (b && b.links) || {};
+  for (const kind of Object.keys(SOCIAL_LABELS)) {
+    const v = socialLink(kind, incoming[kind]);
+    if (v === null)
+      return { error: kind === "site"
+        ? "O link do site precisa ser um endereço https:// válido, ou deixe vazio."
+        : `O link do ${SOCIAL_LABELS[kind]} precisa ser do ${SOCIAL_LABELS[kind]} (https://) ou só o @usuário. Deixe vazio se não tiver.` };
+    fields.links[kind] = v;
+  }
+  return { fields };
 }
 
 // ---------- Etapa 7: estatísticas e inteligência de desempenho (ADM) ----------
@@ -801,6 +1000,7 @@ const normEmail = (v) => String(v == null ? "" : v).trim().toLowerCase().slice(0
 const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v || "");
 function publicUser(u) {
   return u ? { id: u.id, name: u.name, email: u.email, role: "developer", createdAt: u.createdAt,
+    profileSlug: slugOf(u), profileName: profileOf(u).displayName,
     favoriteCategories: Array.isArray(u.favoriteCategories) ? u.favoriteCategories : [],
     favoriteIds: favoriteIdsOf(u.id),
     notificationPreferences: notifPrefsOf(u),
@@ -1069,6 +1269,62 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, saved: want, favorites: favoritesCountOf(id),
         favoriteIds: favoriteIdsOf(user.id) });
     }
+    // Etapa 11: Perfil Público dos Desenvolvedores. Leitura pública sem
+    // dados privados; seguir exige conta; cada dev só edita o próprio.
+    if (p.startsWith("/api/dev-profile/") && req.method === "GET") {
+      const slug = decodeURIComponent(p.slice("/api/dev-profile/".length));
+      const found = findDeveloperBySlug(slug);
+      const viewer = currentDeveloper(req);
+      const admin = isAdmin(req);
+      const isMe = !!(found && viewer && found.user && viewer.id === found.user.id);
+      if (!found || (found.user && found.user.blocked && !admin) ||
+          (found.profile.hidden && !isMe && !admin))
+        return sendJson(res, 404, { error: "Perfil não encontrado." });
+      return sendJson(res, 200, { profile: publicProfilePayload(found, viewer, now, admin) });
+    }
+    if (p === "/api/follow" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para seguir desenvolvedores." });
+      const b = await readBody(req);
+      const found = findDeveloperBySlug(clean(b.slug, 60));
+      if (!found || (found.user && found.user.blocked) || found.profile.hidden)
+        return sendJson(res, 404, { error: "Perfil não encontrado." });
+      if (found.key === user.id)
+        return sendJson(res, 400, { error: "Você não pode seguir o seu próprio perfil." });
+      const want = b.following === true;
+      const existing = (data.follows || []).find((f) => f.followerId === user.id && f.devKey === found.key);
+      if (want && !existing) {
+        data.follows.push({
+          id: "fol-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
+          followerId: user.id, devKey: found.key, createdAt: now.toISOString(),
+        });
+        await save();
+      } else if (!want && existing) {
+        data.follows = data.follows.filter((f) => f !== existing);
+        await save();
+      }
+      return sendJson(res, 200, { ok: true, following: want, followers: followersCountOf(found.key) });
+    }
+    if (p === "/api/dev/profile" && req.method === "GET") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para ver seu perfil público." });
+      return sendJson(res, 200, { profile: { ...profileOf(user), followers: followersCountOf(user.id) } });
+    }
+    if (p === "/api/dev/profile" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para editar seu perfil público." });
+      const b = await readBody(req);
+      // Só o próprio perfil: tentar salvar com o slug de outro é recusado.
+      if (b.slug && clean(b.slug, 60).toLowerCase() !== slugOf(user))
+        return sendJson(res, 403, { error: "Você só pode editar o seu próprio perfil." });
+      const { fields, error } = profileFieldsFrom(b, user.name);
+      if (error) return sendJson(res, 400, { error });
+      user.profile = { ...(user.profile || {}), ...fields,
+        slug: slugOf(user), updatedAt: now.toISOString() };
+      await save();
+      return sendJson(res, 200, { ok: true,
+        profile: { ...profileOf(user), followers: followersCountOf(user.id) } });
+    }
     if (p === "/api/auth/register" && req.method === "POST") {
       const b = await readBody(req);
       const name = clean(b.name, 60), email = normEmail(b.email), pass = String(b.password || "");
@@ -1082,6 +1338,7 @@ const server = http.createServer(async (req, res) => {
         name, email, role: "developer", blocked: false, sessionVersion: 0,
         salt: crypto.randomBytes(16).toString("hex"), passHash: null,
         recoverySalt: null, recoveryHash: null, createdAt: now.toISOString(),
+        profile: { slug: uniqueSlugForNewUser(name) }, // etapa 11: endereço público estável
       };
       user.passHash = hashPass(pass, user.salt);
       const recoveryCode = newRecoveryCode(user);
@@ -1174,6 +1431,7 @@ const server = http.createServer(async (req, res) => {
       const notifications = data.notifications.filter((n) => n.userId === user.id)
         .slice().reverse().slice(0, 50).map(publicNotification);
       return sendJson(res, 200, { user: publicUser(user), projects, dashboard, notifications,
+        profile: { ...profileOf(user), followers: followersCountOf(user.id) },
         unread: unreadCountOf(user.id) });
     }
     if ((p === "/api/dev/project/update" || p === "/api/dev/project/delete") && req.method === "POST") {
@@ -1426,10 +1684,15 @@ const server = http.createServer(async (req, res) => {
             ownerName: owner ? owner.name : (i.ownerId === "admin" ? "Daniel (administrador)" : ""),
             ownerEmail: owner ? owner.email : "" };
         });
-        const developers = data.users.map((u) => ({
-          id: u.id, name: u.name, email: u.email, createdAt: u.createdAt, blocked: !!u.blocked,
-          projectCount: allItems().filter((i) => i.ownerId === u.id).length,
-        }));
+        const developers = data.users.map((u) => {
+          const prof = profileOf(u);
+          return {
+            id: u.id, name: u.name, email: u.email, createdAt: u.createdAt, blocked: !!u.blocked,
+            projectCount: allItems().filter((i) => i.ownerId === u.id).length,
+            profileSlug: prof.slug, profileName: prof.displayName,
+            profileHidden: !!prof.hidden, followers: followersCountOf(u.id),
+          };
+        });
         const ocupadas = items.filter((i) => i.featuredActive).length;
         const ratingsDetail = {};
         let ratingsTotal = 0;
@@ -1482,6 +1745,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           items, reports: data.reports, settings: data.settings, developers, stats, ratingsDetail, reviewsDetail,
           categories: CATEGORIES,
+          adminProfile: { ...adminProfile(), followers: followersCountOf("admin") },
           announcements: (data.announcements || []).slice().reverse(),
           announcementAudience: {
             todos: announcementAudience("todos").length,
@@ -1640,6 +1904,30 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, item: { ...it, featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
       }
 
+      // Etapa 11: perfil público do Daniel (editável aqui) e moderação de
+      // perfil abusivo (ocultar/reexibir). Só a sessão ADM chega aqui.
+      if (p === "/api/admin/profile" && req.method === "POST") {
+        const b = await readBody(req);
+        const slug = clean(b.slug, 60).toLowerCase() || ADMIN_SLUG;
+        if (slug === ADMIN_SLUG) {
+          const { fields, error } = profileFieldsFrom(b, "Daniel");
+          if (error) return sendJson(res, 400, { error });
+          data.adminProfile = { ...fields, slug: ADMIN_SLUG, updatedAt: now.toISOString() };
+          await save();
+          return sendJson(res, 200, { ok: true,
+            profile: { ...adminProfile(), followers: followersCountOf("admin") } });
+        }
+        const found = findDeveloperBySlug(slug);
+        if (!found || !found.user) return sendJson(res, 404, { error: "Perfil não encontrado." });
+        if (typeof b.hidden === "boolean") {
+          found.user.profile = { ...(found.user.profile || {}),
+            slug: slugOf(found.user), hidden: b.hidden, updatedAt: now.toISOString() };
+          await save();
+          return sendJson(res, 200, { ok: true, slug, hidden: b.hidden });
+        }
+        return sendJson(res, 400, { error: "Ação desconhecida." });
+      }
+
       if (p === "/api/admin/developer" && req.method === "POST") {
         const b = await readBody(req);
         const user = data.users.find((u) => u.id === b.id);
@@ -1661,6 +1949,7 @@ const server = http.createServer(async (req, res) => {
           }
           data.notifications = data.notifications.filter((n) => n.userId !== user.id);
           data.favorites = (data.favorites || []).filter((f) => f.userId !== user.id);
+          data.follows = (data.follows || []).filter((f) => f.followerId !== user.id && f.devKey !== user.id);
           // Conta excluída: avaliações dela e denúncias feitas por ela saem junto.
           data.reviews = (data.reviews || []).filter((r) => r.userId !== user.id);
           for (const r of data.reviews) r.reports = (r.reports || []).filter((x) => x.userId !== user.id);
@@ -1796,9 +2085,10 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { error: "Rota não encontrada." });
     }
 
-    // ----- Páginas (MUNDO APP, página do projeto e ADM, mesmo app) -----
+    // ----- Páginas (MUNDO APP, página do projeto, perfil e ADM) -----
     const projectRoute = p.match(/^\/projeto\/([^/]+)\/?$/);
-    if (p === "/" || p === "/adm" || p === "/index.html" || projectRoute) {
+    const devRoute = p.match(/^\/dev\/([^/]+)\/?$/);
+    if (p === "/" || p === "/adm" || p === "/index.html" || projectRoute || devRoute) {
       let html = indexHtml();
       const origin = publicOrigin(req);
       html = html.replaceAll("__ORIGIN__", origin);
@@ -1807,13 +2097,33 @@ const server = http.createServer(async (req, res) => {
       // casos fica a capa geral do MUNDO APP e o app mostra "não disponível".
       const wantedId = projectRoute ? decodeURIComponent(projectRoute[1]) : url.searchParams.get("item");
       const proj = wantedId && p !== "/adm" ? publicProject(wantedId, now) : null;
-      if (proj) {
+      // Etapa 11: prévia do perfil público (nome, apresentação e
+      // banner/foto/logo). Perfil oculto/bloqueado/inexistente mantém a
+      // capa geral e o app mostra "perfil não encontrado".
+      let devMeta = null;
+      if (devRoute) {
+        const found = findDeveloperBySlug(decodeURIComponent(devRoute[1]));
+        if (found && !(found.user && found.user.blocked) && !found.profile.hidden) {
+          const prof = found.profile;
+          devMeta = {
+            title: prof.displayName + " — MUNDO APP",
+            desc: String(prof.bio || ("Jogos e aplicativos de " + prof.displayName + " no MUNDO APP. Descubra. Jogue. Explore."))
+              .replace(/\s+/g, " ").trim().slice(0, 200),
+            pageUrl: origin + "/dev/" + encodeURIComponent(prof.slug),
+            image: [prof.banner, prof.photo, prof.logo].find((v) => isUrl(v)) || (origin + "/capa.png"),
+          };
+        }
+      }
+      const meta = proj ? {
+        title: proj.name + " — MUNDO APP",
+        desc: String(proj.desc || DESC).replace(/\s+/g, " ").trim().slice(0, 200) || DESC,
+        pageUrl: origin + "/projeto/" + encodeURIComponent(proj.id),
+        image: isUrl(proj.cover) ? proj.cover : (origin + "/capa.png"),
+      } : devMeta;
+      if (meta) {
         const escAttr = (v) => String(v == null ? "" : v).replace(/[&<>"]/g,
-          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-        const title = `${proj.name} — MUNDO APP`;
-        const desc = String(proj.desc || DESC).replace(/\s+/g, " ").trim().slice(0, 200) || DESC;
-        const pageUrl = `${origin}/projeto/${encodeURIComponent(proj.id)}`;
-        const image = isUrl(proj.cover) ? proj.cover : `${origin}/capa.png`;
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"' : "&quot;" }[c]));
+        const title = meta.title, desc = meta.desc, pageUrl = meta.pageUrl, image = meta.image;
         html = html
           .replace(/<title>[^<]*<\/title>/, `<title>${escAttr(title)}</title>`)
           .replace(/(<meta name="description" content=")[^"]*(")/, `$1${escAttr(desc)}$2`)

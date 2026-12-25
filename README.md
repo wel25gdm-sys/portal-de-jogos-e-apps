@@ -170,3 +170,33 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   aparelho do usuário com a permissão dele, e enviar a partir de
   createNotification usando a biblioteca web-push (ou equivalente) —
   respeitando as mesmas preferências por tipo.
+- Perfil Público dos Desenvolvedores (etapa 11): página pública
+  /dev/<slug> para cada conta, com slug estável e sem colisão gerado do
+  nome (contas antigas recebem slug determinístico pela ordem de criação;
+  trocar o nome de exibição não muda o endereço; "daniel" é reservado).
+  O Daniel tem /dev/daniel com Raposa Aventureira e Coroa de Ouro,
+  editável na aba Ajustes do ADM, sem foto/bio/redes inventadas (campos
+  vazios com visual padrão da identidade). Conta sem projeto aprovado
+  também tem perfil público, com estado honesto de "ainda sem projetos
+  publicados", para o link já poder ser divulgado; conta bloqueada ou
+  perfil ocultado pela moderação (ADM, aba Desenvolvedores) não abre
+  publicamente. Personalização no painel do desenvolvedor (Minha área):
+  foto, nome de exibição/estúdio, logotipo, banner, apresentação e links
+  de Instagram/YouTube/TikTok/X/site — imagens por URL https como já é
+  no app (sem upload novo), redes aceitam link do domínio certo ou
+  @usuário, com prévia ao editar. No perfil: banner, foto/logo, nome,
+  apresentação, redes (abrem externo com aviso), Seguir/Seguindo com
+  contador real, projetos publicados, visualizações/cliques reais e
+  grade automática só com aprovados/não pausados. Seguir é vinculado à
+  conta existente (visitante entra sem sair da página e o seguir se
+  conclui após o login; sem duplicar; ninguém segue a si mesmo). Novo
+  projeto aprovado de quem a pessoa segue gera aviso na central
+  (preferência "Desenvolvedores que sigo"), com um único aviso por
+  acontecimento e o motivo mais específico (seguindo > categoria
+  favorita > lançamento geral). Nome do criador clicável nos cards, no
+  Explorar, na biblioteca e na página do projeto leva ao perfil.
+  Prévia de compartilhamento com nome/apresentação/banner-foto-logo.
+  Privacidade: e-mail, contato, Pix e código de recuperação nunca
+  aparecem; cada dev só edita o próprio perfil (slug de outro = 403).
+  Perfis e seguidores ficam no mesmo banco Neon e entram no backup;
+  excluir a conta remove perfil e follows dela.
