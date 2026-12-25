@@ -111,6 +111,7 @@ function defaultData() {
     statDaily: {}, // etapa 7: "AAAA-MM-DD" -> { views, clicks, items } (quebra diária do MESMO contador)
     statMonthly: {}, // etapa 7: "AAAA-MM" -> idem, dias antigos agregados (retenção)
     notifications: [], // avisos dentro do painel do desenvolvedor
+    favorites: [], // etapa 9: biblioteca pessoal { id, userId, itemId, savedAt, snapshot }
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
     admin: { passHash: null, salt: null, sessionVersion: 0 },
@@ -131,6 +132,8 @@ function normalizeData(raw) {
   if (!out.statDaily || typeof out.statDaily !== "object" || Array.isArray(out.statDaily)) out.statDaily = {};
   if (!out.statMonthly || typeof out.statMonthly !== "object" || Array.isArray(out.statMonthly)) out.statMonthly = {};
   if (!Array.isArray(out.notifications)) out.notifications = [];
+  if (!Array.isArray(out.favorites)) out.favorites = [];
+  out.favorites = out.favorites.filter((f) => f && typeof f === "object" && f.userId && f.itemId);
   if (!out.secret) out.secret = base.secret;
   return out;
 }
@@ -352,7 +355,8 @@ function publicItem(it, now) {
     videoEmbed: embed || "", lastUpdate: lastUpdateOf(it), publishedAt,
     isNew: !!publishedAt && (now - new Date(publishedAt)) >= 0 && (now - new Date(publishedAt)) <= 30 * 86400000,
     stats: statsOf(it.id), recent: recentStatsOf(it.id, now),
-    featuredActive: featuredActive(it, now), rating: ratingOf(it.id) };
+    featuredActive: featuredActive(it, now), rating: ratingOf(it.id),
+    favorites: favoritesCountOf(it.id) };
 }
 function publicProject(id, now) {
   const it = allItems().find((i) => i.id === id && i.status === "approved" && !i.paused);
@@ -362,6 +366,31 @@ function publicProject(id, now) {
 function statsOf(id) {
   const st = data.itemStats[id] || {};
   return { views: st.views || 0, clicks: st.clicks || 0 };
+}
+// Etapa 9: favoritos e Biblioteca Pessoal. Cada favorito pertence a uma
+// conta e guarda um retrato mínimo do projeto (nome/capa/tipo) para a
+// biblioteca mostrar "indisponível" — sem link nem acesso — se o projeto
+// sair da vitrine (pausado, recusado, em correção ou excluído).
+function favoritesCountOf(id) {
+  return (data.favorites || []).filter((f) => f.itemId === id).length;
+}
+function favoriteIdsOf(userId) {
+  return (data.favorites || []).filter((f) => f.userId === userId).map((f) => f.itemId);
+}
+function libraryEntries(user, now) {
+  return (data.favorites || []).filter((f) => f.userId === user.id)
+    .slice().sort((a, b) => String(b.savedAt || "").localeCompare(String(a.savedAt || "")))
+    .map((f) => {
+      const it = allItems().find((i) => i.id === f.itemId);
+      const available = !!(it && it.status === "approved" && !it.paused);
+      if (available)
+        return { favoriteId: f.id, itemId: f.itemId, savedAt: f.savedAt, available: true, item: publicItem(it, now) };
+      const snap = f.snapshot || {};
+      return { favoriteId: f.id, itemId: f.itemId, savedAt: f.savedAt, available: false,
+        item: { id: f.itemId, name: (it && it.name) || snap.name || "Projeto removido",
+          cover: (it && it.cover) || snap.cover || "", type: (it && it.type) || snap.type || "jogo",
+          creator: (it && it.creator) || snap.creator || "", category: (it && it.category) || snap.category || "" } };
+    });
 }
 
 // ---------- Etapa 7: estatísticas e inteligência de desempenho (ADM) ----------
@@ -448,6 +477,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
     visualizacoes: items.reduce((a, i) => a + statsOf(i.id).views, 0),
     cliques: items.reduce((a, i) => a + statsOf(i.id).clicks, 0),
     avaliacoes: legacyRatings + visibleReviews.length,
+    favoritos: (data.favorites || []).length,
   };
   // Quebra datada dentro do período (visualizações/cliques).
   const perItem = {};
@@ -477,6 +507,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
     cliques: period === "all" ? totals.cliques : periodClicks,
     avaliacoes: visibleReviews.filter((r) => dateInPeriod(r.createdAt)).length
       + (period === "all" ? legacyRatings : 0),
+    favoritos: (data.favorites || []).filter((f) => dateInPeriod(f.savedAt)).length,
   };
   // Rankings reais (só quem tem número > 0; nota sem avaliação não entra).
   const rankBase = (id, value, extra) => {
@@ -505,6 +536,12 @@ function buildStatistics(periodRaw, granularityRaw, now) {
     .filter(Boolean)
     .sort((a, b) => b.value - a.value || b.count - a.count || a.name.localeCompare(b.name))
     .slice(0, 10);
+  const favAgg = {};
+  for (const f of data.favorites || [])
+    if (dateInPeriod(f.savedAt)) favAgg[f.itemId] = (favAgg[f.itemId] || 0) + 1;
+  const rankingFavoritos = Object.entries(favAgg)
+    .map(([id, v]) => rankBase(id, v)).filter(Boolean)
+    .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name)).slice(0, 10);
   // Série de crescimento por dia/semana/mês.
   const bucketKeyOfDay = (day) => {
     if (granularity === "month") return day.slice(0, 7);
@@ -520,6 +557,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
     const dates = [
       ...data.users.map((u) => u.createdAt), ...items.map((i) => i.createdAt),
       ...visibleReviews.map((r) => r.createdAt),
+      ...(data.favorites || []).map((f) => f.savedAt),
       ...Object.keys(data.statDaily || {}).map((d) => d + "T12:00:00Z"),
       ...Object.keys(data.statMonthly || {}).map((m) => m + "-01T12:00:00Z"),
     ].filter(Boolean).map((d) => new Date(d)).filter((d) => !Number.isNaN(d.getTime()));
@@ -531,7 +569,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
   }
   const buckets = new Map();
   const ensureBucket = (key) => {
-    if (!buckets.has(key)) buckets.set(key, { key, usuarios: 0, projetos: 0, visualizacoes: 0, cliques: 0, avaliacoes: 0 });
+    if (!buckets.has(key)) buckets.set(key, { key, usuarios: 0, projetos: 0, visualizacoes: 0, cliques: 0, avaliacoes: 0, favoritos: 0 });
     return buckets.get(key);
   };
   if (granularity === "month") {
@@ -559,6 +597,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
   for (const u of data.users) bump(u.createdAt, "usuarios");
   for (const i of items) bump(i.createdAt, "projetos");
   for (const r of visibleReviews) bump(r.createdAt, "avaliacoes");
+  for (const f of data.favorites || []) bump(f.savedAt, "favoritos");
   for (const [day, bucket] of Object.entries(data.statDaily || {})) {
     if (day < seriesStart || day > today) continue;
     const target = buckets.get(bucketKeyOfDay(day));
@@ -580,6 +619,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
       if (r.count) { sum += r.avg * r.count; count += r.count; }
     }
     return { type, projetos: list.length, visualizacoes: views, cliques: clicks,
+      favoritos: list.reduce((a, i) => a + favoritesCountOf(i.id), 0),
       conversao: views ? Math.round((clicks / views) * 1000) / 10 : null,
       notaMedia: count ? Math.round((sum / count) * 10) / 10 : null, avaliacoes: count };
   });
@@ -590,7 +630,7 @@ function buildStatistics(periodRaw, granularityRaw, now) {
   return {
     period, granularity, generatedAt: now.toISOString(), today,
     totals, periodTotals,
-    rankings: { visualizacoes: ranking("views"), cliques: ranking("clicks"), avaliacoes: rankingAvaliacoes },
+    rankings: { visualizacoes: ranking("views"), cliques: ranking("clicks"), avaliacoes: rankingAvaliacoes, favoritos: rankingFavoritos },
     series: [...buckets.values()],
     compare, seriesSince,
     legacyRatings,
@@ -658,7 +698,8 @@ const normEmail = (v) => String(v == null ? "" : v).trim().toLowerCase().slice(0
 const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v || "");
 function publicUser(u) {
   return u ? { id: u.id, name: u.name, email: u.email, role: "developer", createdAt: u.createdAt,
-    favoriteCategories: Array.isArray(u.favoriteCategories) ? u.favoriteCategories : [] } : null;
+    favoriteCategories: Array.isArray(u.favoriteCategories) ? u.favoriteCategories : [],
+    favoriteIds: favoriteIdsOf(u.id) } : null;
 }
 function devSessionToken(user) {
   return signToken({ scope: "developer", uid: user.id, sv: user.sessionVersion || 0, exp: Date.now() + 1000 * 60 * 60 * 24 * 30 });
@@ -841,6 +882,43 @@ const server = http.createServer(async (req, res) => {
       user.favoriteCategories = cats;
       await save();
       return sendJson(res, 200, { ok: true, favoriteCategories: cats });
+    }
+    // Etapa 9: Biblioteca Pessoal do usuário autenticado. Cada um só vê e
+    // altera a própria; favoritar exige projeto aprovado e não pausado.
+    if (p === "/api/library" && req.method === "GET") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para ver sua biblioteca." });
+      const entries = libraryEntries(user, now);
+      return sendJson(res, 200, { entries, favoriteIds: entries.map((e) => e.itemId),
+        counts: { total: entries.length,
+          jogos: entries.filter((e) => e.item.type !== "app").length,
+          apps: entries.filter((e) => e.item.type === "app").length } });
+    }
+    if (p === "/api/favorite" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para salvar favoritos." });
+      const b = await readBody(req);
+      const id = clean(b.id, 120);
+      const want = b.saved === true;
+      const existing = (data.favorites || []).find((f) => f.userId === user.id && f.itemId === id);
+      if (want) {
+        const item = allItems().find((i) => i.id === id && i.status === "approved" && !i.paused);
+        if (!item) return sendJson(res, 404, { error: "Este projeto não está disponível na vitrine para favoritar." });
+        if (!existing) {
+          data.favorites.push({
+            id: "fav-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
+            userId: user.id, itemId: id, savedAt: now.toISOString(),
+            snapshot: { name: item.name, cover: item.cover, type: item.type,
+              creator: item.creator, category: item.category },
+          });
+          await save();
+        }
+      } else if (existing) {
+        data.favorites = data.favorites.filter((f) => f !== existing);
+        await save();
+      }
+      return sendJson(res, 200, { ok: true, saved: want, favorites: favoritesCountOf(id),
+        favoriteIds: favoriteIdsOf(user.id) });
     }
     if (p === "/api/auth/register" && req.method === "POST") {
       const b = await readBody(req);
@@ -1203,7 +1281,7 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/admin/state" && req.method === "GET") {
         const items = allItems().map((i) => {
           const owner = data.users.find((u) => u.id === i.ownerId);
-          return { ...i, version: i.version || "1.0.0", history: (i.history || []).slice().reverse(), stats: statsOf(i.id), featuredActive: featuredActive(i, now), rating: ratingOf(i.id),
+          return { ...i, version: i.version || "1.0.0", history: (i.history || []).slice().reverse(), stats: statsOf(i.id), featuredActive: featuredActive(i, now), rating: ratingOf(i.id), favorites: favoritesCountOf(i.id),
             ownerName: owner ? owner.name : (i.ownerId === "admin" ? "Daniel (administrador)" : ""),
             ownerEmail: owner ? owner.email : "" };
         });
@@ -1258,6 +1336,7 @@ const server = http.createServer(async (req, res) => {
           denunciasComentarios: openReports,
           reportesAbertos: data.reports.filter((r) => r.status === "aberto").length,
           reportesTotal: data.reports.length,
+          favoritos: (data.favorites || []).length,
         };
         return sendJson(res, 200, {
           items, reports: data.reports, settings: data.settings, developers, stats, ratingsDetail, reviewsDetail,
@@ -1402,6 +1481,7 @@ const server = http.createServer(async (req, res) => {
             for (const it of mine) it.ownerId = "admin";
           }
           data.notifications = data.notifications.filter((n) => n.userId !== user.id);
+          data.favorites = (data.favorites || []).filter((f) => f.userId !== user.id);
           // Conta excluída: avaliações dela e denúncias feitas por ela saem junto.
           data.reviews = (data.reviews || []).filter((r) => r.userId !== user.id);
           for (const r of data.reviews) r.reports = (r.reports || []).filter((x) => x.userId !== user.id);

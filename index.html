@@ -294,11 +294,30 @@
   .popcats span{display:block;color:var(--mut);font-size:12.5px;margin-top:4px;line-height:1.45}
   .hidden{display:none!important}
   @media(min-width:720px){.feat{flex-basis:560px}}
+  /* Etapa 9: favoritos e Biblioteca Pessoal */
+  .fav-btn{flex:none;width:42px;height:42px;border-radius:50%;border:1.5px solid var(--line);background:#fff;color:var(--mut);display:flex;align-items:center;justify-content:center;padding:0}
+  .fav-btn.on{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+  .fav-btn.on svg{fill:#dc2626}
+  .fav-btn:active{transform:scale(.92)}
+  .gcard-imgwrap{position:relative}
+  .gcard-imgwrap .fav-btn{position:absolute;top:8px;right:8px;width:38px;height:38px;box-shadow:0 2px 8px rgba(15,23,42,.25)}
+  .btn.fav-detail{display:flex;align-items:center;justify-content:center;gap:7px}
+  .btn.fav-detail.on{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+  .btn.fav-detail.on svg{fill:#dc2626}
+  .lib-tools{display:flex;gap:10px;align-items:stretch;margin-bottom:8px}
+  .lib-sort{flex:none;width:auto;max-width:44%;border:1px solid var(--line);border-radius:999px;background:#fff;padding:10px 12px;font-size:14px;font-weight:600;color:var(--ink)}
+  .lib-saved{display:block;color:var(--mut);font-size:12.5px;margin-top:3px}
+  .lib-unavailable{opacity:.75}
+  .lib-unavailable .ic{filter:grayscale(1)}
+  .sheet-overlay{position:fixed;inset:0;z-index:60;background:rgba(10,37,64,.55);display:flex;align-items:flex-end;justify-content:center;padding:0}
+  .sheet{position:relative;background:#fff;width:100%;max-width:520px;max-height:92dvh;overflow-y:auto;border-radius:22px 22px 0 0;padding:22px 20px calc(22px + env(safe-area-inset-bottom))}
+  @media(min-width:640px){.sheet-overlay{align-items:center;padding:20px}.sheet{border-radius:22px}}
+  .sheet-close{position:absolute;top:12px;right:12px;border:0;background:var(--soft);width:38px;height:38px;border-radius:50%;font-size:16px;color:var(--ink)}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=13"></script>
+<script src="/app.js?v=14"></script>
 </body>
 </html>

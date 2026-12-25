@@ -124,3 +124,17 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   percebe projeto novo aprovado sozinha: consulta leve
   /api/catalog/version a cada 45s e ao voltar para a aba, baixando o
   catálogo só se mudou, sem recarregar nem perder rolagem/busca/filtro.
+- Favoritos e Biblioteca Pessoal (etapa 9): coração nos cards da vitrine/
+  seções/Explorar e na página individual, salvo na conta existente (sair e
+  entrar ou outro aparelho continua lá; visitante é convidado a entrar sem
+  sair da página e o favorito se conclui após o login). "Minha Biblioteca"
+  na Minha área separa Jogos/Aplicativos com contadores, busca e ordenação
+  (recentes, nome, melhor avaliação); cada usuário só vê a própria. Só
+  projeto aprovado/não pausado pode ser favoritado; se sair da vitrine
+  (pausado, recusado, em correção ou excluído), aparece indisponível na
+  biblioteca, sem acesso, só removível — e volta a funcionar se for
+  republicado. Contador real de favoritos por projeto alimenta a página,
+  o ADM e as estatísticas (total, ranking "Mais favoritados", gráfico e
+  comparação jogos x apps), sem expor quem favoritou. Não confundir com as
+  categorias favoritas da etapa 8 (interesses). Tudo no mesmo banco Neon e
+  incluído no backup.

@@ -92,6 +92,14 @@ function ratingText(it) {
   if (!it.rating || !it.rating.count) return "Sem avaliações";
   return `${String(it.rating.avg).replace(".", ",")} ★ (${it.rating.count})`;
 }
+// Etapa 9: coração de favorito (biblioteca pessoal na conta). Não confundir
+// com as categorias favoritas da etapa 8, que são interesses.
+const HEART = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20.7C6.4 17 3 13.6 3 9.9 3 7.2 5 5 7.6 5c1.7 0 3.4.9 4.4 2.4C13 5.9 14.7 5 16.4 5 19 5 21 7.2 21 9.9c0 3.7-3.4 7.1-9 10.8z"/></svg>';
+function isFavorite(id) { return state.favoriteIds.includes(id); }
+function favBtn(it) {
+  const on = isFavorite(it.id);
+  return `<button type="button" class="fav-btn ${on ? "on" : ""}" data-fav="${it.id}" aria-pressed="${on}" aria-label="${on ? "Remover dos favoritos" : "Salvar nos favoritos"}" title="${on ? "Salvo na sua biblioteca" : "Salvar na minha biblioteca"}">${HEART}</button>`;
+}
 function openExternal(it) {
   const ok = confirm(`Você vai sair do MUNDO APP para abrir "${it.name}" em outro endereço. Continuar?`);
   if (ok) window.open(it.link, "_blank", "noopener");
@@ -106,7 +114,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { favCats: [], favEdit: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
+const state = { favCats: [], favEdit: false, favoriteIds: [], library: null, libraryTab: "todos", librarySearch: "", librarySort: "recent", pendingFavorite: null, favAuthMode: "login", favAuthOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -297,6 +305,7 @@ function rowCard(it) {
     <img class="ic" src="${esc(it.cover)}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
     <div class="tt" data-open="${it.id}"><b>${esc(it.name)}</b>
       <span>${esc(it.creator)} · ${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}</div>
+    ${favBtn(it)}
     <button class="btn small" data-play="${it.id}">${actionLabel(it)}</button>
   </div>`;
 }
@@ -352,7 +361,7 @@ function renderPortal() {
       </div></div></section>
       <section><div class="wrap"><h2 class="sec">Tudo no MUNDO APP</h2>
       ${items.length ? `<div class="grid">${items.map((it) => `
-        <div class="gcard" data-open="${it.id}"><img src="${esc(it.cover)}" alt="" loading="lazy" onerror="this.src='/capa.png'">
+        <div class="gcard" data-open="${it.id}"><div class="gcard-imgwrap"><img src="${esc(it.cover)}" alt="" loading="lazy" onerror="this.src='/capa.png'">${favBtn(it)}</div>
         <b>${esc(it.name)}</b><span>${esc(it.creator)} · ${ratingText(it)}</span>${badges(it)}</div>`).join("")}</div>`
         : `<div class="empty">Nada por aqui ainda.</div>`}
       </div></section>`;
@@ -384,7 +393,8 @@ function renderPortal() {
     <button data-view="explorar" class="${state.view === "explorar" ? "on" : ""}">${ICONS.compass}Explorar</button>
     <button data-view="enviar" class="${state.view === "enviar" ? "on" : ""}">${ICONS.plus}Enviar</button>
   </nav>
-  ${state.detail ? renderDetail(state.detail) : state.detailUnavailable ? renderUnavailable() : ""}`;
+  ${state.detail ? renderDetail(state.detail) : state.detailUnavailable ? renderUnavailable() : ""}
+  ${state.favAuthOpen ? renderFavAuth() : ""}`;
   bindPortal();
 }
 
@@ -392,6 +402,94 @@ function planPrice(plan) {
   const s = state.data.settings;
   const v = plan === "d7" ? s.price7 : plan === "d30" ? s.price30 : "";
   return v ? (/^r\$/i.test(v) ? v : "R$ " + v) : "valor a combinar";
+}
+// Etapa 9: Minha Biblioteca — jogos/apps salvos com o coração, sincronizados
+// na conta. Projeto que saiu da vitrine aparece indisponível, sem acesso.
+function libraryHtml() {
+  const entries = state.library;
+  const counts = { total: entries ? entries.length : 0,
+    jogo: entries ? entries.filter((e) => e.item.type !== "app").length : 0,
+    app: entries ? entries.filter((e) => e.item.type === "app").length : 0 };
+  const tab = (v, label, n) => `<button type="button" data-libtab="${v}" class="${state.libraryTab === v ? "on" : ""}">${label} (${n})</button>`;
+  let list = entries ? entries.slice() : [];
+  if (state.libraryTab !== "todos")
+    list = list.filter((e) => (state.libraryTab === "app") === (e.item.type === "app"));
+  if (state.librarySearch) {
+    const q = state.librarySearch.toLowerCase();
+    list = list.filter((e) => (e.item.name + " " + (e.item.creator || "") + " " + (e.item.category || "")).toLowerCase().includes(q));
+  }
+  if (state.librarySort === "name") list.sort((a, b) => a.item.name.localeCompare(b.item.name));
+  else if (state.librarySort === "rating")
+    list.sort((a, b) => ((b.item.rating || {}).score || 0) - ((a.item.rating || {}).score || 0)
+      || ((b.item.rating || {}).count || 0) - ((a.item.rating || {}).count || 0));
+  else list.sort((a, b) => String(b.savedAt || "").localeCompare(String(a.savedAt || "")));
+  const row = (e) => {
+    const it = e.item;
+    if (!e.available) return `<div class="rowcard lib-unavailable">
+      <img class="ic" src="${esc(it.cover)}" alt="" onerror="this.src='/icon-192.png'">
+      <div class="tt" style="cursor:default"><b>${esc(it.name)}</b>
+        <span>Indisponível no momento — saiu da vitrine. Só dá para remover da biblioteca.</span></div>
+      <button class="btn small gray" data-lib-remove="${it.id}">Remover</button>
+    </div>`;
+    return `<div class="rowcard">
+      <img class="ic" src="${esc(it.cover)}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
+      <div class="tt" data-open="${it.id}"><b>${esc(it.name)}</b>
+        <span>${esc(it.creator)} · ${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}
+        <span class="lib-saved">Salvo em ${fmtDate(e.savedAt)}</span></div>
+      ${favBtn(it)}
+      <button class="btn small" data-play="${it.id}">${actionLabel(it)}</button>
+    </div>`;
+  };
+  return `<h2 class="sec">Minha Biblioteca</h2>
+    <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin:-4px 0 12px">Jogos e aplicativos que você salvou com o coração. Fica guardado na sua conta: sair e entrar de novo, ou abrir em outro aparelho, continua aqui.</p>
+    <div class="seg" style="margin:0 0 12px">${tab("todos", "Todos", counts.total)}${tab("jogo", "Jogos", counts.jogo)}${tab("app", "Aplicativos", counts.app)}</div>
+    <div class="lib-tools">
+      <div class="search" style="margin:0;flex:1">${ICONS.search}<input id="lib-q" type="search" placeholder="Pesquisar na biblioteca" value="${esc(state.librarySearch)}" autocomplete="off"></div>
+      <select class="in lib-sort" id="lib-sort" aria-label="Ordenar biblioteca">
+        <option value="recent" ${state.librarySort === "recent" ? "selected" : ""}>Salvos recentemente</option>
+        <option value="name" ${state.librarySort === "name" ? "selected" : ""}>Nome</option>
+        <option value="rating" ${state.librarySort === "rating" ? "selected" : ""}>Melhor avaliação</option>
+      </select>
+    </div>
+    ${!entries ? `<div class="empty">Carregando sua biblioteca...</div>`
+      : list.length ? `<div class="list">${list.map(row).join("")}</div>`
+      : `<div class="empty">${counts.total ? "Nada encontrado com essa busca/filtro." : "Sua biblioteca está vazia.<br>Toque no <b>coração</b> de um jogo ou aplicativo na vitrine para salvar aqui."}</div>`}`;
+}
+async function loadLibrary() {
+  if (!state.user) { state.library = null; state.favoriteIds = []; return; }
+  const r = await api("/api/library");
+  state.library = r.entries || [];
+  state.favoriteIds = r.favoriteIds || [];
+}
+function renderFavAuth() {
+  if (state.user && state.recoveryCode) {
+    return `<div class="sheet-overlay" id="fav-auth-overlay"><div class="sheet">
+      <b style="font-size:17px">Guarde seu código de recuperação</b>
+      <p style="color:var(--mut);font-size:14px;line-height:1.55">Ele aparece só agora. Anote ou tire um print — é com ele que você cria uma senha nova se esquecer. Seu favorito já foi salvo na biblioteca.</p>
+      <div class="code-box" style="margin:12px 0">${esc(state.recoveryCode)}</div>
+      <button class="btn" id="fav-code-saved" style="width:100%;padding:14px">Já guardei o código</button>
+    </div></div>`;
+  }
+  const mode = state.favAuthMode;
+  const it = state.pendingFavorite && state.data
+    ? state.data.items.find((i) => i.id === state.pendingFavorite) : null;
+  return `<div class="sheet-overlay" id="fav-auth-overlay"><div class="sheet">
+    <button class="sheet-close" id="fav-auth-close" aria-label="Fechar">✕</button>
+    <b style="font-size:17px">Entre para salvar ${it ? "“" + esc(it.name) + "”" : "nos favoritos"}</b>
+    <p style="color:var(--mut);font-size:14px;line-height:1.55;margin:6px 0 12px">A conta é gratuita e sua biblioteca fica guardada nela, em qualquer aparelho. Você continua nesta página.</p>
+    <div class="seg" style="margin:0 0 14px">
+      <button type="button" data-favauthmode="login" class="${mode === "login" ? "on" : ""}">Entrar</button>
+      <button type="button" data-favauthmode="register" class="${mode === "register" ? "on" : ""}">Criar conta grátis</button>
+    </div>
+    <div id="fav-auth-err"></div>
+    <form id="fav-auth-form" data-mode="${mode}">
+      ${mode === "register" ? `<div class="field"><label class="lb">Seu nome *</label><input class="in" name="name" required maxlength="60" autocomplete="name"></div>` : ""}
+      <div class="field"><label class="lb">E-mail *</label><input class="in" name="email" type="email" required autocomplete="email"></div>
+      ${passField(mode === "register" ? "Crie uma senha *" : "Senha *", "password", `required autocomplete="${mode === "register" ? "new-password" : "current-password"}"${mode === "register" ? ' placeholder="Pelo menos 6 caracteres"' : ""}`)}
+      ${mode === "register" ? passField("Repita a senha *", "password2", 'required autocomplete="new-password"') : ""}
+      <button class="btn" type="submit" style="width:100%;padding:14px">${mode === "register" ? "Criar conta e salvar" : "Entrar e salvar"}</button>
+    </form>
+  </div></div>`;
 }
 function renderConta() {
   if (state.recoveryCode) {
@@ -419,6 +517,7 @@ function renderConta() {
           <button class="btn small gray" id="logout-dev">Sair</button>
         </div>
       </div>
+      ${libraryHtml()}
       <h2 class="sec">Resumo dos meus projetos</h2>
       <div class="stats">
         ${stat("Projetos no total", d.total)}
@@ -754,6 +853,7 @@ function renderDetail(it) {
       </div>
       <div class="actions proj-actions">
         <button class="btn" data-play="${it.id}">${actionLabel(it)} agora</button>
+        <button class="btn ghost fav-detail ${isFavorite(it.id) ? "on" : ""}" data-fav="${it.id}" aria-pressed="${isFavorite(it.id)}">${HEART}<span>${isFavorite(it.id) ? "Salvo" : "Favoritar"}</span></button>
         <button class="btn ghost" id="share-btn">Compartilhar</button>
       </div>
       <div class="proj-layout">
@@ -788,6 +888,7 @@ function renderDetail(it) {
             ${info("Orientação", esc(it.orientation || ""))}
             ${info("Requisitos", esc(it.requirements || ""))}
             ${info("Avaliação", it.rating && it.rating.count ? esc(ratingText(it)) : "Ainda sem avaliações")}
+            ${info("Favoritos", String(it.favorites || 0))}
           </div>
         </aside>
       </div>
@@ -799,11 +900,67 @@ function renderDetail(it) {
   </div>`;
 }
 
+function rerenderKeepScroll() {
+  if (state.detail || state.detailUnavailable) { rerenderDetail(); return; }
+  const y = window.scrollY || 0;
+  renderPortal();
+  window.scrollTo(0, y);
+}
+async function setFavorite(id, want) {
+  const r = await api("/api/favorite", { method: "POST", body: JSON.stringify({ id, saved: want }) });
+  state.favoriteIds = r.favoriteIds || state.favoriteIds;
+  const it = state.data ? state.data.items.find((i) => i.id === id) : null;
+  if (it) it.favorites = r.favorites;
+  if (state.detail && state.detail.id === id) state.detail.favorites = r.favorites;
+  return r;
+}
+async function toggleFavorite(id) {
+  if (!state.user) {
+    state.pendingFavorite = id;
+    state.favAuthOpen = true;
+    rerenderKeepScroll();
+    return;
+  }
+  const want = !isFavorite(id);
+  const prevIds = state.favoriteIds.slice();
+  const prevLibrary = state.library;
+  state.favoriteIds = want ? [...state.favoriteIds, id] : state.favoriteIds.filter((x) => x !== id);
+  if (!want && state.library) state.library = state.library.filter((e) => e.itemId !== id);
+  const it = state.data ? state.data.items.find((i) => i.id === id) : null;
+  if (it) it.favorites = Math.max(0, (it.favorites || 0) + (want ? 1 : -1));
+  rerenderKeepScroll();
+  try {
+    await setFavorite(id, want);
+    if (want && state.library) await loadLibrary().catch(() => {});
+    toast(want ? "Salvo na sua biblioteca ❤️" : "Removido dos favoritos.");
+    rerenderKeepScroll();
+  } catch (e) {
+    state.favoriteIds = prevIds; state.library = prevLibrary;
+    if (it) it.favorites = Math.max(0, (it.favorites || 0) + (want ? -1 : 1));
+    toast(e.message);
+    rerenderKeepScroll();
+  }
+}
+async function afterAuth() {
+  if (state.user && Array.isArray(state.user.favoriteIds)) state.favoriteIds = state.user.favoriteIds.slice();
+  await syncFavAfterAuth().catch(() => {});
+  await loadMyProjects().catch(() => {});
+  await loadLibrary().catch(() => {});
+  if (state.pendingFavorite) {
+    const id = state.pendingFavorite;
+    state.pendingFavorite = null;
+    try {
+      await setFavorite(id, true);
+      await loadLibrary().catch(() => {});
+      toast("Salvo na sua biblioteca ❤️");
+    } catch (e) { toast(e.message); }
+  }
+}
 function bindPortal() {
   const accBtn = $("#account-btn");
   if (accBtn) accBtn.onclick = async () => {
     state.view = "conta"; state.detail = null; window.scrollTo(0, 0);
-    if (state.user) { try { await loadMyProjects(); } catch (e) {} }
+    if (state.user) { try { await loadMyProjects(); await loadLibrary(); } catch (e) {} }
     renderPortal();
   };
   const goReg = $("#go-register"), goLogin = $("#go-login");
@@ -822,8 +979,7 @@ function bindPortal() {
     try {
       const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify(payload) });
       state.user = r.user;
-      await syncFavAfterAuth().catch(() => {});
-      await loadMyProjects().catch(() => {});
+      await afterAuth();
       if (r.recoveryCode) state.recoveryCode = r.recoveryCode;
       toast(mode === "register" ? "Conta criada! Bem-vindo ao MUNDO APP." : "Bem-vindo de volta!");
       window.scrollTo(0, 0); renderPortal();
@@ -844,6 +1000,7 @@ function bindPortal() {
   if (logoutDev) logoutDev.onclick = async () => {
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
     state.user = null; state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; state.historyFor = null; state.editing = null; state.view = "vitrine";
+    state.favoriteIds = []; state.library = null; state.pendingFavorite = null; state.librarySearch = "";
     toast("Você saiu da sua conta.");
     renderPortal();
   };
@@ -909,6 +1066,69 @@ function bindPortal() {
     const it = state.data.items.find((i) => i.id === b.dataset.play);
     if (it && openExternal(it)) trackEvent(it, "click");
   });
+  document.querySelectorAll("[data-fav]").forEach((b) => b.onclick = (e) => {
+    e.stopPropagation();
+    toggleFavorite(b.dataset.fav);
+  });
+  document.querySelectorAll("[data-lib-remove]").forEach((b) => b.onclick = async (e) => {
+    e.stopPropagation();
+    const id = b.dataset.libRemove;
+    try {
+      await setFavorite(id, false);
+      if (state.library) state.library = state.library.filter((x) => x.itemId !== id);
+      toast("Removido da biblioteca.");
+      rerenderKeepScroll();
+    } catch (err) { toast(err.message); }
+  });
+  document.querySelectorAll("[data-libtab]").forEach((b) => b.onclick = () => {
+    state.libraryTab = b.dataset.libtab; rerenderKeepScroll();
+  });
+  const libQ = $("#lib-q");
+  if (libQ) libQ.addEventListener("input", () => {
+    state.librarySearch = libQ.value;
+    const pos = libQ.selectionStart;
+    renderPortal();
+    const nq = $("#lib-q"); if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); }
+  });
+  const libSort = $("#lib-sort");
+  if (libSort) libSort.onchange = () => { state.librarySort = libSort.value; rerenderKeepScroll(); };
+  const favClose = $("#fav-auth-close");
+  if (favClose) favClose.onclick = () => {
+    state.favAuthOpen = false; state.pendingFavorite = null; rerenderKeepScroll();
+  };
+  const favOverlay = $("#fav-auth-overlay");
+  if (favOverlay) favOverlay.onclick = (e) => {
+    if (e.target === favOverlay && !state.recoveryCode) {
+      state.favAuthOpen = false; state.pendingFavorite = null; rerenderKeepScroll();
+    }
+  };
+  document.querySelectorAll("[data-favauthmode]").forEach((b) => b.onclick = () => {
+    state.favAuthMode = b.dataset.favauthmode; rerenderKeepScroll();
+  });
+  const favCodeSaved = $("#fav-code-saved");
+  if (favCodeSaved) favCodeSaved.onclick = () => {
+    state.recoveryCode = null; state.favAuthOpen = false; rerenderKeepScroll();
+  };
+  const favAuthForm = $("#fav-auth-form");
+  if (favAuthForm) favAuthForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(favAuthForm), mode = favAuthForm.dataset.mode;
+    if (mode === "register" && fd.get("password") !== fd.get("password2")) {
+      $("#fav-auth-err").innerHTML = `<div class="err">As senhas não são iguais. Confira e tente de novo.</div>`;
+      return;
+    }
+    try {
+      const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify({
+        name: fd.get("name"), email: fd.get("email"), password: fd.get("password") }) });
+      state.user = r.user;
+      if (r.recoveryCode) state.recoveryCode = r.recoveryCode;
+      await afterAuth();
+      if (!state.recoveryCode) state.favAuthOpen = false;
+      rerenderKeepScroll();
+    } catch (err) {
+      $("#fav-auth-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
+    }
+  };
   const close = $("#detail-close");
   if (close) close.onclick = () => closeProject();
   const unavBack = $("#unavailable-back");
@@ -944,8 +1164,7 @@ function bindPortal() {
       const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify({
         name: fd.get("name"), email: fd.get("email"), password: fd.get("password") }) });
       state.user = r.user;
-      await syncFavAfterAuth().catch(() => {});
-      await loadMyProjects().catch(() => {});
+      await afterAuth();
       if (r.recoveryCode) {
         state.recoveryCode = r.recoveryCode;
         toast("Conta criada! Guarde seu código de recuperação em Minha área.");
@@ -1126,8 +1345,9 @@ async function bootPortal() {
     try {
       const me = await api("/api/auth/me");
       state.user = me.user;
+      if (state.user && Array.isArray(state.user.favoriteIds)) state.favoriteIds = state.user.favoriteIds.slice();
       await syncFavAfterAuth().catch(() => {});
-      if (state.user) await loadMyProjects();
+      if (state.user) { await loadMyProjects(); await loadLibrary().catch(() => {}); }
     } catch (e) { state.user = null; }
     const itemId = routeProjectId();
     renderPortal();
@@ -1188,7 +1408,7 @@ function admCard(it) {
       ${it.ownerName ? `<br><span>Desenvolvedor dono:</span> ${esc(it.ownerName)}${it.ownerEmail ? " · " + esc(it.ownerEmail) : ""}` : ""}
       ${it.contact ? `<br><span>Contato do criador:</span> ${esc(it.contact)}` : ""}
       ${it.pixProof ? `<br><span>Comprovante Pix:</span> ${esc(it.pixProof)}` : ""}
-      <br><span>Versão:</span> ${esc(it.version || "1.0.0")} · <span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0}
+      <br><span>Versão:</span> ${esc(it.version || "1.0.0")} · <span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0} · <span>Favoritos:</span> ${it.favorites || 0}
       <br><span>Enviado em:</span> ${fmtDate(it.createdAt)}
     </div>
     ${it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
@@ -1410,7 +1630,7 @@ function admStatistics() {
     const maxClicks = Math.max(1, ...d.compare.map((x) => x.cliques));
     return `<div class="compare-row">
       <b>${c.type === "app" ? "📱 Aplicativos" : "🎮 Jogos"}</b>
-      <span>${c.projetos} publicado(s) · nota média ${c.notaMedia == null ? "sem avaliação" : c.notaMedia + "★ (" + c.avaliacoes + ")"} · conversão ${c.conversao == null ? "—" : c.conversao + "%"}</span>
+      <span>${c.projetos} publicado(s) · nota média ${c.notaMedia == null ? "sem avaliação" : c.notaMedia + "★ (" + c.avaliacoes + ")"} · conversão ${c.conversao == null ? "—" : c.conversao + "%"} · favoritos ${c.favoritos || 0}</span>
       <div class="compare-bar"><small>Visualizações</small><div class="dist-bar"><i style="width:${Math.round(c.visualizacoes / maxViews * 100)}%;background:var(--blue)"></i></div><b>${c.visualizacoes}</b></div>
       <div class="compare-bar"><small>Cliques</small><div class="dist-bar"><i style="width:${Math.round(c.cliques / maxClicks * 100)}%;background:var(--amber)"></i></div><b>${c.cliques}</b></div>
     </div>`;
@@ -1427,6 +1647,7 @@ function admStatistics() {
     ${card("Visualizações (total)", t.visualizacoes, `${pt.visualizacoes} ${periodLabel}`)}
     ${card("Cliques em Jogar/Baixar (total)", t.cliques, `${pt.cliques} ${periodLabel}`)}
     ${card("Avaliações (total)", t.avaliacoes, `${pt.avaliacoes} ${periodLabel}`)}
+    ${card("Favoritos nas bibliotecas (total)", t.favoritos || 0, `${pt.favoritos || 0} ${periodLabel}`)}
   </div>
   <div class="note" style="margin-bottom:14px">📅 O gráfico de <b>visualizações e cliques por data</b> ${d.seriesSince
     ? `começa em <b>${fmtDate(d.seriesSince + "T12:00:00")}</b>, quando o registro diário entrou no ar — antes disso os contadores guardavam só o total, então o passado não é inventado.`
@@ -1435,6 +1656,7 @@ function admStatistics() {
   ${statsRanking("👁️ Mais visualizados", d.rankings.visualizacoes, (r) => r.value)}
   ${statsRanking("▶️ Mais cliques em Jogar/Baixar", d.rankings.cliques, (r) => r.value)}
   ${statsRanking("⭐ Melhores avaliações", d.rankings.avaliacoes, (r) => `${r.value}★ <small>(${r.count})</small>`)}
+  ${statsRanking("❤️ Mais favoritados", d.rankings.favoritos, (r) => r.value)}
   <div class="adm-card"><b>🎮 Jogos x 📱 Aplicativos</b>
     <div class="info">Só projetos publicados na vitrine. Conversão = cliques ÷ visualizações.</div>
     ${d.compare.map(compareRow).join("")}
@@ -1444,6 +1666,7 @@ function admStatistics() {
   ${statsChart("Visualizações", d.series, "visualizacoes", d.granularity, "#16a34a")}
   ${statsChart("Cliques em Jogar/Baixar", d.series, "cliques", d.granularity, "var(--amber)")}
   ${statsChart("Avaliações com conta", d.series, "avaliacoes", d.granularity, "#9333ea")}
+  ${statsChart("Novos favoritos", d.series, "favoritos", d.granularity, "#dc2626")}
   <div class="info" style="text-align:center;color:var(--mut)">Atualizado em ${fmtDateTime(d.generatedAt)} · toque num projeto do ranking para abrir a análise dele.</div>`;
 }
 function admDashboard() {
@@ -1476,6 +1699,7 @@ function admDashboard() {
     ${card("Comentários", st.comentarios, "comentarios")}
     ${card("Denúncias de comentários", st.denunciasComentarios, "comentarios")}
     ${card("Comentários ocultos", st.comentariosOcultos, "comentarios")}
+    ${card("Favoritos nas bibliotecas", st.favoritos, "estatisticas")}
     ${card("Vagas de destaque livres", d.radar ? d.radar.livres + " de " + d.radar.vagas : 0, "ajustes")}
     ${card("Ver estatísticas e rankings →", "📊", "estatisticas")}
   </div>
