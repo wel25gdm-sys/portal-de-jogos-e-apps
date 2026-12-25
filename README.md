@@ -359,3 +359,12 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   destaque ativado ou vencendo em 1 dia), VAPID só no banco, assinatura
   expirada removida, logout volta o aparelho para visitante. Vitrine
   sem trilho duplicado. Cache app.js?v=25 / SW mundo-app-v25.
+- Menu ⋮ em bottom sheet (25/12): gaveta inferior com cantos
+  superiores arredondados, alça de arrastar (arrastar p/ baixo, tocar
+  fora ou ESC fecha), fundo escurecido suave, ícones SVG de linha no
+  mesmo estilo/tamanho, 3 grupos (Ações, Comunidade, Conta e info)
+  com divisórias, subtítulo curto "Link da loja", Avaliar o app com
+  "Aprovada após revisão", interruptor do modo escuro alternando sem
+  fechar a gaveta e estado das notificações em selo. Subtítulo do topo
+  quebra de linha sem reticências. Funções intactas. Cache
+  app.js?v=26 / SW mundo-app-v26.

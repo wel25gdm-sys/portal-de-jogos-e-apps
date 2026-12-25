@@ -597,35 +597,74 @@ function bindProfilePreview(form) {
   });
 }
 
-/* ===== Menu ⋮ do topo (compartilhar, instalar, tema, avaliar, avisos) ===== */
-function pushMenuLabel() {
-  if (!isStandalone()) return ["Ativar notificações", "Instale o app para receber avisos"];
-  if (!pushSupported()) return ["Notificações", "Não suportado neste navegador"];
-  if (Notification.permission === "denied") return ["Notificações bloqueadas", "Libere nos ajustes do celular"];
-  if (state.pushOn) return ["Notificações ativadas ✓", state.user
-    ? "Avisos dos seus projetos" : "Novidades públicas do catálogo"];
-  return ["Ativar notificações", state.user
-    ? "Avisos dos seus projetos" : "Novidades de jogos e apps"];
+/* ===== Menu ⋮ do topo: bottom sheet (compartilhar, instalar, tema, avaliar, avisos) ===== */
+const MENU_ICONS = (() => {
+  const svg = (inner) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  return {
+    share: svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>'),
+    copy: svg('<rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
+    install: svg('<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'),
+    moon: svg('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
+    star: svg('<path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/>'),
+    bell: svg('<path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/>'),
+    creator: svg('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>'),
+    rules: svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8.5 13h7M8.5 17h7"/>'),
+  };
+})();
+function pushMenuState() {
+  if (!isStandalone()) return ["Instale o app para receber avisos", "Instalar", false];
+  if (!pushSupported()) return ["Não suportado neste navegador", "Indisponível", false];
+  if (Notification.permission === "denied") return ["Bloqueadas · libere nos ajustes do celular", "Bloqueadas", false];
+  if (state.pushOn) return [state.user
+    ? "Ativadas · avisos dos seus projetos" : "Ativadas · novidades públicas do catálogo", "Ativadas", true];
+  return [state.user
+    ? "Desativadas · avisos dos seus projetos" : "Desativadas · novidades de jogos e apps", "Desativadas", false];
 }
 function dotsMenuHtml() {
   const inCreatorArea = state.view === "enviar" || state.view === "conta";
-  const [pushLabel, pushSub] = pushMenuLabel();
-  const item = (action, icon, label, sub) =>
-    `<button type="button" role="menuitem" data-menu="${action}"><span class="mi" aria-hidden="true">${icon}</span><span>${label}${sub ? `<small>${sub}</small>` : ""}</span></button>`;
+  const [pushSub, pushPill, pushOn] = pushMenuState();
+  const dark = isDark();
+  const item = (action, icon, label, sub, extra) =>
+    `<button type="button" class="menu-item" role="menuitem" data-menu="${action}"><span class="mi" aria-hidden="true">${icon}</span><span class="mt">${label}${sub ? `<small>${sub}</small>` : ""}</span>${extra || ""}</button>`;
+  const group = (label, items) =>
+    `<div class="menu-group"><div class="menu-group-label">${label}</div>${items}</div>`;
   return `<div class="menu-wrap">
     <button type="button" class="dots-btn" id="dots-btn" aria-label="Abrir menu do MUNDO APP"
       aria-haspopup="menu" aria-expanded="${state.menuOpen ? "true" : "false"}">⋮${state.user && state.unread ? `<span class="dots-badge">${state.unread > 99 ? "99+" : state.unread}</span>` : ""}</button>
-    ${state.menuOpen ? `<div class="dots-menu" role="menu" id="dots-menu">
-      ${item("share", "↗️", "Compartilhar MUNDO APP", "Enviar para amigos e família")}
-      ${item("copy", "🔗", "Copiar link do MUNDO APP", esc(location.origin))}
-      ${isStandalone() ? "" : item("install", "📲", "Instalar aplicativo", isIOS() ? "Adicionar à Tela de Início" : "Um toque, direto no celular")}
-      ${item("theme", isDark() ? "☀️" : "🌙", isDark() ? "Modo claro" : "Modo escuro suave", isDark() ? "Voltar ao tema claro" : "Grafite confortável para os olhos")}
-      ${item("rate", "⭐", "Avaliar o app", "Sua nota entra após aprovação do Daniel")}
-      ${item("push", "🔔", pushLabel, pushSub)}
-      ${inCreatorArea ? "" : item("creator", "🛠️", "Sou criador", state.user ? "Meus projetos, status e destaque" : "Cadastrar conta e enviar jogo ou app")}
-      ${item("rules", "📋", "Regras e links externos", "Envio, aprovação, Pix e links de fora")}
+    ${state.menuOpen ? `<div class="menu-overlay" id="menu-overlay">
+      <div class="menu-sheet" role="menu" id="dots-menu" aria-label="Menu do MUNDO APP">
+        <div class="menu-grab" id="menu-grab" aria-hidden="true"><span></span></div>
+        <div class="menu-head" id="menu-head"><b>MUNDO APP</b><span>Compartilhar, instalar, tema e conta de criador</span></div>
+        ${group("Ações", `
+          ${item("share", MENU_ICONS.share, "Compartilhar", "Enviar para amigos e família")}
+          ${item("copy", MENU_ICONS.copy, "Copiar link", "Link da loja")}
+          ${isStandalone() ? "" : item("install", MENU_ICONS.install, "Instalar aplicativo", isIOS() ? "Adicionar à Tela de Início" : "Um toque, direto no celular")}
+          ${item("theme", MENU_ICONS.moon, "Modo escuro suave", dark ? "Ativado · grafite confortável" : "Desativado · grafite confortável",
+            `<span class="menu-switch${dark ? " on" : ""}" aria-hidden="true"></span>`)}
+        `)}
+        ${group("Comunidade", `
+          ${item("rate", MENU_ICONS.star, "Avaliar o app", "Aprovada após revisão")}
+          ${item("push", MENU_ICONS.bell, "Notificações", pushSub,
+            `<span class="menu-pill${pushOn ? " on" : ""}">${pushPill}</span>`)}
+        `)}
+        ${group("Conta e info", `
+          ${inCreatorArea ? "" : item("creator", MENU_ICONS.creator, "Sou criador",
+            state.user ? "Meus projetos, status e destaque" : "Cadastrar conta e enviar jogo ou app",
+            state.user && state.unread ? `<span class="menu-count">${state.unread > 99 ? "99+" : state.unread}</span>` : "")}
+          ${item("rules", MENU_ICONS.rules, "Regras e links externos", "Envio, aprovação, Pix e links de fora")}
+        `)}
+      </div>
     </div>` : ""}
   </div>`;
+}
+function closeDotsMenu() {
+  if (!state.menuOpen) return;
+  const overlay = document.querySelector("#menu-overlay");
+  if (!overlay || overlay.classList.contains("closing")) {
+    state.menuOpen = false; rerenderKeepScroll(); return;
+  }
+  overlay.classList.add("closing");
+  setTimeout(() => { if (state.menuOpen) { state.menuOpen = false; rerenderKeepScroll(); } }, 180);
 }
 function sheetHtml(title, body) {
   return `<div class="sheet-overlay" id="modal-overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -1478,16 +1517,52 @@ function bindPortal() {
     if (state.menuOpen) await refreshPushState().catch(() => {});
     rerenderKeepScroll();
   };
+  document.body.classList.toggle("menu-lock", !!state.menuOpen);
+  const menuOverlay = $("#menu-overlay");
+  if (menuOverlay) {
+    menuOverlay.onclick = (e) => { if (e.target === menuOverlay) closeDotsMenu(); };
+    // Arrastar a alça/cabeçalho para baixo fecha a gaveta.
+    const sheet = $("#dots-menu");
+    ["#menu-grab", "#menu-head"].forEach((sel) => {
+      const handle = $(sel);
+      if (!handle || !sheet) return;
+      handle.addEventListener("pointerdown", (e) => {
+        const startY = e.clientY;
+        let dy = 0;
+        sheet.style.animation = "none";
+        sheet.style.transition = "none";
+        const move = (ev) => {
+          dy = Math.max(0, ev.clientY - startY);
+          sheet.style.transform = `translateY(${dy}px)`;
+        };
+        const up = () => {
+          document.removeEventListener("pointermove", move);
+          document.removeEventListener("pointerup", up);
+          document.removeEventListener("pointercancel", up);
+          if (dy > 70) {
+            sheet.style.transition = "transform .18s ease";
+            sheet.style.transform = "translateY(110%)";
+            setTimeout(() => { state.menuOpen = false; rerenderKeepScroll(); }, 180);
+          } else {
+            sheet.style.transition = "transform .22s ease";
+            sheet.style.transform = "translateY(0)";
+            setTimeout(() => { sheet.style.transition = ""; sheet.style.transform = ""; sheet.style.animation = ""; }, 230);
+          }
+        };
+        document.addEventListener("pointermove", move);
+        document.addEventListener("pointerup", up);
+        document.addEventListener("pointercancel", up);
+      });
+    });
+  }
   if (!window.__mundoMenuBound) {
     window.__mundoMenuBound = true;
     document.addEventListener("click", (e) => {
-      if (state.menuOpen && !e.target.closest(".menu-wrap")) {
-        state.menuOpen = false; rerenderKeepScroll();
-      }
+      if (state.menuOpen && !e.target.closest(".menu-wrap")) closeDotsMenu();
     });
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
-      if (state.menuOpen) { state.menuOpen = false; rerenderKeepScroll(); }
+      if (state.menuOpen) closeDotsMenu();
       else if (state.modal) { state.modal = null; rerenderKeepScroll(); }
     });
   }
@@ -1503,6 +1578,16 @@ function bindPortal() {
   };
   document.querySelectorAll("[data-menu]").forEach((b) => b.onclick = async () => {
     const action = b.dataset.menu;
+    if (action === "theme") {
+      // Alterna o tema sem fechar a gaveta: o interruptor mostra o estado.
+      setDark(!isDark());
+      const sw = b.querySelector(".menu-switch");
+      if (sw) sw.classList.toggle("on", isDark());
+      const sub = b.querySelector("small");
+      if (sub) sub.textContent = isDark() ? "Ativado · grafite confortável" : "Desativado · grafite confortável";
+      toast(isDark() ? "Modo escuro suave ativado 🌙" : "Modo claro ativado ☀️");
+      return;
+    }
     state.menuOpen = false;
     if (action === "share") { rerenderKeepScroll(); shareApp(); return; }
     if (action === "copy") {
@@ -1510,11 +1595,6 @@ function bindPortal() {
       try { await navigator.clipboard.writeText(location.origin + "/"); toast("Link copiado! 🔗 " + location.origin); }
       catch (e) { toast(location.origin + "/"); }
       return;
-    }
-    if (action === "theme") {
-      setDark(!isDark());
-      toast(isDark() ? "Modo escuro suave ativado 🌙" : "Modo claro ativado ☀️");
-      rerenderKeepScroll(); return;
     }
     if (action === "creator") { goCreator(); return; }
     if (action === "install") {
