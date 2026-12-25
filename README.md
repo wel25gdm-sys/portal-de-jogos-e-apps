@@ -247,3 +247,26 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   lateral; selos compactos em no máximo duas linhas; botão
   Jogar/Abrir/Baixar inteiro com margem direita. Cache app.js?v=19 /
   service worker mundo-app-v19.
+
+## Ajuste 25/12/2026 (topo, carrossel, Explorar, Radar, Enviar direto)
+
+- Cabeçalho fixo ao rolar mais baixo: só barra fina de busca + Tudo/Jogos/
+  Apps; logo/nome ficam no topo parado. Carrossel de destaque com respiro
+  lateral e espiada limpa do próximo card; selos em até 2 linhas e botão
+  Jogar/Baixar inteiro sem corte (320/360/390px). Cache app.js?v=20 /
+  service worker mundo-app-v20.
+- Explorar mostra só categorias com projeto aprovado (sem "Em breve").
+  Categorias populares ficam só no Explorar, sem repetir na Vitrine
+  (Vitrine: destaques, Novidades, Em alta, Mais bem avaliados, Descobrir,
+  Radar de Vagas).
+- Radar de Vagas conta só destaque realmente ativo (aprovado, não pausado,
+  editorial ou patrocinado vigente; expirado/pausado libera a vaga), igual
+  na vitrine e no ADM.
+- Enviar direto, com ou sem conta de criador, em 3 passos (projeto;
+  imagens/preço/link; plano/contato), com aviso de link externo no
+  Jogar/Baixar e Pix de destaque com confirmação manual do ADM (sem
+  cobrança automática; preço "valor a combinar" até o Daniel definir).
+  Sem conta, o projeto nasce Pendente e o criador recebe um código de
+  associação (mostrado uma vez, guardado só como hash) para ligar o
+  projeto à conta depois na Área do criador. Anti-spam: limite por IP,
+  duplicado pendente recusado e campo armadilha.

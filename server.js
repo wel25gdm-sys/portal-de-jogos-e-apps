@@ -461,7 +461,7 @@ function recentStatsOf(id, now) {
   return { views, clicks };
 }
 function publicItem(it, now) {
-  const { contact, pixProof, ownerId, history, decision, everPublished, publishedVersion, ...pub } = it;
+  const { contact, pixProof, ownerId, history, decision, everPublished, publishedVersion, claimHash, claimSalt, ...pub } = it;
   const embed = videoEmbed(it.video);
   const publishedAt = publishedAtOf(it);
   const dev = devInfoOf(it);
@@ -1262,7 +1262,7 @@ const server = http.createServer(async (req, res) => {
     // Campos editáveis de um projeto (nunca status/destaque/Pix/testado).
     const projectFields = (b, user) => ({
       type: b.type === "app" ? "app" : "jogo",
-      name: clean(b.name, 80), creator: user.name,
+      name: clean(b.name, 80), creator: user ? user.name : clean(b.creator, 60),
       category: CATEGORIES.includes(b.category) ? b.category : "Outros",
       desc: clean(b.desc, 1200), cover: clean(b.cover, 500),
       gallery: Array.isArray(b.gallery) ? b.gallery.map((g) => clean(g, 500)).filter(isUrl).slice(0, 6) : [],
@@ -1273,9 +1273,11 @@ const server = http.createServer(async (req, res) => {
       plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
       version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || "1.0.0",
       video: clean(b.video, 500),
-      contact: clean(b.contact, 200) || user.email, pixProof: clean(b.pixProof, 500),
+      contact: clean(b.contact, 200) || (user ? user.email : ""), pixProof: clean(b.pixProof, 500),
     });
-    const projectError = (f) => {
+    const projectError = (f, user) => {
+      if (!user && (!f.creator || !f.contact))
+        return "Informe seu nome de criador e um contato (WhatsApp ou e-mail). É por ele que o Daniel fala com você sobre a aprovação e o Pix do destaque.";
       if (!f.name || !isUrl(f.link) || !isUrl(f.cover))
         return "Preencha nome, link do jogo/app e link da capa (endereços completos, começando com https://).";
       if (f.priceType === "pago" && !f.price) return "Informe o preço ou marque como Grátis.";
@@ -1324,7 +1326,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true });
       }
       const fields = projectFields(b, user);
-      const err = projectError(fields);
+      const err = projectError(fields, user);
       if (err) return sendJson(res, 400, { error: err });
       if (!fields.gallery.length) fields.gallery = [fields.cover];
       const wasApproved = current.status === "approved";
@@ -1350,24 +1352,73 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, backToPending: wasApproved, resubmitted: resubmitting, project: { ...it, stats: statsOf(it.id), featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
     }
 
-    if (p === "/api/submit" && req.method === "POST") {
+    // Associar projeto enviado sem conta: o código de associação (mostrado
+    // uma única vez no envio, guardado só como hash) liga o projeto à conta
+    // de criador logada. Sem o código, ninguém assume projeto alheio.
+    if (p === "/api/dev/claim" && req.method === "POST") {
       const user = currentDeveloper(req);
-      if (!user) return sendJson(res, 401, { error: "Crie sua conta gratuita ou faça login para enviar seu jogo ou aplicativo." });
+      if (!user) return sendJson(res, 401, { error: "Entre na Área do criador para associar o projeto." });
       const b = await readBody(req);
+      const code = clean(b.code, 30).toUpperCase();
+      const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+      const key = "claim:" + ip + ":" + user.id;
+      const tries = (loginTries.get(key) || []).filter((t) => Date.now() - t < 10 * 60 * 1000);
+      if (tries.length >= 10) return sendJson(res, 429, { error: "Muitas tentativas. Aguarde alguns minutos." });
+      const item = data.items.find((i) => i.ownerId === "guest" && i.claimHash && i.claimSalt &&
+        safeEqual(hashPass(code, i.claimSalt), i.claimHash));
+      if (!item) {
+        tries.push(Date.now()); loginTries.set(key, tries);
+        return sendJson(res, 404, { error: "Código não encontrado. Confira se copiou o código de associação inteiro." });
+      }
+      item.ownerId = user.id;
+      item.creator = user.name;
+      delete item.claimHash; delete item.claimSalt;
+      item.updatedAt = now.toISOString();
+      addHistory(item, "associado", "Projeto associado à sua conta de criador com o código de associação.", "desenvolvedor");
+      await save();
+      return sendJson(res, 200, { ok: true, id: item.id, name: item.name, status: item.status });
+    }
+
+    if (p === "/api/submit" && req.method === "POST") {
+      // Envio direto, com ou sem conta de criador (visitante/jogador nunca
+      // tem conta). Sem conta, o projeto nasce Pendente com dono "guest" e
+      // um código de associação para ligar à conta depois. Aprovação é
+      // sempre manual do ADM; destaque pago só após Pix confirmado por ele.
+      const user = currentDeveloper(req);
+      const b = await readBody(req);
+      if (clean(b.website, 100)) return sendJson(res, 400, { error: "Envio recusado. Tente de novo." });
+      const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+      const key = "submit:" + ip;
+      const tries = (loginTries.get(key) || []).filter((t) => Date.now() - t < 60 * 60 * 1000);
+      if (tries.length >= 5) return sendJson(res, 429, { error: "Você enviou muitos projetos seguidos. Aguarde um pouco e tente de novo." });
       const fields = projectFields(b, user);
-      const err = projectError(fields);
+      const err = projectError(fields, user);
       if (err) return sendJson(res, 400, { error: err });
+      const dup = data.items.some((i) => i.status === "pending" &&
+        String(i.link || "").toLowerCase() === fields.link.toLowerCase() &&
+        String(i.contact || "").toLowerCase() === fields.contact.toLowerCase());
+      if (dup) return sendJson(res, 409, { error: "Esse projeto já foi enviado e está aguardando aprovação. Não precisa enviar de novo." });
       if (!fields.gallery.length) fields.gallery = [fields.cover];
       const item = {
         id: "item-" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex"),
-        ...fields, ownerId: user.id,
+        ...fields, ownerId: user ? user.id : "guest",
         status: "pending", paused: false, featured: false, featuredUntil: null,
         sponsored: false, pixConfirmed: false, tested: false,
         decision: null, history: [], createdAt: now.toISOString(), updatedAt: now.toISOString(),
       };
-      addHistory(item, "enviado", `Projeto enviado para aprovação (versão ${item.version}).`, "desenvolvedor");
-      data.items.push(item); await save();
-      return sendJson(res, 200, { ok: true, id: item.id });
+      let claimCode = null;
+      if (!user) {
+        const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+        const pick = () => Array.from(crypto.randomBytes(4)).map((x) => alphabet[x % alphabet.length]).join("");
+        claimCode = `MP-${pick()}-${pick()}-${pick()}`;
+        item.claimSalt = crypto.randomBytes(16).toString("hex");
+        item.claimHash = hashPass(claimCode, item.claimSalt);
+      }
+      addHistory(item, "enviado", `Projeto enviado para aprovação (versão ${item.version}).`, user ? "desenvolvedor" : "criador sem conta");
+      data.items.push(item);
+      tries.push(Date.now()); loginTries.set(key, tries);
+      await save();
+      return sendJson(res, 200, { ok: true, id: item.id, claimCode });
     }
 
     if (p === "/api/track" && req.method === "POST") {
@@ -1569,8 +1620,9 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/admin/state" && req.method === "GET") {
         const items = allItems().map((i) => {
           const owner = data.users.find((u) => u.id === i.ownerId);
-          return { ...i, version: i.version || "1.0.0", history: (i.history || []).slice().reverse(), stats: statsOf(i.id), featuredActive: featuredActive(i, now), rating: ratingOf(i.id),
-            ownerName: owner ? owner.name : (i.ownerId === "admin" ? "Daniel (administrador)" : ""),
+          const { claimHash, claimSalt, ...rest } = i;
+          return { ...rest, version: i.version || "1.0.0", history: (i.history || []).slice().reverse(), stats: statsOf(i.id), featuredActive: featuredActive(i, now), rating: ratingOf(i.id),
+            ownerName: owner ? owner.name : (i.ownerId === "admin" ? "Daniel (administrador)" : i.ownerId === "guest" ? `${i.creator || "Criador"} (enviou sem conta)` : ""),
             ownerEmail: owner ? owner.email : "" };
         });
         const developers = data.users.map((u) => {

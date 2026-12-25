@@ -86,8 +86,8 @@ function badges(it) {
   b.push(it.priceType === "pago"
     ? `<span class="badge paid">${esc(it.price)}</span>`
     : `<span class="badge free">Grátis</span>`);
-  if (it.sponsored) b.push(`<span class="badge paid">Patrocinado</span>`);
-  else if (it.featured) b.push(`<span class="badge">Destaque</span>`);
+  if (it.sponsored && it.featuredActive) b.push(`<span class="badge paid">Patrocinado</span>`);
+  else if (it.featuredActive) b.push(`<span class="badge">Destaque</span>`);
   else if (it.isNew) b.push(`<span class="badge free">Novo</span>`);
   if (it.tested) b.push(`<span class="badge tested">Testado ✓</span>`);
   return `<div class="badges">${b.join("")}</div>`;
@@ -110,7 +110,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null };
+const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -281,7 +281,6 @@ function discoverySections(items, featured, sponsored) {
       ? "Visualizações e cliques reais, com os últimos 7 dias pesando mais."
       : "Visualizações e cliques reais dos projetos.", emAlta),
     sectionHtml("Mais bem avaliados", "Nota ponderada pela quantidade de avaliações: muitas notas boas valem mais que uma só.", bemAvaliados),
-    popularCatsSection(items),
     discoverSection(items),
   ].join("");
 }
@@ -296,8 +295,9 @@ function rowCard(it) {
   return `<div class="rowcard">
     <img class="ic" src="${esc(it.cover)}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
     <div class="tt" data-open="${it.id}"><b>${esc(it.name)}</b>
-      <span>${creatorLink(it)} · ${esc(it.category)} · ${ratingText(it)}</span>${badges(it)}</div>
+      <span>${creatorLink(it)} · ${esc(it.category)} · ${ratingText(it)}</span></div>
     <button class="btn small play-btn" data-play="${it.id}">${actionLabel(it)}</button>
+    ${badges(it)}
   </div>`;
 }
 // Avisos do criador (sino só dentro da Área do criador). Os avisos antigos do
@@ -514,7 +514,7 @@ function renderPortal() {
       ${!items.length ? `<section><div class="wrap"><div class="empty">Ainda não há ${state.filter === "apps" ? "aplicativos" : "itens"} por aqui.<br>Criadores podem enviar o seu na aba <b>Enviar</b>.</div></div></section>` : ""}
       <section><div class="wrap">
         <div class="radar"><b>Radar de Vagas de Destaque</b>
-          <p>${radar.livres} de ${radar.vagas} vagas livres para destacar seu jogo ou app na vitrine. Envie o seu e escolha Destaque de 7 ou 30 dias.</p>
+          <p>${radar.livres} de ${radar.vagas} vagas livres (${radar.ocupadas} em destaque agora) para destacar seu jogo ou app na vitrine. Envie o seu e escolha Destaque de 7 ou 30 dias.</p>
           <div class="bar"><i style="width:${radar.vagas ? Math.round(radar.ocupadas / radar.vagas * 100) : 0}%"></i></div>
         </div>
         <div class="cover-sig"><img src="/capa.png" alt="Capa do MUNDO APP">
@@ -523,14 +523,17 @@ function renderPortal() {
       </div></section>`;
     }
   } else if (state.view === "explorar") {
+    // Só categorias com projeto aprovado aparecem (nada de "Em breve").
+    // Categorias populares ficam só aqui no Explorar, sem repetir na Vitrine.
     const byCat = state.data.categories.map((c) => ({
       c, n: state.data.items.filter((i) => i.category === c).length,
-    }));
-    main = `${popularCatsSection(items)}
+    })).filter(({ n }) => n > 0);
+    main = `${popularCatsSection(state.data.items)}
       <section><div class="wrap"><h2 class="sec">Explorar categorias</h2>
-      <div class="catgrid">${byCat.map(({ c, n }) =>
-        `<button data-cat="${esc(c)}">${esc(c)}<span>${n ? n + (n === 1 ? " item" : " itens") : "Em breve"}</span></button>`).join("")}
-      </div></div></section>
+      ${byCat.length ? `<div class="catgrid">${byCat.map(({ c, n }) =>
+        `<button data-cat="${esc(c)}">${esc(c)}<span>${n} ${n === 1 ? "item" : "itens"}</span></button>`).join("")}
+      </div>` : `<div class="empty">Ainda não há categorias com projetos publicados.</div>`}
+      </div></section>
       <section><div class="wrap"><h2 class="sec">Tudo no MUNDO APP</h2>
       ${items.length ? `<div class="grid">${items.map((it) => `
         <div class="gcard" data-open="${it.id}"><img src="${esc(it.cover)}" alt="" loading="lazy" onerror="this.src='/capa.png'">
@@ -611,6 +614,16 @@ function renderConta() {
           <button class="btn small ghost" id="profile-share-mine">Compartilhar</button>
         </div>
         ${state.profileFormOpen && state.myProfile ? profileFormHtml("profile-form", state.myProfile, "profile-err") : ""}
+      </div>
+      <div class="disc-card" style="margin-bottom:18px">
+        <b>🔗 Associar projeto enviado sem conta</b>
+        <p>Enviou um projeto antes de criar a conta? Cole o <b>código de associação</b> que apareceu no envio e ele passa a ser seu aqui na Área do criador.</p>
+        <div id="claim-err"></div>
+        <form id="claim-form" style="display:flex;gap:8px;flex-wrap:wrap">
+          <input class="in" name="code" maxlength="30" placeholder="Ex.: MP-XXXX-XXXX-XXXX" autocomplete="off"
+            value="${esc(state.pendingClaimCode || "")}" style="flex:1;min-width:200px;text-transform:uppercase">
+          <button class="btn" type="submit" style="padding:13px 22px">Associar</button>
+        </form>
       </div>
       <h2 class="sec">Resumo dos meus projetos</h2>
       <div class="stats">
@@ -721,13 +734,19 @@ async function loadMyProjects() {
 }
 
 function renderEnviar() {
-  if (!state.user) {
+  // Envio direto: dá para enviar sem conta e associar depois com o código
+  // de associação (conta é só de criador; visitante nunca precisa de login).
+  if (state.submittedClaim) {
+    const c = state.submittedClaim;
     return `<section><div class="wrap">
-      <h2 class="sec">Enviar jogo ou aplicativo</h2>
-      <div class="empty">Enviar projeto é só para <b>criadores</b>, com conta gratuita.<br>
-      Assim você acompanha a aprovação e gerencia só os seus projetos. Visitante não precisa de conta para jogar.</div>
-      <button class="btn" id="go-register" style="width:100%;padding:15px;margin-top:16px">Criar conta de criador grátis</button>
-      <button class="btn ghost" id="go-login" style="width:100%;padding:15px;margin-top:10px">Área do criador</button>
+      <h2 class="sec">Projeto enviado! 🎉</h2>
+      <div class="ok-note"><b>${esc(c.name)}</b> entrou como <b>Pendente</b> e aparece na vitrine depois da aprovação manual do Daniel.</div>
+      <p style="color:var(--mut);line-height:1.55">Guarde seu <b>código de associação</b>: ele aparece só agora. Depois, crie sua conta gratuita de criador (ou entre na Área do criador) e use o código para o projeto ficar ligado à sua conta, acompanhar a aprovação e gerenciar só os seus projetos. Não compartilhe o código com ninguém.</p>
+      <div class="code-box" id="claim-code">${esc(c.code)}</div>
+      <button class="btn ghost" id="copy-claim" style="width:100%;padding:14px;margin-bottom:10px">Copiar código de associação</button>
+      <button class="btn" id="go-register" style="width:100%;padding:15px">Criar conta de criador grátis</button>
+      <button class="btn ghost" id="go-login" style="width:100%;padding:15px;margin-top:10px">Já tenho conta — Área do criador</button>
+      <button class="btn gray" id="send-another" style="width:100%;padding:14px;margin-top:10px">Enviar outro projeto</button>
     </div></section>`;
   }
   return renderProjectForm(state.editing);
@@ -746,22 +765,28 @@ function renderProjectForm(it) {
         : it.status === "changes_requested" || it.status === "rejected"
           ? "Corrija o que o Daniel apontou abaixo e toque em <b>Corrigir e reenviar</b>: o projeto volta para <b>Pendente</b> e passa por nova análise."
           : "Salve as correções. O projeto continua aguardando a análise do Daniel.")
-      : "Preencha e envie. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação do Daniel."} Contato e comprovante ficam só no painel dele, nunca públicos.</p>
+      : state.user
+        ? "Preencha e envie. Seu item entra como <b>Pendente</b> e aparece na vitrine depois da aprovação manual do Daniel."
+        : "Envie direto, sem conta. Seu item entra como <b>Pendente</b> para aprovação manual do Daniel e você recebe um <b>código de associação</b> para ligar o projeto à sua conta de criador depois. Já tem conta? <button type=\"button\" class=\"creator-access\" id=\"go-login\">Entrar na Área do criador</button>"} Contato e comprovante ficam só no painel dele, nunca públicos.</p>
     ${it && it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
       ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}" style="margin-bottom:16px"><b>${it.status === "rejected" ? "Motivo da recusa" : "O que o Daniel pediu para corrigir"}:</b><br>${esc(it.decision.reason)}</div>` : ""}
     <div id="send-err"></div>
     <form id="send-form" data-edit-id="${it ? esc(it.id) : ""}" data-type="${type}" data-price="${priceType}" data-plan="${plan}">
+      <div class="hp-field" aria-hidden="true"><label>Não preencha<input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <fieldset class="form-sec"><legend>1 · Seu projeto</legend>
       <div class="field"><label class="lb">O que você está enviando?</label>
         <div class="seg" style="margin:0">
           <button type="button" data-type="jogo" class="${type === "jogo" ? "on" : ""}">${ICONS.pad} Jogo</button>
           <button type="button" data-type="app" class="${type === "app" ? "on" : ""}">${ICONS.phone} Aplicativo</button>
         </div></div>
       <div class="field"><label class="lb">Nome *</label><input class="in" name="name" required maxlength="80" placeholder="Nome do jogo ou app" value="${esc(v.name || "")}"></div>
-      <div class="field"><label class="lb">Criador (sua conta)</label><input class="in" name="creator" maxlength="60" value="${esc(state.user.name)}" readonly></div>
+      <div class="field"><label class="lb">${state.user ? "Criador (sua conta)" : "Seu nome de criador/estúdio *"}</label><input class="in" name="creator" maxlength="60" ${state.user ? `value="${esc(state.user.name)}" readonly` : `required placeholder="Nome que aparece no projeto"`}></div>
       <div class="field"><label class="lb">Categoria</label>
         <select class="in" name="category">${state.data.categories.map((c) => `<option${sel(c, v.category)}>${esc(c)}</option>`).join("")}</select></div>
       <div class="field"><label class="lb">Versão</label><input class="in" name="version" maxlength="20" placeholder="Ex.: 1.0.0" value="${esc(v.version || "1.0.0")}"></div>
       <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200" placeholder="Conte o que é, como joga/usa, o que tem de legal...">${esc(v.desc || "")}</textarea></div>
+      </fieldset>
+      <fieldset class="form-sec"><legend>2 · Imagens, preço e link</legend>
       <div class="field"><label class="lb">Link da capa (imagem) *</label><input class="in" name="cover" required inputmode="url" placeholder="https://.../capa.jpg" value="${esc(v.cover || "")}"></div>
       <div class="field"><label class="lb">Galeria <small>(links de imagens, um por linha — opcional)</small></label>
         <textarea class="in" name="gallery" placeholder="https://.../foto1.jpg&#10;https://.../foto2.jpg">${esc((v.gallery || []).join("\n"))}</textarea></div>
@@ -773,11 +798,14 @@ function renderProjectForm(it) {
         </div></div>
       <div class="field ${priceType === "pago" ? "" : "hidden"}" id="price-field"><label class="lb">Preço (R$)</label><input class="in" name="price" inputmode="decimal" placeholder="Ex.: 9,90" value="${esc(v.price || "")}"></div>
       <div class="field"><label class="lb">Link do jogo/app *</label><input class="in" name="link" required inputmode="url" placeholder="https://..." value="${esc(v.link || "")}"></div>
+      <div class="note" style="margin-bottom:16px">⚠️ O botão <b>Jogar/Baixar</b> abre esse endereço <b>fora do MUNDO APP</b> (link externo), e o visitante é avisado antes de sair. Confira se o link abre o seu jogo/app de verdade.</div>
       <div class="field"><label class="lb">Tipo de link</label>
         <select class="in" name="linkType"><option value="web"${sel("web", v.linkType)}>Web (abre no navegador)</option><option value="apk"${sel("apk", v.linkType)}>APK (baixar Android)</option><option value="externo"${sel("externo", v.linkType)}>Externo (loja/site)</option></select></div>
       <div class="field"><label class="lb">Orientação</label>
         <select class="in" name="orientation"><option${sel("Em pé", v.orientation)}>Em pé</option><option${sel("Deitado", v.orientation)}>Deitado</option><option${sel("Deitado ou em pé", v.orientation)}>Deitado ou em pé</option></select></div>
       <div class="field"><label class="lb">Requisitos <small>(opcional)</small></label><input class="in" name="requirements" maxlength="200" placeholder="Ex.: Android 8+, internet" value="${esc(v.requirements || "")}"></div>
+      </fieldset>
+      <fieldset class="form-sec"><legend>3 · Plano e contato</legend>
       <div class="field"><label class="lb">Plano de divulgação</label>
         <div class="planos">
           <div class="plano ${plan === "base" ? "on" : ""}" data-plan="base"><div><b>Base</b><p>Entra na vitrine após aprovação.</p></div><span class="pr">Grátis</span></div>
@@ -786,11 +814,12 @@ function renderProjectForm(it) {
         </div></div>
       <div class="field ${plan === "base" ? "hidden" : ""}" id="pix-box">
         <div class="note">${s.pixKey
-          ? `Para o destaque, faça o Pix para a chave <b>${esc(s.pixKey)}</b> e cole abaixo o link/ID do comprovante. O destaque só entra depois que o Daniel confirmar o recebimento.`
-          : "Para o destaque, o Daniel confirma o valor e a chave Pix com você pelo contato abaixo. O destaque só entra depois da confirmação do pagamento."}</div>
+          ? `Destaque pago é no <b>Pix</b>, sem cobrança automática: faça o Pix para a chave <b>${esc(s.pixKey)}</b> e cole abaixo o link/ID do comprovante. O destaque só entra depois que o Daniel <b>confirmar manualmente</b> o recebimento.`
+          : "Destaque pago é no <b>Pix</b>, sem cobrança automática: o Daniel confirma o valor e a chave Pix com você pelo contato abaixo. O destaque só entra depois da <b>confirmação manual</b> do pagamento."}</div>
       </div>
-      <div class="field"><label class="lb">Seu contato <small>(WhatsApp ou e-mail — só o Daniel vê)</small></label><input class="in" name="contact" maxlength="200" value="${esc(v.contact || state.user.email)}"></div>
+      <div class="field"><label class="lb">Seu contato ${state.user ? "" : "*"} <small>(WhatsApp ou e-mail — só o Daniel vê${state.user ? "" : "; é por ele que ele fala com você sobre aprovação e Pix"})</small></label><input class="in" name="contact" maxlength="200" ${state.user ? "" : "required"} value="${esc(v.contact || (state.user ? state.user.email : ""))}"></div>
       <div class="field"><label class="lb">Comprovante/link do Pix <small>(se escolheu destaque — só o Daniel vê)</small></label><input class="in" name="pixProof" maxlength="500" value="${esc(v.pixProof || "")}"></div>
+      </fieldset>
       <button class="btn" style="width:100%;padding:16px;font-size:16.5px" type="submit">${it ? (it.status === "changes_requested" || it.status === "rejected" ? "Corrigir e reenviar para análise" : "Salvar alterações") : "Enviar para aprovação"}</button>
       ${it ? `<button class="btn gray" type="button" id="cancel-edit" style="width:100%;padding:14px;margin-top:10px">Cancelar e voltar para minha área</button>` : ""}
     </form>
@@ -1023,7 +1052,9 @@ function bindPortal() {
       state.user = r.user;
       await afterAuth();
       if (r.recoveryCode) state.recoveryCode = r.recoveryCode;
-      toast(mode === "register" ? "Conta criada! Bem-vindo ao MUNDO APP." : "Bem-vindo de volta!");
+      toast(state.pendingClaimCode
+        ? "Conta pronta! Agora associe seu projeto com o código aqui na Área do criador."
+        : mode === "register" ? "Conta criada! Bem-vindo ao MUNDO APP." : "Bem-vindo de volta!");
       window.scrollTo(0, 0); renderPortal();
     } catch (err) {
       $("#auth-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
@@ -1036,6 +1067,28 @@ function bindPortal() {
   };
   const codeSaved = $("#code-saved");
   if (codeSaved) codeSaved.onclick = () => { state.recoveryCode = null; state.view = "conta"; renderPortal(); };
+  const copyClaim = $("#copy-claim");
+  if (copyClaim) copyClaim.onclick = async () => {
+    const code = state.submittedClaim ? state.submittedClaim.code : "";
+    try { await navigator.clipboard.writeText(code); toast("Código copiado! Guarde num lugar seguro."); }
+    catch (e) { toast(code); }
+  };
+  const sendAnother = $("#send-another");
+  if (sendAnother) sendAnother.onclick = () => { state.submittedClaim = null; window.scrollTo(0, 0); renderPortal(); };
+  const claimForm = $("#claim-form");
+  if (claimForm) claimForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const code = String(new FormData(claimForm).get("code") || "").trim().toUpperCase();
+    try {
+      const r = await api("/api/dev/claim", { method: "POST", body: JSON.stringify({ code }) });
+      state.pendingClaimCode = "";
+      await loadMyProjects().catch(() => {});
+      toast(`"${r.name}" associado à sua conta! Ele está em Meus projetos.`);
+      renderPortal();
+    } catch (err) {
+      $("#claim-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
+    }
+  };
   const newProj = $("#new-project");
   if (newProj) newProj.onclick = () => { state.editing = null; state.view = "enviar"; window.scrollTo(0, 0); renderPortal(); };
   const logoutDev = $("#logout-dev");
@@ -1339,13 +1392,20 @@ function bindPortal() {
         gallery: String(fd.get("gallery") || "").split(/\n+/).map((s) => s.trim()).filter(Boolean),
         price: fd.get("price"), link: fd.get("link"), linkType: fd.get("linkType"),
         orientation: fd.get("orientation"), requirements: fd.get("requirements"),
-        contact: fd.get("contact"), pixProof: fd.get("pixProof"),
+        contact: fd.get("contact"), pixProof: fd.get("pixProof"), website: fd.get("website"),
       };
       try {
         const editId = sf.dataset.editId;
         const r = await api(editId ? "/api/dev/project/update" : "/api/submit",
           { method: "POST", body: JSON.stringify(editId ? { ...payload, id: editId } : payload) });
         state.editing = null;
+        if (!editId && r.claimCode) {
+          // Envio sem conta: mostra o código de associação uma única vez.
+          state.submittedClaim = { code: r.claimCode, name: payload.name };
+          state.pendingClaimCode = r.claimCode;
+          window.scrollTo(0, 0); renderPortal();
+          return;
+        }
         await loadMyProjects().catch(() => {});
         await loadCatalog().catch(() => {});
         state.view = "conta";
