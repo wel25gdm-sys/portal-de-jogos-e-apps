@@ -28,17 +28,103 @@ function deviceId() {
 
 // Instalação (prompt real quando o navegador oferece)
 let installPrompt = null;
-window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; });
+let appInstalled = false;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault(); installPrompt = e;
+  if (typeof state !== "undefined" && state.data && !IS_ADM) rerenderKeepScroll();
+});
+window.addEventListener("appinstalled", () => {
+  appInstalled = true; installPrompt = null;
+  toast("MUNDO APP instalado! 🎉 Abra pelo ícone na tela inicial.");
+  if (typeof state !== "undefined" && state.data && !IS_ADM) rerenderKeepScroll();
+});
+function isStandalone() {
+  return appInstalled ||
+    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+    window.navigator.standalone === true;
+}
+function isIOS() {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent || "") ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
 async function tryInstall(fallbackMsg) {
   if (installPrompt) {
     installPrompt.prompt();
     const choice = await installPrompt.userChoice.catch(() => null);
-    if (choice && choice.outcome === "accepted") { installPrompt = null; return; }
+    if (choice && choice.outcome === "accepted") { installPrompt = null; return true; }
+    return false;
   }
-  toast(fallbackMsg);
+  if (fallbackMsg) toast(fallbackMsg);
+  return false;
 }
+let swRegistration = null;
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  navigator.serviceWorker.register("/sw.js")
+    .then((reg) => { swRegistration = reg; })
+    .catch(() => {});
+}
+// Modo escuro suave salvo no aparelho (aplicado cedo no index.html).
+function isDark() { return document.documentElement.getAttribute("data-theme") === "dark"; }
+function setDark(on) {
+  if (on) document.documentElement.setAttribute("data-theme", "dark");
+  else document.documentElement.removeAttribute("data-theme");
+  try { localStorage.setItem("mundo_theme", on ? "dark" : "light"); } catch (e) {}
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", on ? "#23272f" : "#0b5ed7");
+}
+// Push: só PWA instalado + permissão. Visitante recebe novidades públicas;
+// criador logado, só avisos dos próprios projetos (separação no servidor).
+function pushSupported() {
+  return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+function urlBase64ToUint8Array(base64) {
+  const padding = "=".repeat((4 - base64.length % 4) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+async function currentPushSubscription() {
+  if (!pushSupported()) return null;
+  const reg = swRegistration || await navigator.serviceWorker.ready.catch(() => null);
+  if (!reg) return null;
+  swRegistration = reg;
+  return reg.pushManager.getSubscription().catch(() => null);
+}
+async function syncPushSubscription() {
+  // Revincula a assinatura existente à sessão atual (login/logout/troca).
+  const sub = await currentPushSubscription();
+  if (!sub) return null;
+  const r = await api("/api/push/subscribe", { method: "POST",
+    body: JSON.stringify({ subscription: sub.toJSON(), standalone: isStandalone() }) });
+  return r.audience;
+}
+async function enablePush() {
+  if (!isStandalone()) throw new Error("Instale o MUNDO APP na tela inicial primeiro: as notificações são só para o app instalado.");
+  if (!pushSupported()) throw new Error("Este navegador não suporta notificações do MUNDO APP.");
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted")
+    throw new Error("Permissão negada. Para liberar depois: ajustes do celular → notificações do MUNDO APP.");
+  const cfg = await api("/api/push/config");
+  if (!cfg.publicKey) throw new Error("Notificações ainda não estão prontas no servidor. Tente de novo mais tarde.");
+  const reg = swRegistration || await navigator.serviceWorker.ready;
+  swRegistration = reg;
+  let sub = await reg.pushManager.getSubscription().catch(() => null);
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(cfg.publicKey),
+    });
+  }
+  const r = await api("/api/push/subscribe", { method: "POST",
+    body: JSON.stringify({ subscription: sub.toJSON(), standalone: true }) });
+  return r.audience;
+}
+async function disablePush() {
+  const sub = await currentPushSubscription();
+  if (sub) {
+    await api("/api/push/unsubscribe", { method: "POST",
+      body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  }
 }
 
 const ICONS = {
@@ -110,7 +196,8 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, creatorTab: "projetos", performance: null, featuredFor: null, replyFor: null };
+const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, creatorTab: "projetos", performance: null, featuredFor: null, replyFor: null,
+  menuOpen: false, modal: null, appReviews: null, appReviewStars: 0, pushOn: null };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -509,6 +596,143 @@ function bindProfilePreview(form) {
     if (bioEl) bioEl.textContent = String(fd.get("bio") || "").trim() || "Sua apresentação aparece aqui.";
   });
 }
+
+/* ===== Menu ⋮ do topo (compartilhar, instalar, tema, avaliar, avisos) ===== */
+function pushMenuLabel() {
+  if (!isStandalone()) return ["Ativar notificações", "Instale o app para receber avisos"];
+  if (!pushSupported()) return ["Notificações", "Não suportado neste navegador"];
+  if (Notification.permission === "denied") return ["Notificações bloqueadas", "Libere nos ajustes do celular"];
+  if (state.pushOn) return ["Notificações ativadas ✓", state.user
+    ? "Avisos dos seus projetos" : "Novidades públicas do catálogo"];
+  return ["Ativar notificações", state.user
+    ? "Avisos dos seus projetos" : "Novidades de jogos e apps"];
+}
+function dotsMenuHtml() {
+  const inCreatorArea = state.view === "enviar" || state.view === "conta";
+  const [pushLabel, pushSub] = pushMenuLabel();
+  const item = (action, icon, label, sub) =>
+    `<button type="button" role="menuitem" data-menu="${action}"><span class="mi" aria-hidden="true">${icon}</span><span>${label}${sub ? `<small>${sub}</small>` : ""}</span></button>`;
+  return `<div class="menu-wrap">
+    <button type="button" class="dots-btn" id="dots-btn" aria-label="Abrir menu do MUNDO APP"
+      aria-haspopup="menu" aria-expanded="${state.menuOpen ? "true" : "false"}">⋮${state.user && state.unread ? `<span class="dots-badge">${state.unread > 99 ? "99+" : state.unread}</span>` : ""}</button>
+    ${state.menuOpen ? `<div class="dots-menu" role="menu" id="dots-menu">
+      ${item("share", "↗️", "Compartilhar MUNDO APP", "Enviar para amigos e família")}
+      ${item("copy", "🔗", "Copiar link do MUNDO APP", esc(location.origin))}
+      ${isStandalone() ? "" : item("install", "📲", "Instalar aplicativo", isIOS() ? "Adicionar à Tela de Início" : "Um toque, direto no celular")}
+      ${item("theme", isDark() ? "☀️" : "🌙", isDark() ? "Modo claro" : "Modo escuro suave", isDark() ? "Voltar ao tema claro" : "Grafite confortável para os olhos")}
+      ${item("rate", "⭐", "Avaliar o app", "Sua nota entra após aprovação do Daniel")}
+      ${item("push", "🔔", pushLabel, pushSub)}
+      ${inCreatorArea ? "" : item("creator", "🛠️", "Sou criador", state.user ? "Meus projetos, status e destaque" : "Cadastrar conta e enviar jogo ou app")}
+      ${item("rules", "📋", "Regras e links externos", "Envio, aprovação, Pix e links de fora")}
+    </div>` : ""}
+  </div>`;
+}
+function sheetHtml(title, body) {
+  return `<div class="sheet-overlay" id="modal-overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+    <button class="sheet-close" id="modal-close" aria-label="Fechar">✕</button>
+    <h2>${title}</h2>${body}</div></div>`;
+}
+function renderModal() {
+  if (!state.modal) return "";
+  if (state.modal === "rules") {
+    return sheetHtml("Regras e links externos", `
+      <ul class="rules-list">
+        <li><b>Enviar jogo ou app:</b> só com conta de criador, pelo menu <b>Sou criador</b>. Todo envio entra <b>Pendente</b> e só aparece na vitrine depois da <b>aprovação manual do Daniel</b> no painel ADM.</li>
+        <li><b>Destaque 7 ou 30 dias:</b> pago via <b>Pix manual</b>, sem cobrança automática. O destaque só entra depois que o Daniel confirmar o recebimento.</li>
+        <li><b>Links externos:</b> ao tocar em <b>Jogar, Abrir ou Baixar</b>, você sai do MUNDO APP e abre o endereço do criador do projeto, fora da loja. O MUNDO APP avisa antes de abrir.</li>
+        <li><b>Avaliações:</b> notas de projetos e do próprio MUNDO APP podem ser moderadas. Avaliação do app só aparece para o público após aprovação do Daniel.</li>
+        <li><b>Visitante não tem conta:</b> navegar, buscar e jogar não pede cadastro nem biblioteca. Conta é só para quem cria.</li>
+      </ul>
+      <button class="btn" id="modal-ok">Entendi</button>`);
+  }
+  if (state.modal === "install") {
+    return sheetHtml("Instalar o MUNDO APP 📲", isIOS() ? `
+      <p>No iPhone é rapidinho:</p>
+      <ul class="rules-list">
+        <li>Toque no botão <b>Compartilhar</b> do Safari (quadrado com seta para cima).</li>
+        <li>Escolha <b>Adicionar à Tela de Início</b>.</li>
+        <li>Toque em <b>Adicionar</b>. Pronto: o MUNDO APP vira um ícone no celular.</li>
+      </ul>
+      <p>Instalado, você também pode ativar as notificações de novidades.</p>`
+      : `
+      <p>Toque no botão abaixo para instalar com um toque. Se o celular não oferecer a instalação agora, use o menu do navegador: <b>três pontinhos → Instalar aplicativo</b> (ou <b>Adicionar à tela inicial</b>).</p>
+      <button class="btn" id="modal-install">Instalar agora</button>`);
+  }
+  if (state.modal === "push") {
+    const standalone = isStandalone();
+    const supported = pushSupported();
+    const denied = supported && Notification.permission === "denied";
+    const who = state.user
+      ? "Como você está logado como criador, recebe só avisos privados dos <b>seus projetos</b>: aprovado, pausado, nova avaliação/comentário e destaque ativado ou perto de vencer."
+      : "Como visitante, você recebe só <b>novidades públicas</b>: jogo ou app novo aprovado e novo destaque. Nada de avisos internos.";
+    return sheetHtml("Notificações do MUNDO APP 🔔", `
+      <p>${who}</p>
+      ${!standalone ? `<div class="note">As notificações funcionam só com o <b>app instalado</b> na tela inicial e com a sua permissão no celular. Instale primeiro, abra pelo ícone e volte aqui.</div>
+        <button class="btn" id="modal-go-install">Instalar aplicativo</button>`
+      : !supported ? `<div class="note">Este navegador não suporta notificações do MUNDO APP. No iPhone, abra pelo ícone instalado na Tela de Início.</div>`
+      : denied ? `<div class="note">As notificações estão <b>bloqueadas</b> para o MUNDO APP neste celular. Para liberar: ajustes do celular → notificações → MUNDO APP → permitir. Depois volte aqui.</div>`
+      : state.pushOn ? `<div class="ok-note">Notificações <b>ativadas</b> neste aparelho ✓<br>A entrega depende da permissão e do suporte do celular — não é garantida em 100% dos aparelhos.</div>
+        <button class="btn gray" id="modal-push-off">Desativar notificações</button>`
+      : `<p>É opcional e você pode desativar quando quiser, aqui mesmo no menu.</p>
+        <button class="btn" id="modal-push-on">Ativar notificações</button>`}
+      <div id="push-err" style="margin-top:12px"></div>`);
+  }
+  if (state.modal === "rate") {
+    const data = state.appReviews;
+    const rating = (data && data.rating) || { avg: null, count: 0 };
+    const mine = data && data.myReview;
+    const statusText = mine ? ({
+      pending: "⏳ Sua avaliação está <b>Pendente</b>: aparece para o público assim que o Daniel aprovar.",
+      approved: "✅ Sua avaliação foi aprovada e já aparece para o público.",
+      rejected: "Sua avaliação não foi aprovada pelo Daniel. Você pode editar e enviar de novo.",
+      hidden: "Sua avaliação está oculta pela moderação. Edite o texto para enviar de novo.",
+    }[mine.status] || "") : "";
+    return sheetHtml("Avaliar o MUNDO APP ⭐", `
+      <p>${rating.count
+        ? `Nota de quem já avaliou: <b>${String(rating.avg).replace(".", ",")} de 5</b> (${rating.count} ${rating.count === 1 ? "avaliação aprovada" : "avaliações aprovadas"}).`
+        : "Ainda não há avaliações aprovadas do app. A sua pode ser a primeira!"}</p>
+      <div id="app-review-err"></div>
+      ${statusText ? `<div class="note" style="margin-bottom:14px">${statusText}</div>` : ""}
+      <form id="app-review-form">
+        <div class="stars" role="radiogroup" aria-label="Sua nota de 1 a 5 estrelas">
+          ${[1, 2, 3, 4, 5].map((n) =>
+            `<button type="button" data-app-star="${n}" class="${state.appReviewStars >= n ? "on" : ""}" aria-label="${n} estrela${n > 1 ? "s" : ""}">★</button>`).join("")}
+          <b id="app-stars-label">${state.appReviewStars ? state.appReviewStars + " de 5" : "Toque nas estrelas"}</b>
+        </div>
+        ${state.user ? "" : `<div class="field"><label class="lb">Seu nome <small>(opcional)</small></label>
+          <input class="in" name="name" maxlength="40" placeholder="Como quer aparecer" value="${esc(mine && mine.name !== "Visitante do MUNDO APP" ? mine.name : "")}"></div>`}
+        <div class="field"><label class="lb">Comentário curto <small>(opcional)</small></label>
+          <textarea class="in" name="comment" maxlength="400" placeholder="O que você achou do MUNDO APP?">${esc(mine ? mine.comment : "")}</textarea></div>
+        <button class="btn" type="submit" style="margin-top:0">${mine ? "Salvar avaliação" : "Enviar avaliação"}</button>
+        <p>Sua avaliação entra <b>Pendente</b> e só aparece para o público depois da aprovação manual do Daniel. Uma por aparelho; editar volta para análise.</p>
+      </form>
+      ${mine ? `<button class="btn gray" id="app-review-delete">Excluir minha avaliação</button>` : ""}
+      <h3 style="margin:20px 0 12px;font-size:16px">Avaliações aprovadas</h3>
+      ${data && data.reviews && data.reviews.length
+        ? data.reviews.map((r) => `<article class="app-review">
+            <b>${esc(r.name)}</b> ${starsRow(r.stars)}
+            ${r.comment ? `<p>${esc(r.comment)}</p>` : ""}
+            <small>${fmtDate(r.createdAt)}${r.edited ? " · editada" : ""}</small>
+          </article>`).join("")
+        : `<div class="empty">Nenhuma avaliação aprovada ainda.</div>`}`);
+  }
+  return "";
+}
+async function loadAppReviews() {
+  const r = await api("/api/app-reviews?device=" + encodeURIComponent(deviceId()));
+  state.appReviews = r;
+  state.appReviewStars = r.myReview ? r.myReview.stars : 0;
+  return r;
+}
+async function refreshPushState() {
+  if (!pushSupported() || !isStandalone() || Notification.permission !== "granted") {
+    state.pushOn = false; return false;
+  }
+  const sub = await currentPushSubscription().catch(() => null);
+  state.pushOn = !!sub;
+  return state.pushOn;
+}
+
 function renderPortal() {
   const app = $("#app");
   const items = visibleItems();
@@ -536,15 +760,9 @@ function renderPortal() {
             </div>
             ${rowCard(it)}
           </div>`).join("")}</div></section>` : ""}
-      ${sponsored.length ? `<section><div class="wrap"><h2 class="sec">Patrocinados</h2>
-        <div class="list">${sponsored.map(rowCard).join("")}</div></div></section>` : ""}
       ${discoverySections(items, featured, sponsored)}
       ${!items.length ? `<section><div class="wrap"><div class="empty">Ainda não há ${state.filter === "apps" ? "aplicativos" : "itens"} por aqui.<br>Criadores podem enviar o seu na aba <b>Enviar</b>.</div></div></section>` : ""}
-      <section><div class="wrap">
-        <div class="cover-sig"><img src="/capa.png" alt="Capa do MUNDO APP">
-          <p><b>Descubra. Jogue. Explore.</b> Um universo de jogos e aplicativos para você se divertir! · MUNDO APP, criado por Daniel</p>
-</div>
-      </div></section>`;
+`;
     }
   } else if (state.view === "explorar") {
     // Só categorias com projeto aprovado aparecem (nada de "Em breve") e
@@ -573,7 +791,7 @@ function renderPortal() {
   <header class="top"><div class="wrap">
     <div class="brand"><h1><img src="/logo-mundo-app.png?v=4" alt="MUNDO APP"></h1>
       <div class="brand-text"><b>MUNDO APP</b><span>Descubra. Jogue. Explore. · por Daniel</span></div>
-      ${state.view === "enviar" || state.view === "conta" ? "" : `<button type="button" class="sou-criador" id="creator-access">Sou criador${state.user && state.unread ? ` (${state.unread})` : ""}</button>`}
+      ${dotsMenuHtml()}
     </div>
   </div></header>
   <div class="sticky-tools"><div class="wrap">${headerTools}</div></div>
@@ -589,7 +807,8 @@ function renderPortal() {
   </nav>
   ${state.devProfile ? renderDevProfile(state.devProfile) : state.devUnavailable ? renderDevUnavailable() : ""}
   ${state.detail ? renderDetail(state.detail) : state.detailUnavailable ? renderUnavailable() : ""}
-  ${state.notifOpen && state.user ? renderNotifCenter() : ""}`;
+  ${state.notifOpen && state.user ? renderNotifCenter() : ""}
+  ${renderModal()}`;
   bindPortal();
 }
 
@@ -1236,19 +1455,178 @@ function rerenderKeepScroll() {
   window.scrollTo(0, y);
 }
 async function afterAuth() {
+  // Assinatura push existente passa a ser do criador que acabou de entrar.
+  if (isStandalone()) syncPushSubscription().then(() => refreshPushState()).catch(() => {});
   if (state.user && state.user.notificationPreferences) state.notifPrefs = state.user.notificationPreferences;
   if (state.user && typeof state.user.unreadNotifications === "number") state.unread = state.user.unreadNotifications;
   await loadMyProjects().catch(() => {});
   await loadNotifications().catch(() => {});
 }
 function bindPortal() {
-  const creatorAccess = $("#creator-access");
-  if (creatorAccess) creatorAccess.onclick = async () => {
+  const goCreator = async () => {
+    state.menuOpen = false; state.modal = null;
     state.view = state.user ? "conta" : "enviar"; state.detail = null; state.devProfile = null; state.devUnavailable = false;
     if (location.pathname !== "/") history.pushState({}, "", "/");
     window.scrollTo(0, 0);
     if (state.user) { try { await loadMyProjects(); await loadNotifications(); } catch (e) {} }
     renderPortal();
+  };
+  const dotsBtn = $("#dots-btn");
+  if (dotsBtn) dotsBtn.onclick = async (e) => {
+    e.stopPropagation();
+    state.menuOpen = !state.menuOpen;
+    if (state.menuOpen) await refreshPushState().catch(() => {});
+    rerenderKeepScroll();
+  };
+  if (!window.__mundoMenuBound) {
+    window.__mundoMenuBound = true;
+    document.addEventListener("click", (e) => {
+      if (state.menuOpen && !e.target.closest(".menu-wrap")) {
+        state.menuOpen = false; rerenderKeepScroll();
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (state.menuOpen) { state.menuOpen = false; rerenderKeepScroll(); }
+      else if (state.modal) { state.modal = null; rerenderKeepScroll(); }
+    });
+  }
+  const shareApp = async () => {
+    const link = location.origin + "/";
+    const text = "MUNDO APP — Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.";
+    if (navigator.share) {
+      try { await navigator.share({ title: "MUNDO APP", text, url: link }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    try { await navigator.clipboard.writeText(text + "\n" + link); toast("Link do MUNDO APP copiado! É só colar onde quiser."); }
+    catch (e) { toast(link); }
+  };
+  document.querySelectorAll("[data-menu]").forEach((b) => b.onclick = async () => {
+    const action = b.dataset.menu;
+    state.menuOpen = false;
+    if (action === "share") { rerenderKeepScroll(); shareApp(); return; }
+    if (action === "copy") {
+      rerenderKeepScroll();
+      try { await navigator.clipboard.writeText(location.origin + "/"); toast("Link copiado! 🔗 " + location.origin); }
+      catch (e) { toast(location.origin + "/"); }
+      return;
+    }
+    if (action === "theme") {
+      setDark(!isDark());
+      toast(isDark() ? "Modo escuro suave ativado 🌙" : "Modo claro ativado ☀️");
+      rerenderKeepScroll(); return;
+    }
+    if (action === "creator") { goCreator(); return; }
+    if (action === "install") {
+      if (installPrompt && !isIOS()) {
+        rerenderKeepScroll();
+        const ok = await tryInstall("");
+        if (!ok) { state.modal = "install"; rerenderKeepScroll(); }
+        return;
+      }
+      state.modal = "install"; rerenderKeepScroll(); return;
+    }
+    if (action === "push") {
+      await refreshPushState().catch(() => {});
+      state.modal = "push"; rerenderKeepScroll(); return;
+    }
+    if (action === "rate") {
+      state.modal = "rate"; rerenderKeepScroll();
+      loadAppReviews().then(() => { if (state.modal === "rate") rerenderKeepScroll(); })
+        .catch((e) => toast(e.message));
+      return;
+    }
+    if (action === "rules") { state.modal = "rules"; rerenderKeepScroll(); return; }
+  });
+  const modalClose = $("#modal-close");
+  if (modalClose) modalClose.onclick = () => { state.modal = null; rerenderKeepScroll(); };
+  const modalOverlay = $("#modal-overlay");
+  if (modalOverlay) modalOverlay.onclick = (e) => {
+    if (e.target === modalOverlay) { state.modal = null; rerenderKeepScroll(); }
+  };
+  const modalOk = $("#modal-ok");
+  if (modalOk) modalOk.onclick = () => { state.modal = null; rerenderKeepScroll(); };
+  const modalInstall = $("#modal-install");
+  if (modalInstall) modalInstall.onclick = async () => {
+    const ok = await tryInstall("");
+    if (ok) { state.modal = null; rerenderKeepScroll(); }
+    else toast("Se não abriu: três pontinhos do navegador → Instalar aplicativo.");
+  };
+  const modalGoInstall = $("#modal-go-install");
+  if (modalGoInstall) modalGoInstall.onclick = async () => {
+    if (installPrompt && !isIOS()) {
+      const ok = await tryInstall("");
+      if (ok) { state.modal = null; rerenderKeepScroll(); return; }
+    }
+    state.modal = "install"; rerenderKeepScroll();
+  };
+  const pushOnBtn = $("#modal-push-on");
+  if (pushOnBtn) pushOnBtn.onclick = async () => {
+    pushOnBtn.disabled = true;
+    try {
+      const audience = await enablePush();
+      state.pushOn = true;
+      toast(audience === "creator"
+        ? "Notificações ativadas! Avisos dos seus projetos 🔔"
+        : "Notificações ativadas! Novidades do catálogo 🔔");
+      rerenderKeepScroll();
+    } catch (e) {
+      const box = $("#push-err");
+      if (box) box.innerHTML = `<div class="err">${esc(e.message)}</div>`;
+      pushOnBtn.disabled = false;
+      refreshPushState().catch(() => {});
+    }
+  };
+  const pushOffBtn = $("#modal-push-off");
+  if (pushOffBtn) pushOffBtn.onclick = async () => {
+    pushOffBtn.disabled = true;
+    await disablePush().catch(() => {});
+    state.pushOn = false;
+    toast("Notificações desativadas neste aparelho.");
+    rerenderKeepScroll();
+  };
+  document.querySelectorAll("[data-app-star]").forEach((b) => b.onclick = () => {
+    state.appReviewStars = Number(b.dataset.appStar);
+    document.querySelectorAll("[data-app-star]").forEach((x) =>
+      x.classList.toggle("on", Number(x.dataset.appStar) <= state.appReviewStars));
+    const label = $("#app-stars-label");
+    if (label) label.textContent = state.appReviewStars + " de 5";
+  });
+  const appReviewForm = $("#app-review-form");
+  if (appReviewForm) appReviewForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const errBox = $("#app-review-err");
+    if (!state.appReviewStars) {
+      if (errBox) errBox.innerHTML = `<div class="err">Toque nas estrelas para dar sua nota.</div>`;
+      return;
+    }
+    const fd = new FormData(appReviewForm);
+    const btn = appReviewForm.querySelector("button[type=submit]"); btn.disabled = true;
+    try {
+      const r = await api("/api/app-reviews", { method: "POST", body: JSON.stringify({
+        stars: state.appReviewStars, comment: fd.get("comment"),
+        name: fd.get("name"), device: deviceId(),
+      }) });
+      await loadAppReviews().catch(() => {});
+      toast(r.pending
+        ? "Avaliação enviada! Entra para o público após aprovação do Daniel ⭐"
+        : "Avaliação salva! ⭐");
+      rerenderKeepScroll();
+    } catch (err) {
+      if (errBox) errBox.innerHTML = `<div class="err">${esc(err.message)}</div>`;
+      btn.disabled = false;
+    }
+  };
+  const appReviewDelete = $("#app-review-delete");
+  if (appReviewDelete) appReviewDelete.onclick = async () => {
+    if (!confirm("Excluir sua avaliação do MUNDO APP?")) return;
+    try {
+      await api("/api/app-reviews/delete", { method: "POST",
+        body: JSON.stringify({ device: deviceId() }) });
+      await loadAppReviews().catch(() => {});
+      toast("Avaliação excluída.");
+      rerenderKeepScroll();
+    } catch (e) { toast(e.message); }
   };
   const goReg = $("#go-register"), goLogin = $("#go-login");
   if (goReg) goReg.onclick = () => { state.authMode = "register"; state.view = "conta"; renderPortal(); };
@@ -1395,6 +1773,10 @@ function bindPortal() {
   if (newProj) newProj.onclick = () => { state.editing = null; state.view = "enviar"; window.scrollTo(0, 0); renderPortal(); };
   const logoutDev = $("#logout-dev");
   if (logoutDev) logoutDev.onclick = async () => {
+    // Antes de sair, o aparelho volta a visitante no push (sem vazar aviso).
+    const sub = await currentPushSubscription().catch(() => null);
+    if (sub) await api("/api/push/unbind", { method: "POST",
+      body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
     state.user = null; state.myProjects = []; state.dashboard = null; state.performance = null; state.notifications = []; state.unread = 0; state.creatorTab = "projetos"; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.view = "vitrine";
     state.myProfile = null; state.profileFormOpen = false;
@@ -1494,7 +1876,7 @@ function bindPortal() {
   document.querySelectorAll("[data-filter]").forEach((b) => b.onclick = () => { state.filter = b.dataset.filter; renderPortal(); });
   document.querySelectorAll("[data-chip]").forEach((b) => b.onclick = () => { state.category = b.dataset.chip; renderPortal(); });
   document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => {
-    state.view = b.dataset.view; state.detail = null; state.detailUnavailable = false; state.devProfile = null; state.devUnavailable = false;
+    state.view = b.dataset.view; state.menuOpen = false; state.modal = null; state.detail = null; state.detailUnavailable = false; state.devProfile = null; state.devUnavailable = false;
     if (location.pathname !== "/") history.pushState({}, "", "/");
     if (state.view === "enviar") state.editing = null;
     window.scrollTo(0, 0); renderPortal();
@@ -1787,6 +2169,8 @@ async function bootPortal() {
       if (state.user && state.user.notificationPreferences) state.notifPrefs = state.user.notificationPreferences;
       if (state.user && typeof state.user.unreadNotifications === "number") state.unread = state.user.unreadNotifications;
       if (state.user) { await loadMyProjects(); await loadNotifications().catch(() => {}); }
+      if (isStandalone()) syncPushSubscription().then(() => refreshPushState()).catch(() => {});
+      refreshPushState().catch(() => {});
     } catch (e) { state.user = null; }
     const itemId = routeProjectId();
     const devSlug = routeDevSlug();
@@ -1805,7 +2189,7 @@ const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: nu
 const ADM_TABS = [
   ["inicio", "Início"], ["estatisticas", "Estatísticas"], ["pendente", "Pendente"], ["correcao", "Em correção"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
   ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"],
-  ["reportes", "Reportes"], ["comentarios", "Comentários"], ["comunicados", "Comunicados"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
+  ["reportes", "Reportes"], ["comentarios", "Comentários"], ["avaliacoes-app", "Avaliações do app"], ["comunicados", "Comunicados"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
 ];
 function admFilter(items) {
   switch (adm.tab) {
@@ -2154,6 +2538,8 @@ function admDashboard() {
     ${card("Comentários", st.comentarios, "comentarios")}
     ${card("Denúncias de comentários", st.denunciasComentarios, "comentarios")}
     ${card("Comentários ocultos", st.comentariosOcultos, "comentarios")}
+    ${card("Avaliações do app pendentes", st.avaliacoesAppPendentes, "avaliacoes-app")}
+    ${card("Avaliações do app aprovadas", st.avaliacoesAppAprovadas, "avaliacoes-app")}
     ${card("Vagas de destaque livres", d.radar ? d.radar.livres + " de " + d.radar.vagas : 0, "ajustes")}
     ${card("Ver estatísticas e rankings →", "📊", "estatisticas")}
   </div>
@@ -2227,6 +2613,7 @@ function renderAdm() {
   const corr = d.items.filter((i) => i.status === "changes_requested").length;
   const reps = d.reports.filter((r) => r.status === "aberto").length;
   const den = (d.stats && d.stats.denunciasComentarios) || 0;
+  const appPend = (d.stats && d.stats.avaliacoesAppPendentes) || 0;
   let main = "";
   if (adm.analyzing) {
     const it = d.items.find((i) => i.id === adm.analyzing);
@@ -2253,6 +2640,29 @@ function renderAdm() {
       + (denunciados.length ? `<h2 class="sec">Denunciados (${denunciados.length})</h2>` + denunciados.map((r) => admReviewCard(r, true)).join("") : "")
       + (reviews.length ? `<h2 class="sec">Todas as avaliações (${reviews.length})</h2>` + reviews.map((r) => admReviewCard(r, true)).join("")
         : `<div class="empty">Nenhuma avaliação ainda. Quando avaliarem os projetos (sem conta), os comentários aparecem aqui para moderação.</div>`);
+  } else if (adm.tab === "avaliacoes-app") {
+    const list = d.appReviewsDetail || [];
+    const rating = d.appRating || { avg: null, count: 0 };
+    const statusLabel = { pending: ["Pendente", "pending"], approved: ["Aprovada", "approved"],
+      rejected: ["Recusada", "rejected"], hidden: ["Oculta", "paused"] };
+    main = `<div class="adm-card"><b>Avaliações do MUNDO APP ⭐</b>
+      <div class="info">Avaliação do app entra <b>Pendente</b> e só aparece para o público depois que você <b>aprovar</b> aqui. Nota pública atual: <b>${rating.count ? String(rating.avg).replace(".", ",") + " de 5 (" + rating.count + ")" : "ainda sem avaliações aprovadas"}</b>. Não mistura com avaliações dos projetos.</div></div>`
+      + (list.length ? list.map((r) => {
+        const [label, cls] = statusLabel[r.status] || [r.status, "pending"];
+        return `<div class="adm-card">
+          <b>${esc(r.name)}</b> ${starsRow(r.stars)} <span class="status ${cls}">${label}</span>
+          <div class="info">${r.comment ? esc(r.comment) + "<br>" : "<span>Sem comentário.</span><br>"}
+          <span>Em:</span> ${fmtDateTime(r.createdAt)}${r.edited ? " · editada" : ""}${r.authorEmail ? `<br><span>Conta:</span> ${esc(r.authorEmail)}` : ""}</div>
+          <div class="adm-btns">
+            ${r.status !== "approved" ? `<button class="btn small" data-app-review="${r.id}" data-action="approve">Aprovar e publicar</button>` : ""}
+            ${r.status === "pending" ? `<button class="btn small danger" data-app-review="${r.id}" data-action="reject">Recusar</button>` : ""}
+            ${r.status === "approved" ? `<button class="btn small gray" data-app-review="${r.id}" data-action="hide">Ocultar</button>` : ""}
+            ${r.status === "hidden" ? `<button class="btn small" data-app-review="${r.id}" data-action="show">Reexibir</button>` : ""}
+            <button class="btn small danger" data-app-review="${r.id}" data-action="delete">Excluir</button>
+          </div>
+        </div>`;
+      }).join("")
+      : `<div class="empty">Nenhuma avaliação do app ainda. Quando avaliarem pelo menu ⋮, aparece aqui para você aprovar.</div>`);
   } else if (adm.tab === "comunicados") {
     const aud = d.announcementAudience || { criadores: 0, totalCriadores: 0 };
     const history = d.announcements || [];
@@ -2361,7 +2771,7 @@ function renderAdm() {
     </div>
   </div></div>
   <div class="tabs">${ADM_TABS.map(([k, label]) =>
-    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}</button>`).join("")}</div>
+    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}${k === "avaliacoes-app" && appPend ? `<span class="n">${appPend}</span>` : ""}</button>`).join("")}</div>
   <main><section><div class="wrap">${main}</div></section></main>`;
 
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; adm.analyzing = null; renderAdm(); if (adm.tab === "estatisticas") loadAdmStats(); });
@@ -2514,6 +2924,19 @@ function renderAdm() {
   document.querySelectorAll("[data-report]").forEach((b) => b.onclick = async () => {
     try {
       await api("/api/admin/report", { method: "POST", body: JSON.stringify({ id: b.dataset.report, status: b.dataset.st }) });
+      await loadAdm();
+    } catch (e) { toast(e.message); }
+  });
+  document.querySelectorAll("[data-app-review]").forEach((b) => b.onclick = async () => {
+    const action = b.dataset.action;
+    if (action === "delete" && !confirm("Excluir esta avaliação do app de vez?")) return;
+    if (action === "reject" && !confirm("Recusar esta avaliação? Ela não aparece para o público.")) return;
+    try {
+      await api("/api/admin/app-review", { method: "POST",
+        body: JSON.stringify({ id: b.dataset.appReview, action }) });
+      toast(action === "approve" || action === "show" ? "Avaliação publicada! ⭐"
+        : action === "delete" ? "Avaliação excluída."
+        : action === "hide" ? "Avaliação ocultada." : "Avaliação recusada.");
       await loadAdm();
     } catch (e) { toast(e.message); }
   });

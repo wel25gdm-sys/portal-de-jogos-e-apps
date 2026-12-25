@@ -6,8 +6,25 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
 - Vitrine com busca, filtro Tudo/Jogos/Apps, 16 categorias com emojis
   (todas vivas e clicáveis, inclusive vazias), carrossel de destaques com
-  imagem preenchendo 100% do card, Novidades, Em alta e Patrocinados.
-- Porta de entrada do criador: Enviar/Sou criador mostra primeiro a tela
+  imagem preenchendo 100% do card (arte 1200x630 inteira, ponta do próximo
+  card visível), Novidades, Em alta, Mais bem avaliados e Descobrir algo novo.
+- Menu discreto de três pontinhos (⋮) no topo direito: Compartilhar
+  (nativo do celular), Copiar link, Instalar aplicativo (prompt nativo
+  Android com 1 toque; iPhone com instrução Compartilhar → Adicionar à
+  Tela de Início; some depois de instalado), Modo escuro suave grafite
+  salvo no aparelho (capas sem escurecer), Avaliar o app (1-5 estrelas +
+  comentário, entra Pendente e só aparece após aprovação manual no ADM,
+  aba "Avaliações do app"), Ativar notificações, Sou criador e Regras e
+  links externos.
+- Notificações push automáticas e separadas (Web Push + VAPID gerado uma
+  vez e guardado só no banco; nunca em código/backup/chat), só para PWA
+  instalado com permissão: visitante recebe só novidades públicas
+  (projeto novo aprovado, novo destaque); criador logado recebe só
+  avisos dos próprios projetos (aprovado, pausado, nova
+  avaliação/comentário, destaque ativado ou vencendo em 1 dia). Login
+  vincula o aparelho ao criador; logout volta para visitante.
+- Porta de entrada do criador: Enviar e o Sou criador do menu mostram
+  primeiro a tela
   "Você é criador de jogos ou aplicativos?" (Criar conta de criador /
   Entrar na minha conta). Formulário só dentro da conta; envio anônimo
   novo não existe (API responde 401). Envios antigos sem conta podem ser
@@ -331,3 +348,14 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   alinhado na mesma linha do Jogar no Descobrir algo novo; botão
   "Sou criador" oculto dentro da área de envio/cadastro/login do
   criador. Cache app.js?v=24 / SW mundo-app-v24.
+- Menu ⋮, modo escuro suave, avaliar o app e push separado (25/12):
+  topo direito sem botão Sou criador; menu com compartilhar nativo,
+  copiar link, instalar (Android 1 toque/iPhone instrução, some após
+  instalado), tema grafite salvo no aparelho sem escurecer capas,
+  avaliação do app pendente até aprovação no ADM (aba própria),
+  notificações, Sou criador e regras/links externos. Push automático
+  só PWA instalado + permissão: visitante só novidades públicas,
+  criador só próprios projetos (aprovado/pausado/nova avaliação/
+  destaque ativado ou vencendo em 1 dia), VAPID só no banco, assinatura
+  expirada removida, logout volta o aparelho para visitante. Vitrine
+  sem trilho duplicado. Cache app.js?v=25 / SW mundo-app-v25.

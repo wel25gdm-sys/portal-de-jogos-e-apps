@@ -1,7 +1,8 @@
-// MUNDO APP — service worker simples.
+// MUNDO APP — service worker.
 // Rede primeiro (vitrine sempre atualizada); cache só como reserva offline.
-const CACHE = "mundo-app-v24";
-const SHELL = ["/", "/app.js?v=24", "/logo-mundo-app.png?v=4", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg"];
+// Push: visitante instalado só novidades públicas; criador logado só os próprios projetos (separação no servidor).
+const CACHE = "mundo-app-v25";
+const SHELL = ["/", "/app.js?v=25", "/logo-mundo-app.png?v=4", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -19,4 +20,31 @@ self.addEventListener("fetch", (e) => {
       return r;
     }).catch(() => caches.match(e.request).then((m) => m || caches.match("/")))
   );
+});
+self.addEventListener("push", (e) => {
+  let data = {};
+  try { data = e.data ? e.data.json() : {}; } catch (err) { data = {}; }
+  const title = data.title || "MUNDO APP";
+  const url = typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/";
+  e.waitUntil(self.registration.showNotification(title, {
+    body: data.body || "Tem novidade no MUNDO APP.",
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    tag: data.tag || "mundo-app",
+    data: { url },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const path = (e.notification.data && e.notification.data.url) || "/";
+  const target = new URL(path, self.location.origin).href;
+  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const client of list) {
+      if (new URL(client.url).origin === self.location.origin && "focus" in client) {
+        if ("navigate" in client) client.navigate(target).catch(() => {});
+        return client.focus();
+      }
+    }
+    return clients.openWindow(target);
+  }));
 });

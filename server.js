@@ -12,6 +12,8 @@ const crypto = require("crypto");
 const coverBase64 = require("./cover");
 const icons = require("./icons");
 const logoBase64 = require("./logo");
+let webpush = null;
+try { webpush = require("web-push"); } catch (e) { webpush = null; }
 
 const TITLE = "MUNDO APP";
 const DESC = "Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.";
@@ -139,6 +141,10 @@ function defaultData() {
     statMonthly: {}, // etapa 7: "AAAA-MM" -> idem, dias antigos agregados (retenção)
     notifications: [], // central de notificações (etapa 10; inclui os avisos antigos do painel)
     announcements: [], // etapa 10: comunicados administrativos enviados pelo Daniel
+    appReviews: [], // avaliações DO MUNDO APP (menu ⋮), pendentes até o ADM aprovar
+    pushSubscriptions: [], // assinaturas Web Push por aparelho (visitante ou criador)
+    pushVapid: null, // chaves VAPID geradas uma vez e guardadas só no banco
+    pushEvents: [], // deduplicação de disparos push já enviados
     adminProfile: null, // etapa 11: perfil público do Daniel (editável no ADM)
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
@@ -162,6 +168,14 @@ function normalizeData(raw) {
   if (!out.statMonthly || typeof out.statMonthly !== "object" || Array.isArray(out.statMonthly)) out.statMonthly = {};
   if (!Array.isArray(out.notifications)) out.notifications = [];
   out.notifications = out.notifications.filter((n) => n && typeof n === "object" && n.userId);
+  if (!Array.isArray(out.appReviews)) out.appReviews = [];
+  out.appReviews = out.appReviews.filter((r) => r && typeof r === "object" && r.id);
+  if (!Array.isArray(out.pushSubscriptions)) out.pushSubscriptions = [];
+  out.pushSubscriptions = out.pushSubscriptions.filter((x) => x && typeof x === "object" && x.endpoint && x.keys);
+  if (!out.pushVapid || typeof out.pushVapid !== "object" ||
+      !out.pushVapid.publicKey || !out.pushVapid.privateKey) out.pushVapid = null;
+  if (!Array.isArray(out.pushEvents)) out.pushEvents = [];
+  out.pushEvents = out.pushEvents.filter((x) => x && x.key).slice(-1000);
   if (!Array.isArray(out.announcements)) out.announcements = [];
   out.announcements = out.announcements.filter((a) => a && typeof a === "object" && a.id);
   if (!out.adminProfile || typeof out.adminProfile !== "object" || Array.isArray(out.adminProfile))
@@ -373,6 +387,26 @@ function publicReview(r, user, deviceHash) {
     reply,
   };
 }
+// Avaliações DO MUNDO APP (menu ⋮): separadas das avaliações de projeto.
+// Entram Pendentes e só aparecem para o público após aprovação manual do
+// ADM. Uma por aparelho (editável pelo mesmo aparelho; editar volta para
+// Pendente para nova aprovação).
+function appReviewIsMine(r, user, deviceHash) {
+  return !!((user && r.userId === user.id) ||
+    (deviceHash && r.deviceHash === deviceHash));
+}
+function publicAppReview(r) {
+  return { id: r.id, name: r.name || "Visitante do MUNDO APP", stars: r.stars,
+    comment: r.comment || "", createdAt: r.createdAt,
+    updatedAt: r.updatedAt || r.createdAt, edited: !!r.edited };
+}
+function appRatingSummary() {
+  const approved = (data.appReviews || []).filter((r) => r.status === "approved");
+  if (!approved.length) return { avg: null, count: 0 };
+  const avg = approved.reduce((a, r) => a + r.stars, 0) / approved.length;
+  return { avg: Math.round(avg * 10) / 10, count: approved.length };
+}
+
 // ---------- Etapa 10: Central de Notificações Inteligentes ----------
 // Um único registro por acontecimento e por usuário, no mesmo banco. Os
 // avisos antigos do painel do desenvolvedor (aprovação, recusa, pausa,
@@ -934,6 +968,128 @@ function notifyOwner(item, type, title, message) {
     target: { kind: "panel" } });
 }
 
+// ---------- Web Push (PWA instalado + permissão do celular) ----------
+// Dois públicos 100% separados, sem aprovação manual para disparar:
+//  - visitante instalado (audience "visitor"): só novidades públicas do
+//    catálogo (projeto novo aprovado, destaque público novo);
+//  - criador logado instalado (audience "creator" + userId): só avisos
+//    privados dos PRÓPRIOS projetos. Um nunca recebe o aviso do outro.
+// As chaves VAPID nascem uma vez e ficam só no banco permanente (ou nas
+// variáveis de ambiente, se existirem): nunca em código, backup ou chat.
+function vapidKeys() {
+  const envPub = process.env.VAPID_PUBLIC_KEY, envPriv = process.env.VAPID_PRIVATE_KEY;
+  if (envPub && envPriv) return { publicKey: envPub, privateKey: envPriv };
+  return data.pushVapid;
+}
+async function ensureVapid() {
+  if (!webpush) return null;
+  if (vapidKeys()) return vapidKeys();
+  data.pushVapid = webpush.generateVAPIDKeys();
+  await save();
+  return data.pushVapid;
+}
+function pushConfigured() {
+  const keys = vapidKeys();
+  if (!webpush || !keys) return false;
+  try {
+    webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:contato@mundo-app.onrender.com",
+      keys.publicKey, keys.privateKey);
+    return true;
+  } catch (e) { return false; }
+}
+// Dispara sem travar a ação principal: quem chama não aguarda e falha de
+// push nunca derruba aprovação/avaliação. Assinatura expirada (404/410)
+// é removida. O mesmo evento nunca dispara duas vezes (pushEvents).
+async function sendPush(opts) {
+  try {
+    if (!opts || !opts.eventKey) return { sent: 0 };
+    if ((data.pushEvents || []).some((x) => x.key === opts.eventKey)) return { sent: 0, deduped: true };
+    const targets = (data.pushSubscriptions || []).filter((sub) =>
+      opts.audience === "creator"
+        ? sub.audience === "creator" && sub.userId && sub.userId === opts.userId
+        : sub.audience === "visitor" && !sub.userId);
+    if (!targets.length) return { sent: 0 };
+    if (!pushConfigured()) return { sent: 0 };
+    const payload = JSON.stringify({
+      title: opts.title || "MUNDO APP", body: opts.body || "",
+      url: typeof opts.url === "string" && opts.url.startsWith("/") ? opts.url : "/",
+      tag: opts.eventKey.slice(0, 120),
+    });
+    let sent = 0;
+    const dead = new Set();
+    await Promise.all(targets.map(async (sub) => {
+      try {
+        await webpush.sendNotification(
+          { endpoint: sub.endpoint, keys: sub.keys }, payload,
+          { TTL: 86400, urgency: "normal" });
+        sent++;
+      } catch (e) {
+        if (e && (e.statusCode === 404 || e.statusCode === 410)) dead.add(sub.endpoint);
+        else console.error("Push falhou:", (e && e.statusCode) || "", (e && e.message) || "");
+      }
+    }));
+    if (dead.size) data.pushSubscriptions = data.pushSubscriptions.filter((x) => !dead.has(x.endpoint));
+    if (sent > 0 || dead.size) {
+      data.pushEvents.push({ key: opts.eventKey, at: new Date().toISOString() });
+      if (data.pushEvents.length > 1000) data.pushEvents = data.pushEvents.slice(-1000);
+      await save();
+    }
+    return { sent };
+  } catch (e) {
+    console.error("Push falhou:", (e && e.message) || e);
+    return { sent: 0 };
+  }
+}
+function queuePush(opts) { sendPush(opts).catch(() => {}); }
+function pushPublicNewProject(item) {
+  queuePush({ audience: "visitor", eventKey: "public:new:" + item.id,
+    title: "Novidade no MUNDO APP 🎉",
+    body: `"${item.name}" acabou de entrar na vitrine. Toque para conhecer!`,
+    url: "/projeto/" + encodeURIComponent(item.id) });
+}
+function pushPublicFeatured(item) {
+  const stamp = item.featuredUntil || item.featuredActivatedAt || "";
+  queuePush({ audience: "visitor", eventKey: "public:featured:" + item.id + ":" + stamp,
+    title: "Novo destaque no MUNDO APP ⭐",
+    body: `"${item.name}" entrou para os destaques. Toque para ver!`,
+    url: "/projeto/" + encodeURIComponent(item.id) });
+}
+function pushCreator(item, eventKey, title, body) {
+  if (!item || !item.ownerId || item.ownerId === "admin") return;
+  queuePush({ audience: "creator", userId: item.ownerId, eventKey,
+    title, body, url: "/" });
+}
+// Destaque perto de vencer: avisa o dono 1 dia antes, uma única vez por
+// validade (in-app + push). Roda de tempos em tempos e na abertura da
+// vitrine (com trava de 1h), sem depender de aprovação do ADM.
+let lastExpiryCheck = 0;
+async function checkFeaturedExpiry(force) {
+  const nowMs = Date.now();
+  if (!force && nowMs - lastExpiryCheck < 60 * 60 * 1000) return;
+  lastExpiryCheck = nowMs;
+  let changed = false;
+  for (const item of allItems()) {
+    if (!item.sponsored || item.status !== "approved" || item.paused || !item.featuredUntil) continue;
+    const until = new Date(item.featuredUntil).getTime();
+    if (!(until > nowMs && until - nowMs <= 24 * 60 * 60 * 1000)) continue;
+    if (item.featuredExpiryNotifiedFor === item.featuredUntil) continue;
+    if (!item.ownerId || item.ownerId === "admin") continue;
+    const stored = data.items.find((i) => i.id === item.id);
+    if (stored) { stored.featuredExpiryNotifiedFor = item.featuredUntil; changed = true; }
+    const when = new Date(item.featuredUntil).toLocaleDateString("pt-BR",
+      { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" });
+    createNotification(item.ownerId, { kind: "projeto", type: "destaque_vencendo",
+      title: "Seu destaque vence amanhã ⏰",
+      message: `O destaque de "${item.name}" vence em ${when}. Para continuar no carrossel, peça um novo destaque na Área do criador.`,
+      item, target: { kind: "panel" },
+      dedupeKey: "destaque-vencendo:" + item.id + ":" + item.featuredUntil });
+    pushCreator(item, "creator:featured-expiring:" + item.id + ":" + item.featuredUntil,
+      "Seu destaque vence amanhã ⏰",
+      `O destaque de "${item.name}" vence em ${when}. Toque para renovar na Área do criador.`);
+  }
+  if (changed) await save().catch(() => {});
+}
+
 // ---------- Autenticação (ADM e desenvolvedores, sessões separadas) ----------
 function hashPass(pass, salt) {
   return crypto.scryptSync(pass, salt, 64).toString("hex");
@@ -1090,6 +1246,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { version: catalogVersion(now) });
     }
     if (p === "/api/catalog" && req.method === "GET") {
+      checkFeaturedExpiry(false).catch(() => {});
       const items = allItems()
         .filter((i) => i.status === "approved" && !i.paused)
         .map((i) => publicItem(i, now));
@@ -1143,6 +1300,144 @@ const server = http.createServer(async (req, res) => {
         canReview: !isOwner && !admin,
         reviewBlock: admin ? "admin" : isOwner ? "owner" : "",
       });
+    }
+
+
+    // ----- Avaliações do MUNDO APP (menu ⋮) -----
+    // Públicas só as aprovadas pelo ADM; a própria (pendente/recusada/
+    // oculta) volta só para o mesmo aparelho/conta, com o status.
+    if (p === "/api/app-reviews" && req.method === "GET") {
+      const user = currentDeveloper(req);
+      const deviceHash = deviceHashOf(url.searchParams.get("device"));
+      const approved = (data.appReviews || []).filter((r) => r.status === "approved")
+        .slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const mine = (data.appReviews || []).find((r) => appReviewIsMine(r, user, deviceHash)) || null;
+      return sendJson(res, 200, {
+        rating: appRatingSummary(),
+        reviews: approved.slice(0, 50).map(publicAppReview),
+        total: approved.length,
+        myReview: mine ? { ...publicAppReview(mine), status: mine.status } : null,
+      });
+    }
+    if (p === "/api/app-reviews" && req.method === "POST") {
+      if (isAdmin(req)) return sendJson(res, 403, { error: "O administrador não avalia o próprio app, para a nota ser verdadeira." });
+      const user = currentDeveloper(req);
+      const b = await readBody(req);
+      const stars = Math.round(Number(b.stars));
+      if (stars < 1 || stars > 5) return sendJson(res, 400, { error: "Escolha de 1 a 5 estrelas." });
+      if (typeof b.comment === "string" && b.comment.length > 400)
+        return sendJson(res, 400, { error: "O comentário pode ter no máximo 400 caracteres." });
+      const deviceHash = deviceHashOf(clean(b.device, 80));
+      if (!deviceHash)
+        return sendJson(res, 400, { error: "Não consegui identificar este aparelho. Recarregue a página e tente de novo." });
+      const name = user ? user.name : (clean(b.name, 40) || "Visitante do MUNDO APP");
+      const comment = clean(b.comment, 400);
+      if (!Array.isArray(data.appReviews)) data.appReviews = [];
+      const existing = data.appReviews.find((r) => appReviewIsMine(r, user, deviceHash));
+      if (!existing) {
+        const ipKey = "app-review:" + (req.socket.remoteAddress || "?");
+        const ipTries = (loginTries.get(ipKey) || []).filter((t) => Date.now() - t < 60 * 60 * 1000);
+        if (ipTries.length >= 10)
+          return sendJson(res, 429, { error: "Muitas avaliações seguidas. Aguarde um pouco." });
+        ipTries.push(Date.now()); loginTries.set(ipKey, ipTries);
+      }
+      let review;
+      if (existing) {
+        const changed = existing.stars !== stars || comment !== (existing.comment || "") || name !== existing.name;
+        existing.stars = stars; existing.comment = comment; existing.name = name;
+        if (!existing.deviceHash) existing.deviceHash = deviceHash;
+        if (user && !existing.userId) existing.userId = user.id;
+        if (changed) {
+          existing.edited = true; existing.updatedAt = now.toISOString();
+          existing.status = "pending"; existing.moderation = null;
+        }
+        review = existing;
+      } else {
+        review = {
+          id: "apprev-" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex"),
+          userId: user ? user.id : null, deviceHash, name, stars, comment,
+          status: "pending", edited: false, moderation: null,
+          createdAt: now.toISOString(), updatedAt: now.toISOString(),
+        };
+        data.appReviews.push(review);
+      }
+      await save();
+      return sendJson(res, 200, { ok: true, pending: review.status === "pending",
+        myReview: { ...publicAppReview(review), status: review.status },
+        rating: appRatingSummary() });
+    }
+    if (p === "/api/app-reviews/delete" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      const b = await readBody(req);
+      const deviceHash = deviceHashOf(clean(b.device, 80));
+      const idx = (data.appReviews || []).findIndex((r) => appReviewIsMine(r, user, deviceHash));
+      if (idx < 0) return sendJson(res, 404, { error: "Avaliação não encontrada neste aparelho." });
+      data.appReviews.splice(idx, 1);
+      await save();
+      return sendJson(res, 200, { ok: true, rating: appRatingSummary() });
+    }
+
+    // ----- Web Push: assinatura do aparelho instalado -----
+    // A assinatura nasce visitante ou criador conforme a sessão do momento;
+    // login troca o vínculo para o criador, logout volta para visitante.
+    // Assim um aparelho nunca recebe aviso privado de outra conta.
+    if (p === "/api/push/config" && req.method === "GET") {
+      const keys = await ensureVapid().catch(() => null);
+      return sendJson(res, 200, { publicKey: keys ? keys.publicKey : null,
+        supported: !!keys });
+    }
+    if (p === "/api/push/subscribe" && req.method === "POST") {
+      const b = await readBody(req);
+      const sub = b && b.subscription;
+      const endpoint = sub && clean(sub.endpoint, 1000);
+      const keys = sub && sub.keys;
+      if (!endpoint || !/^https:\/\//.test(endpoint) || !keys ||
+          typeof keys.p256dh !== "string" || keys.p256dh.length < 20 || keys.p256dh.length > 300 ||
+          typeof keys.auth !== "string" || keys.auth.length < 8 || keys.auth.length > 100)
+        return sendJson(res, 400, { error: "Assinatura de notificação inválida." });
+      if (b.standalone !== true)
+        return sendJson(res, 400, { error: "Notificações são só para quem instalou o MUNDO APP na tela inicial." });
+      const user = currentDeveloper(req);
+      if (!Array.isArray(data.pushSubscriptions)) data.pushSubscriptions = [];
+      const existing = data.pushSubscriptions.find((x) => x.endpoint === endpoint);
+      const record = {
+        id: existing ? existing.id : "push-" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex"),
+        endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth },
+        audience: user ? "creator" : "visitor",
+        userId: user ? user.id : null,
+        createdAt: existing ? existing.createdAt : now.toISOString(),
+        updatedAt: now.toISOString(),
+      };
+      if (existing) Object.assign(existing, record);
+      else data.pushSubscriptions.push(record);
+      if (data.pushSubscriptions.length > 5000)
+        data.pushSubscriptions = data.pushSubscriptions.slice(-5000);
+      await save();
+      return sendJson(res, 200, { ok: true, audience: record.audience });
+    }
+    if (p === "/api/push/unsubscribe" && req.method === "POST") {
+      const b = await readBody(req);
+      const endpoint = clean(b && b.endpoint, 1000);
+      const before = (data.pushSubscriptions || []).length;
+      data.pushSubscriptions = (data.pushSubscriptions || []).filter((x) => x.endpoint !== endpoint);
+      if (data.pushSubscriptions.length !== before) await save();
+      return sendJson(res, 200, { ok: true });
+    }
+    if (p === "/api/push/unbind" && req.method === "POST") {
+      // Logout: o aparelho volta a ser visitante (só novidades públicas),
+      // sem continuar recebendo avisos privados da conta que saiu.
+      const user = currentDeveloper(req);
+      const b = await readBody(req);
+      const endpoint = clean(b && b.endpoint, 1000);
+      let changed = false;
+      for (const sub of data.pushSubscriptions || []) {
+        if (sub.endpoint === endpoint && (!user || sub.userId === user.id)) {
+          sub.audience = "visitor"; sub.userId = null; sub.updatedAt = now.toISOString();
+          changed = true;
+        }
+      }
+      if (changed) await save();
+      return sendJson(res, 200, { ok: true });
     }
 
     // ----- Contas de desenvolvedor -----
@@ -1719,7 +2014,18 @@ const server = http.createServer(async (req, res) => {
         };
         data.reviews.push(review);
       }
+      const isNewReview = !existing;
+      if (isNewReview && item.ownerId && item.ownerId !== "admin") {
+        createNotification(item.ownerId, { kind: "projeto", type: "nova_avaliacao",
+          title: "Nova avaliação no seu projeto ⭐",
+          message: `"${item.name}" recebeu ${stars} estrela(s)${comment ? " e um comentário" : ""} de ${displayName}. Veja em Desempenho e Avaliações.`,
+          item, target: { kind: "panel" }, dedupeKey: "nova-avaliacao:" + review.id });
+      }
       await save();
+      if (isNewReview)
+        pushCreator(item, "creator:review:" + review.id,
+          "Nova avaliação no seu projeto ⭐",
+          `"${item.name}" recebeu ${stars} estrela(s)${comment ? " e um comentário" : ""}. Toque para ver e responder.`);
       return sendJson(res, 200, { ok: true, rating: ratingOf(item.id),
         myReview: { ...publicReview(review, user, deviceHash), status: review.status || "visible" } });
     }
@@ -1895,9 +2201,21 @@ const server = http.createServer(async (req, res) => {
           denunciasComentarios: openReports,
           reportesAbertos: data.reports.filter((r) => r.status === "aberto").length,
           reportesTotal: data.reports.length,
+          avaliacoesAppPendentes: (data.appReviews || []).filter((r) => r.status === "pending").length,
+          avaliacoesAppAprovadas: (data.appReviews || []).filter((r) => r.status === "approved").length,
         };
+        const appReviewsDetail = (data.appReviews || []).map((r) => {
+          const author = data.users.find((u) => u.id === r.userId);
+          return { id: r.id, name: r.name || "Visitante do MUNDO APP",
+            authorEmail: author ? author.email : "", stars: r.stars,
+            comment: r.comment || "", status: r.status, edited: !!r.edited,
+            createdAt: r.createdAt, updatedAt: r.updatedAt || r.createdAt,
+            moderation: r.moderation || null };
+        }).sort((a, b) => (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) ||
+          String(b.createdAt).localeCompare(String(a.createdAt)));
         return sendJson(res, 200, {
           items, reports: data.reports, settings: data.settings, developers, stats, ratingsDetail, reviewsDetail,
+          appReviewsDetail, appRating: appRatingSummary(),
           categories: CATEGORIES,
           categoryCatalog: CATEGORY_CATALOG,
           adminProfile: adminProfile(),
@@ -1910,12 +2228,34 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      // Avaliações do app: aprovação manual do Daniel antes de aparecer.
+      if (p === "/api/admin/app-review" && req.method === "POST") {
+        const b = await readBody(req);
+        const idx = (data.appReviews || []).findIndex((r) => r.id === b.id);
+        if (idx < 0) return sendJson(res, 404, { error: "Avaliação do app não encontrada." });
+        const review = data.appReviews[idx];
+        const action = b.action;
+        if (action === "delete") {
+          data.appReviews.splice(idx, 1);
+        } else if (["approve", "reject", "hide", "show"].includes(action)) {
+          review.status = action === "approve" || action === "show" ? "approved"
+            : action === "reject" ? "rejected" : "hidden";
+          review.moderation = { action: review.status, at: now.toISOString(), by: "administrador" };
+          review.updatedAt = now.toISOString();
+        } else return sendJson(res, 400, { error: "Ação desconhecida." });
+        await save();
+        return sendJson(res, 200, { ok: true, rating: appRatingSummary() });
+      }
+
       if (p === "/api/admin/item" && req.method === "POST") {
         const b = await readBody(req);
         const current = allItems().find((i) => i.id === b.id);
         if (!current) return sendJson(res, 404, { error: "Item não encontrado." });
         const it = { ...current };
         const action = b.action;
+        const wasEverPublished = !!current.everPublished;
+        const wasFeatured = featuredActive(current, now);
+        const wasPaused = !!current.paused;
         // Análise de projetos: recusar e solicitar alterações exigem motivo
         // escrito (o desenvolvedor lê o motivo e corrige). Aprovar aceita
         // observação opcional no mesmo campo.
@@ -2046,9 +2386,34 @@ const server = http.createServer(async (req, res) => {
           addHistory(it, ev[0], ev[1], "administrador", decisionReason || undefined);
           if (ev[2]) notifyOwner(it, ev[0], ev[2], ev[3]);
         }
+        if (featuredActive(it, now) && !wasFeatured) it.featuredActivatedAt = now.toISOString();
         const idx = data.items.findIndex((i) => i.id === it.id);
         if (idx >= 0) data.items[idx] = it; else data.items.push(it);
         await save();
+        // Push automático e separado (sem travar a ação do ADM):
+        // visitante instalado só novidade pública; criador só o próprio.
+        const nowFeatured = featuredActive(it, now);
+        if (nowFeatured && !wasFeatured) {
+          pushPublicFeatured(it);
+          if (it.sponsored)
+            pushCreator(it, "creator:featured:" + it.id + ":" + (it.featuredUntil || it.featuredActivatedAt),
+              "Destaque ativado! ⭐",
+              `Seu projeto "${it.name}" entrou em destaque${it.plan === "d30" ? " por 30 dias" : it.plan === "d7" ? " por 7 dias" : ""}.`);
+        }
+        if (action === "approve") {
+          pushCreator(it, "creator:approved:" + it.id + ":" + (it.decision ? it.decision.at : now.toISOString()),
+            "Projeto aprovado! 🎉",
+            `Seu projeto "${it.name}" foi aprovado e já está na vitrine do MUNDO APP.`);
+          if (!wasEverPublished) pushPublicNewProject(it);
+        } else if (action === "pause" && !wasPaused) {
+          pushCreator(it, "creator:paused:" + it.id + ":" + (it.history ? it.history.length : now.toISOString()),
+            "Projeto pausado",
+            `Seu projeto "${it.name}" foi pausado pelo Daniel para verificação do link.`);
+        } else if (action === "confirmPix" && !(nowFeatured && !wasFeatured)) {
+          pushCreator(it, "creator:pix:" + it.id + ":" + (it.featuredUntil || now.toISOString()),
+            "Pix confirmado ✓",
+            `O Daniel confirmou o Pix do destaque de "${it.name}".`);
+        }
         return sendJson(res, 200, { ok: true, item: { ...it, featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
       }
 
@@ -2240,7 +2605,9 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (p === "/api/admin/backup" && req.method === "GET") {
-        const { secret, ...rest } = data;
+        // Segredo de sessão, chaves VAPID e assinaturas push nunca vão
+        // para o arquivo de backup.
+        const { secret, pushVapid, pushSubscriptions, pushEvents, ...rest } = data;
         res.setHeader("Content-Disposition", `attachment; filename="portal-backup-${now.toISOString().slice(0, 10)}.json"`);
         return sendJson(res, 200, { portalBackup: 1, exportedAt: now.toISOString(), data: rest });
       }
@@ -2250,8 +2617,15 @@ const server = http.createServer(async (req, res) => {
         if (!incoming || !Array.isArray(incoming.items))
           return sendJson(res, 400, { error: "Arquivo de backup inválido." });
         const secret = data.secret;
+        const keepPush = { pushVapid: data.pushVapid,
+          pushSubscriptions: data.pushSubscriptions, pushEvents: data.pushEvents };
         data = normalizeData(incoming);
         data.secret = secret;
+        // Restaurar backup não apaga nem troca as chaves/assinaturas push
+        // atuais (o arquivo nem as contém).
+        data.pushVapid = keepPush.pushVapid;
+        data.pushSubscriptions = keepPush.pushSubscriptions || [];
+        data.pushEvents = keepPush.pushEvents || [];
         await save();
         return sendJson(res, 200, { ok: true });
       }
@@ -2324,7 +2698,12 @@ const server = http.createServer(async (req, res) => {
 const port = process.env.PORT || 3000;
 if (require.main === module) {
   initStorage()
-    .then((mode) => server.listen(port, () => console.log(`${TITLE} ouvindo na porta ${port} (armazenamento: ${mode})`)))
+    .then((mode) => server.listen(port, () => {
+      console.log(`${TITLE} ouvindo na porta ${port} (armazenamento: ${mode})`);
+      checkFeaturedExpiry(true).catch(() => {});
+      const expiryTimer = setInterval(() => checkFeaturedExpiry(true).catch(() => {}), 30 * 60 * 1000);
+      if (expiryTimer.unref) expiryTimer.unref();
+    }))
     .catch((e) => {
       // Com DATABASE_URL configurada, nunca servir com armazenamento temporário
       // por engano: isso apagaria a senha/contas no próximo reinício.
@@ -2332,7 +2711,9 @@ if (require.main === module) {
       process.exit(1);
     });
 }
-module.exports = { prepareDatabaseUrl, videoEmbed, lastUpdateOf, spDateKey, buildStatistics };
+module.exports = { prepareDatabaseUrl, videoEmbed, lastUpdateOf, spDateKey, buildStatistics,
+  appRatingSummary, sendPush, checkFeaturedExpiry,
+  _test: { get data() { return data; }, set data(v) { data = normalizeData(v); } } };
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, async () => {
     server.close();
