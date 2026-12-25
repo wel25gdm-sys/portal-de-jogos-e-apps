@@ -91,3 +91,21 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   Avaliações antigas por aparelho continuam contando; avaliando logado no
   mesmo aparelho, a antiga é substituída (sem dupla contagem). Tudo no
   mesmo banco Neon, incluído no backup.
+- Estatísticas e desempenho (etapa 7): aba Estatísticas dentro do ADM
+  existente (só a sessão do administrador), com totais reais de usuários
+  (contas), desenvolvedores com projeto, publicados/pendentes/em correção/
+  recusados/pausados, visualizações, cliques e avaliações; rankings de
+  mais visualizados, mais cliques e melhores avaliações (média com total);
+  gráficos de crescimento por dia/semana/mês com filtros 7/30/90 dias ou
+  Tudo; comparação jogos x aplicativos (quantidade, visualizações, cliques,
+  conversão e nota média); atualização automática a cada 30s com a aba
+  aberta + botão atualizar. Os totais continuam os contadores existentes
+  (itemStats); cada visualização/clique contado também grava a quebra
+  datada do mesmo evento (statDaily), sem duplicar o total. Como os
+  contadores antigos não tinham data, a série diária de visualizações/
+  cliques começa quando a etapa entrou no ar (a tela avisa a data; passado
+  não é inventado). Usuários/projetos/avaliações com conta usam as datas
+  reais gravadas; avaliações antigas sem conta contam no total e no
+  ranking "Tudo", sem data para gráfico. Retenção: dias com mais de 400
+  dias viram agregado mensal (statMonthly, até 60 meses), mantendo os
+  totais; tudo incluído no backup, no mesmo banco Neon.

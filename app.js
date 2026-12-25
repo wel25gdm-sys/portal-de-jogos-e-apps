@@ -949,9 +949,10 @@ async function bootPortal() {
 }
 
 /* ================= ADM PORTAL ================= */
-const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: null, ratingsFor: null, analyzing: null };
+const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: null, ratingsFor: null, analyzing: null,
+  statsPeriod: "30", statsGranularity: "day", statsData: null, statsLoading: false, statsError: "", statsBucket: null };
 const ADM_TABS = [
-  ["inicio", "Início"], ["pendente", "Pendente"], ["correcao", "Em correção"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
+  ["inicio", "Início"], ["estatisticas", "Estatísticas"], ["pendente", "Pendente"], ["correcao", "Em correção"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
   ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"],
   ["reportes", "Reportes"], ["comentarios", "Comentários"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
 ];
@@ -1134,6 +1135,127 @@ function admAnalysis(it) {
     </div>
   </div>`;
 }
+
+/* ===== Estatísticas e desempenho (etapa 7, dentro do ADM existente) ===== */
+async function loadAdmStats() {
+  if (adm.statsLoading) return;
+  adm.statsLoading = true;
+  try {
+    adm.statsData = await api(`/api/admin/statistics?period=${adm.statsPeriod}&granularity=${adm.statsGranularity}`);
+    adm.statsError = "";
+  } catch (e) {
+    adm.statsError = e.message || "Não consegui carregar as estatísticas agora.";
+  }
+  adm.statsLoading = false;
+  if (adm.tab === "estatisticas" && !adm.analyzing && !adm.editing) renderAdm();
+}
+// Atualização automática enquanto a aba Estatísticas estiver aberta.
+setInterval(() => {
+  if (typeof IS_ADM !== "undefined" && IS_ADM && adm.tab === "estatisticas"
+    && !adm.analyzing && !adm.editing && !document.hidden) loadAdmStats();
+}, 30000);
+function statsBucketLabel(key, granularity) {
+  if (granularity === "month") {
+    const [y, m] = key.split("-");
+    return `${m}/${y}`;
+  }
+  const [y, m, d] = key.split("-");
+  return granularity === "week" ? `sem. ${d}/${m}` : `${d}/${m}`;
+}
+function statsChart(title, series, field, granularity, color) {
+  const max = Math.max(0, ...series.map((b) => b[field] || 0));
+  const total = series.reduce((a, b) => a + (b[field] || 0), 0);
+  if (!series.length || !total)
+    return `<div class="adm-card"><b>${title}</b>
+      <div class="info">Ainda sem dados neste período.</div></div>`;
+  const selected = series.find((b) => b.key === adm.statsBucket);
+  return `<div class="adm-card"><b>${title}</b> <span style="color:var(--mut);font-size:13px">total no gráfico: ${total}</span>
+    <div class="chart" role="img" aria-label="${title}: total ${total}">
+      ${series.map((b) => {
+        const v = b[field] || 0;
+        const h = max ? Math.max(v ? 8 : 2, Math.round((v / max) * 100)) : 2;
+        return `<button class="chart-col ${adm.statsBucket === b.key ? "on" : ""}" data-stats-bucket="${b.key}"
+          title="${statsBucketLabel(b.key, granularity)}: ${v}">
+          <span class="chart-val">${v || ""}</span>
+          <span class="chart-bar" style="height:${h}%;background:${color}"></span>
+          <span class="chart-lab">${statsBucketLabel(b.key, granularity)}</span>
+        </button>`;
+      }).join("")}
+    </div>
+    <div class="info">${selected
+      ? `<b>${statsBucketLabel(selected.key, granularity)}:</b> ${selected.usuarios} usuário(s) novo(s) · ${selected.projetos} projeto(s) novo(s) · ${selected.visualizacoes} visualização(ões) · ${selected.cliques} clique(s) · ${selected.avaliacoes} avaliação(ões).`
+      : "Toque numa barra para ver os números daquele período."}</div></div>`;
+}
+function statsRanking(title, list, format) {
+  return `<div class="adm-card"><b>${title}</b>
+    ${list && list.length ? list.map((r, idx) => `
+      <button class="rank-row" data-analyze="${r.id}">
+        <span class="rank-pos">${idx + 1}º</span>
+        <img src="${esc(r.cover)}" alt="" onerror="this.src='/icon-192.png'">
+        <span class="rank-name"><b>${esc(r.name)}</b><small>${r.type === "app" ? "Aplicativo" : "Jogo"}${r.paused ? " · pausado" : r.status !== "approved" ? " · fora da vitrine" : ""}</small></span>
+        <span class="rank-val">${format(r)}</span>
+      </button>`).join("")
+      : `<div class="info">Ainda sem dados neste período.</div>`}
+  </div>`;
+}
+function admStatistics() {
+  const periodBtn = (v, label) => `<button class="chip-btn ${adm.statsPeriod === v ? "on" : ""}" data-stats-period="${v}">${label}</button>`;
+  const granBtn = (v, label) => `<button class="chip-btn ${adm.statsGranularity === v ? "on" : ""}" data-stats-granularity="${v}">${label}</button>`;
+  const head = `<div class="adm-card">
+    <b style="font-size:17px">Estatísticas e desempenho</b>
+    <div class="info">Números reais do banco do MUNDO APP — nada fictício. Atualiza sozinho a cada 30 segundos com esta aba aberta.</div>
+    <div class="chip-row" style="margin-top:12px">${periodBtn("7", "7 dias")}${periodBtn("30", "30 dias")}${periodBtn("90", "90 dias")}${periodBtn("all", "Tudo")}</div>
+    <div class="chip-row">${granBtn("day", "Por dia")}${granBtn("week", "Por semana")}${granBtn("month", "Por mês")}
+      <button class="chip-btn" id="stats-refresh" style="margin-left:auto">↻ Atualizar agora</button></div>
+    ${adm.statsLoading ? `<div class="info">Atualizando...</div>` : ""}
+    ${adm.statsError ? `<div class="err" style="margin-top:10px">${esc(adm.statsError)}</div>` : ""}
+  </div>`;
+  const d = adm.statsData;
+  if (!d) return head + `<div class="empty">${adm.statsLoading ? "Carregando os números reais..." : "Toque em Atualizar agora para carregar."}</div>`;
+  const t = d.totals, pt = d.periodTotals;
+  const periodLabel = d.period === "all" ? "desde o começo" : `nos últimos ${d.period} dias`;
+  const card = (label, value, sub) => `<div class="stat"><b>${value}</b><span>${label}</span>${sub ? `<small class="stat-sub">${sub}</small>` : ""}</div>`;
+  const compareRow = (c) => {
+    const maxViews = Math.max(1, ...d.compare.map((x) => x.visualizacoes));
+    const maxClicks = Math.max(1, ...d.compare.map((x) => x.cliques));
+    return `<div class="compare-row">
+      <b>${c.type === "app" ? "📱 Aplicativos" : "🎮 Jogos"}</b>
+      <span>${c.projetos} publicado(s) · nota média ${c.notaMedia == null ? "sem avaliação" : c.notaMedia + "★ (" + c.avaliacoes + ")"} · conversão ${c.conversao == null ? "—" : c.conversao + "%"}</span>
+      <div class="compare-bar"><small>Visualizações</small><div class="dist-bar"><i style="width:${Math.round(c.visualizacoes / maxViews * 100)}%;background:var(--blue)"></i></div><b>${c.visualizacoes}</b></div>
+      <div class="compare-bar"><small>Cliques</small><div class="dist-bar"><i style="width:${Math.round(c.cliques / maxClicks * 100)}%;background:var(--amber)"></i></div><b>${c.cliques}</b></div>
+    </div>`;
+  };
+  return head + `
+  <div class="stats">
+    ${card("Usuários (contas)", t.usuarios, `+${pt.novosUsuarios} ${periodLabel}`)}
+    ${card("Desenvolvedores com projeto", t.desenvolvedores)}
+    ${card("Projetos publicados", t.projetosPublicados, `+${pt.novosProjetos} novo(s) ${periodLabel}`)}
+    ${card("Pendentes de aprovação", t.pendentes)}
+    ${card("Em correção", t.emCorrecao)}
+    ${card("Recusados", t.recusados)}
+    ${card("Pausados", t.pausados)}
+    ${card("Visualizações (total)", t.visualizacoes, `${pt.visualizacoes} ${periodLabel}`)}
+    ${card("Cliques em Jogar/Baixar (total)", t.cliques, `${pt.cliques} ${periodLabel}`)}
+    ${card("Avaliações (total)", t.avaliacoes, `${pt.avaliacoes} ${periodLabel}`)}
+  </div>
+  <div class="note" style="margin-bottom:14px">📅 O gráfico de <b>visualizações e cliques por data</b> ${d.seriesSince
+    ? `começa em <b>${fmtDate(d.seriesSince + "T12:00:00")}</b>, quando o registro diário entrou no ar — antes disso os contadores guardavam só o total, então o passado não é inventado.`
+    : `começa a partir de agora, quando o registro diário entrou no ar — antes os contadores guardavam só o total, então o passado não é inventado.`}
+    Usuários, projetos e avaliações com conta usam as datas reais já gravadas.${d.legacyRatings ? ` Avaliações antigas sem conta (${d.legacyRatings}) contam no total e no ranking "Tudo", mas não têm data para o gráfico.` : ""}</div>
+  ${statsRanking("👁️ Mais visualizados", d.rankings.visualizacoes, (r) => r.value)}
+  ${statsRanking("▶️ Mais cliques em Jogar/Baixar", d.rankings.cliques, (r) => r.value)}
+  ${statsRanking("⭐ Melhores avaliações", d.rankings.avaliacoes, (r) => `${r.value}★ <small>(${r.count})</small>`)}
+  <div class="adm-card"><b>🎮 Jogos x 📱 Aplicativos</b>
+    <div class="info">Só projetos publicados na vitrine. Conversão = cliques ÷ visualizações.</div>
+    ${d.compare.map(compareRow).join("")}
+  </div>
+  ${statsChart("Novos usuários", d.series, "usuarios", d.granularity, "var(--blue)")}
+  ${statsChart("Novos projetos", d.series, "projetos", d.granularity, "var(--sky)")}
+  ${statsChart("Visualizações", d.series, "visualizacoes", d.granularity, "#16a34a")}
+  ${statsChart("Cliques em Jogar/Baixar", d.series, "cliques", d.granularity, "var(--amber)")}
+  ${statsChart("Avaliações com conta", d.series, "avaliacoes", d.granularity, "#9333ea")}
+  <div class="info" style="text-align:center;color:var(--mut)">Atualizado em ${fmtDateTime(d.generatedAt)} · toque num projeto do ranking para abrir a análise dele.</div>`;
+}
 function admDashboard() {
   const st = adm.data.stats || {};
   const d = adm.data;
@@ -1165,6 +1287,7 @@ function admDashboard() {
     ${card("Denúncias de comentários", st.denunciasComentarios, "comentarios")}
     ${card("Comentários ocultos", st.comentariosOcultos, "comentarios")}
     ${card("Vagas de destaque livres", d.radar ? d.radar.livres + " de " + d.radar.vagas : 0, "ajustes")}
+    ${card("Ver estatísticas e rankings →", "📊", "estatisticas")}
   </div>
   <div class="adm-card"><b>Atalhos rápidos</b>
     <div class="adm-btns">
@@ -1245,6 +1368,8 @@ function renderAdm() {
     main = it ? admEditForm(it) : `<div class="empty">Projeto não encontrado.</div>`;
   } else if (adm.tab === "inicio") {
     main = admDashboard();
+  } else if (adm.tab === "estatisticas") {
+    main = admStatistics();
   } else if (adm.tab === "reportes") {
     main = d.reports.length ? d.reports.slice().reverse().map((r) => `
       <div class="adm-card"><b>${esc(r.itemName)}</b> <span class="status ${r.status === "aberto" ? "pending" : "approved"}">${r.status}</span>
@@ -1334,8 +1459,13 @@ function renderAdm() {
     `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}</button>`).join("")}</div>
   <main><section><div class="wrap">${main}</div></section></main>`;
 
-  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; adm.analyzing = null; renderAdm(); });
-  document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.goto; adm.editing = null; adm.analyzing = null; window.scrollTo(0, 0); renderAdm(); });
+  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; adm.analyzing = null; renderAdm(); if (adm.tab === "estatisticas") loadAdmStats(); });
+  document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.goto; adm.editing = null; adm.analyzing = null; window.scrollTo(0, 0); renderAdm(); if (adm.tab === "estatisticas") loadAdmStats(); });
+  document.querySelectorAll("[data-stats-period]").forEach((b) => b.onclick = () => { adm.statsPeriod = b.dataset.statsPeriod; adm.statsBucket = null; loadAdmStats(); renderAdm(); });
+  document.querySelectorAll("[data-stats-granularity]").forEach((b) => b.onclick = () => { adm.statsGranularity = b.dataset.statsGranularity; adm.statsBucket = null; loadAdmStats(); renderAdm(); });
+  document.querySelectorAll("[data-stats-bucket]").forEach((b) => b.onclick = () => { adm.statsBucket = adm.statsBucket === b.dataset.statsBucket ? null : b.dataset.statsBucket; renderAdm(); });
+  const statsRefresh = $("#stats-refresh");
+  if (statsRefresh) statsRefresh.onclick = () => loadAdmStats();
   document.querySelectorAll("[data-analyze]").forEach((b) => b.onclick = () => { adm.analyzing = b.dataset.analyze; adm.editing = null; window.scrollTo(0, 0); renderAdm(); });
   const analysisBack = $("#analysis-back");
   if (analysisBack) analysisBack.onclick = () => { adm.analyzing = null; renderAdm(); };

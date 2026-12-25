@@ -108,6 +108,8 @@ function defaultData() {
     ratings: {}, // legado etapa 1-5: itemId -> { deviceId: estrelas } (sem conta)
     reviews: [], // etapa 6: avaliações com conta (estrelas + comentário + moderação)
     itemStats: {}, // itemId -> { views, clicks, seen } (contagem real, etapa 2)
+    statDaily: {}, // etapa 7: "AAAA-MM-DD" -> { views, clicks, items } (quebra diária do MESMO contador)
+    statMonthly: {}, // etapa 7: "AAAA-MM" -> idem, dias antigos agregados (retenção)
     notifications: [], // avisos dentro do painel do desenvolvedor
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", vagas: 6 },
@@ -126,6 +128,8 @@ function normalizeData(raw) {
   if (!out.ratings || typeof out.ratings !== "object" || Array.isArray(out.ratings)) out.ratings = {};
   if (!Array.isArray(out.reviews)) out.reviews = [];
   if (!out.itemStats || typeof out.itemStats !== "object" || Array.isArray(out.itemStats)) out.itemStats = {};
+  if (!out.statDaily || typeof out.statDaily !== "object" || Array.isArray(out.statDaily)) out.statDaily = {};
+  if (!out.statMonthly || typeof out.statMonthly !== "object" || Array.isArray(out.statMonthly)) out.statMonthly = {};
   if (!Array.isArray(out.notifications)) out.notifications = [];
   if (!out.secret) out.secret = base.secret;
   return out;
@@ -330,6 +334,239 @@ function publicProject(id, now) {
 function statsOf(id) {
   const st = data.itemStats[id] || {};
   return { views: st.views || 0, clicks: st.clicks || 0 };
+}
+
+// ---------- Etapa 7: estatísticas e inteligência de desempenho (ADM) ----------
+// Os totais continuam sendo os contadores existentes (itemStats). A quebra
+// por dia/mês (statDaily/statMonthly) é só o detalhamento datado do mesmo
+// evento contado — nunca um segundo contador somado ao total. Como os
+// contadores antigos não guardavam data, a série de visualizações/cliques
+// começa quando esta etapa entra no ar; passado não é inventado. Usuários,
+// projetos e avaliações com conta usam as datas reais já gravadas.
+const STAT_DAILY_KEEP_DAYS = 400; // depois disso o dia vira agregado mensal
+const STAT_MONTHLY_KEEP = 60; // gráficos guardam até 5 anos de meses
+function spDateKey(date) {
+  // Data no fuso do Daniel (America/Sao_Paulo), formato AAAA-MM-DD.
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo",
+    year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const get = (t) => parts.find((x) => x.type === t).value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+function addDaysKey(key, days) {
+  const d = new Date(key + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function statBucket(store, key) {
+  if (!store[key] || typeof store[key] !== "object") store[key] = { views: 0, clicks: 0, items: {} };
+  if (!store[key].items || typeof store[key].items !== "object") store[key].items = {};
+  return store[key];
+}
+function recordStatEvent(item, kind, now) {
+  const day = spDateKey(now);
+  const bucket = statBucket(data.statDaily, day);
+  bucket[kind] = (bucket[kind] || 0) + 1;
+  const entry = bucket.items[item.id] || (bucket.items[item.id] = { views: 0, clicks: 0, type: item.type });
+  entry[kind] = (entry[kind] || 0) + 1;
+  entry.type = item.type;
+  pruneStatEvents(now);
+}
+function pruneStatEvents(now) {
+  const limit = addDaysKey(spDateKey(now), -STAT_DAILY_KEEP_DAYS);
+  for (const day of Object.keys(data.statDaily || {})) {
+    if (day >= limit) continue;
+    const src = data.statDaily[day];
+    const dst = statBucket(data.statMonthly, day.slice(0, 7));
+    dst.views = (dst.views || 0) + (src.views || 0);
+    dst.clicks = (dst.clicks || 0) + (src.clicks || 0);
+    for (const [id, e] of Object.entries(src.items || {})) {
+      const t = dst.items[id] || (dst.items[id] = { views: 0, clicks: 0, type: e.type });
+      t.views = (t.views || 0) + (e.views || 0);
+      t.clicks = (t.clicks || 0) + (e.clicks || 0);
+      if (e.type) t.type = e.type;
+    }
+    delete data.statDaily[day];
+  }
+  const months = Object.keys(data.statMonthly || {}).sort();
+  while (months.length > STAT_MONTHLY_KEEP) delete data.statMonthly[months.shift()];
+}
+function dropItemStatEvents(id) {
+  for (const store of [data.statDaily, data.statMonthly])
+    for (const bucket of Object.values(store || {}))
+      if (bucket && bucket.items) delete bucket.items[id];
+}
+function buildStatistics(periodRaw, granularityRaw, now) {
+  pruneStatEvents(now);
+  const period = ["7", "30", "90", "all"].includes(periodRaw) ? periodRaw : "30";
+  const granularity = ["day", "week", "month"].includes(granularityRaw) ? granularityRaw : "day";
+  const today = spDateKey(now);
+  const startDay = period === "all" ? null : addDaysKey(today, -(Number(period) - 1));
+  const inPeriodDay = (day) => !startDay || day >= startDay;
+  const items = allItems();
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const published = items.filter((i) => i.status === "approved" && !i.paused);
+  const ownerIds = new Set(items.map((i) => i.ownerId).filter((x) => x && x !== "admin"));
+  const legacyRatings = Object.values(data.ratings || {})
+    .reduce((a, byDevice) => a + Object.keys(byDevice || {}).length, 0);
+  const visibleReviews = (data.reviews || []).filter((r) => r.status !== "hidden");
+  const totals = {
+    usuarios: data.users.length,
+    desenvolvedores: data.users.filter((u) => ownerIds.has(u.id)).length,
+    projetosPublicados: published.length,
+    pendentes: items.filter((i) => i.status === "pending").length,
+    emCorrecao: items.filter((i) => i.status === "changes_requested").length,
+    recusados: items.filter((i) => i.status === "rejected").length,
+    pausados: items.filter((i) => i.status === "approved" && i.paused).length,
+    visualizacoes: items.reduce((a, i) => a + statsOf(i.id).views, 0),
+    cliques: items.reduce((a, i) => a + statsOf(i.id).clicks, 0),
+    avaliacoes: legacyRatings + visibleReviews.length,
+  };
+  // Quebra datada dentro do período (visualizações/cliques).
+  const perItem = {};
+  let periodViews = 0, periodClicks = 0;
+  const addBucket = (bucket) => {
+    periodViews += bucket.views || 0;
+    periodClicks += bucket.clicks || 0;
+    for (const [id, e] of Object.entries(bucket.items || {})) {
+      const t = perItem[id] || (perItem[id] = { views: 0, clicks: 0 });
+      t.views += e.views || 0; t.clicks += e.clicks || 0;
+    }
+  };
+  for (const [day, bucket] of Object.entries(data.statDaily || {}))
+    if (inPeriodDay(day)) addBucket(bucket);
+  if (period === "all")
+    for (const bucket of Object.values(data.statMonthly || {})) addBucket(bucket);
+  const dateInPeriod = (iso) => {
+    if (!iso) return false;
+    if (!startDay) return true;
+    const d = new Date(iso);
+    return !Number.isNaN(d.getTime()) && spDateKey(d) >= startDay;
+  };
+  const periodTotals = {
+    novosUsuarios: data.users.filter((u) => dateInPeriod(u.createdAt)).length,
+    novosProjetos: items.filter((i) => dateInPeriod(i.createdAt)).length,
+    visualizacoes: period === "all" ? totals.visualizacoes : periodViews,
+    cliques: period === "all" ? totals.cliques : periodClicks,
+    avaliacoes: visibleReviews.filter((r) => dateInPeriod(r.createdAt)).length
+      + (period === "all" ? legacyRatings : 0),
+  };
+  // Rankings reais (só quem tem número > 0; nota sem avaliação não entra).
+  const rankBase = (id, value, extra) => {
+    const it = byId.get(id);
+    return it ? { id, name: it.name, cover: it.cover, type: it.type, status: it.status,
+      paused: !!it.paused, value, ...(extra || {}) } : null;
+  };
+  const counterOf = (id, kind) => period === "all"
+    ? statsOf(id)[kind] : ((perItem[id] || {})[kind] || 0);
+  const ranking = (kind) => items
+    .map((i) => rankBase(i.id, counterOf(i.id, kind)))
+    .filter((x) => x && x.value > 0)
+    .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name))
+    .slice(0, 10);
+  const ratingAgg = {};
+  const addRating = (id, stars) => {
+    const t = ratingAgg[id] || (ratingAgg[id] = { sum: 0, count: 0 });
+    t.sum += stars; t.count++;
+  };
+  for (const r of visibleReviews) if (dateInPeriod(r.createdAt)) addRating(r.itemId, r.stars);
+  if (period === "all")
+    for (const [id, byDevice] of Object.entries(data.ratings || {}))
+      for (const stars of Object.values(byDevice || {})) addRating(id, Number(stars));
+  const rankingAvaliacoes = Object.entries(ratingAgg)
+    .map(([id, t]) => rankBase(id, Math.round((t.sum / t.count) * 10) / 10, { count: t.count }))
+    .filter(Boolean)
+    .sort((a, b) => b.value - a.value || b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, 10);
+  // Série de crescimento por dia/semana/mês.
+  const bucketKeyOfDay = (day) => {
+    if (granularity === "month") return day.slice(0, 7);
+    if (granularity === "week") {
+      const d = new Date(day + "T12:00:00Z");
+      const dow = (d.getUTCDay() + 6) % 7; // segunda = 0
+      return addDaysKey(day, -dow);
+    }
+    return day;
+  };
+  let seriesStart = startDay;
+  if (!seriesStart) {
+    const dates = [
+      ...data.users.map((u) => u.createdAt), ...items.map((i) => i.createdAt),
+      ...visibleReviews.map((r) => r.createdAt),
+      ...Object.keys(data.statDaily || {}).map((d) => d + "T12:00:00Z"),
+      ...Object.keys(data.statMonthly || {}).map((m) => m + "-01T12:00:00Z"),
+    ].filter(Boolean).map((d) => new Date(d)).filter((d) => !Number.isNaN(d.getTime()));
+    seriesStart = dates.length ? spDateKey(new Date(Math.min(...dates.map((d) => d.getTime())))) : today;
+    // Teto de barras para o gráfico continuar legível no celular.
+    const capDays = granularity === "day" ? 400 : granularity === "week" ? 728 : 1825;
+    const capStart = addDaysKey(today, -capDays);
+    if (seriesStart < capStart) seriesStart = capStart;
+  }
+  const buckets = new Map();
+  const ensureBucket = (key) => {
+    if (!buckets.has(key)) buckets.set(key, { key, usuarios: 0, projetos: 0, visualizacoes: 0, cliques: 0, avaliacoes: 0 });
+    return buckets.get(key);
+  };
+  if (granularity === "month") {
+    let cur = seriesStart.slice(0, 7);
+    const last = today.slice(0, 7);
+    while (cur <= last) {
+      ensureBucket(cur);
+      const [y, m] = cur.split("-").map(Number);
+      cur = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+    }
+  } else {
+    const step = granularity === "week" ? 7 : 1;
+    for (let day = bucketKeyOfDay(seriesStart); day <= today; day = addDaysKey(day, step))
+      ensureBucket(day);
+  }
+  const bump = (iso, field, amount) => {
+    if (!iso) return;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return;
+    const day = spDateKey(d);
+    if (day < seriesStart || day > today) return;
+    const bucket = buckets.get(bucketKeyOfDay(day));
+    if (bucket) bucket[field] += amount || 1;
+  };
+  for (const u of data.users) bump(u.createdAt, "usuarios");
+  for (const i of items) bump(i.createdAt, "projetos");
+  for (const r of visibleReviews) bump(r.createdAt, "avaliacoes");
+  for (const [day, bucket] of Object.entries(data.statDaily || {})) {
+    if (day < seriesStart || day > today) continue;
+    const target = buckets.get(bucketKeyOfDay(day));
+    if (target) { target.visualizacoes += bucket.views || 0; target.cliques += bucket.clicks || 0; }
+  }
+  if (granularity === "month")
+    for (const [month, bucket] of Object.entries(data.statMonthly || {})) {
+      const target = buckets.get(month);
+      if (target) { target.visualizacoes += bucket.views || 0; target.cliques += bucket.clicks || 0; }
+    }
+  // Comparação jogos x aplicativos (projetos publicados na vitrine).
+  const compare = ["jogo", "app"].map((type) => {
+    const list = published.filter((i) => i.type === type);
+    const views = list.reduce((a, i) => a + statsOf(i.id).views, 0);
+    const clicks = list.reduce((a, i) => a + statsOf(i.id).clicks, 0);
+    let sum = 0, count = 0;
+    for (const i of list) {
+      const r = ratingOf(i.id);
+      if (r.count) { sum += r.avg * r.count; count += r.count; }
+    }
+    return { type, projetos: list.length, visualizacoes: views, cliques: clicks,
+      conversao: views ? Math.round((clicks / views) * 1000) / 10 : null,
+      notaMedia: count ? Math.round((sum / count) * 10) / 10 : null, avaliacoes: count };
+  });
+  const dailyDays = Object.keys(data.statDaily || {}).sort();
+  const monthlyKeys = Object.keys(data.statMonthly || {}).sort();
+  const seriesSince = monthlyKeys.length ? monthlyKeys[0] + "-01"
+    : dailyDays.length ? dailyDays[0] : null;
+  return {
+    period, granularity, generatedAt: now.toISOString(), today,
+    totals, periodTotals,
+    rankings: { visualizacoes: ranking("views"), cliques: ranking("clicks"), avaliacoes: rankingAvaliacoes },
+    series: [...buckets.values()],
+    compare, seriesSince,
+    legacyRatings,
+  };
 }
 function addHistory(item, type, label, by, reason) {
   if (!Array.isArray(item.history)) item.history = [];
@@ -680,7 +917,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 403, { error: "Você só pode gerenciar os seus próprios projetos." });
       if (p.endsWith("delete")) {
         data.items.splice(idx, 1);
-        delete data.itemStats[current.id]; delete data.ratings[current.id];
+        delete data.itemStats[current.id]; delete data.ratings[current.id]; dropItemStatEvents(current.id);
         data.reviews = (data.reviews || []).filter((r) => r.itemId !== current.id);
         data.notifications = data.notifications.filter((n) => n.itemId !== current.id);
         await save();
@@ -745,12 +982,13 @@ const server = http.createServer(async (req, res) => {
       if (!st.seen || typeof st.seen !== "object") st.seen = {};
       // Proteção simples: o mesmo aparelho conta 1 visualização e 1 clique
       // por projeto por dia. Chaves antigas são limpas para não crescer sem fim.
-      const day = now.toISOString().slice(0, 10);
+      const day = spDateKey(now);
       for (const k of Object.keys(st.seen)) if (!k.endsWith("|" + day)) delete st.seen[k];
       const key = `${device}|${kind}|${day}`;
       if (st.seen[key]) return sendJson(res, 200, { ok: true, counted: false, stats: statsOf(item.id) });
       st.seen[key] = 1;
       st[kind] = (st[kind] || 0) + 1;
+      recordStatEvent(item, kind, now); // quebra datada do mesmo evento (etapa 7)
       await save();
       return sendJson(res, 200, { ok: true, counted: true, stats: statsOf(item.id) });
     }
@@ -903,6 +1141,11 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/admin/")) {
       if (!isAdmin(req)) return sendJson(res, 401, { error: "Faça login no painel." });
 
+      if (p === "/api/admin/statistics" && req.method === "GET") {
+        return sendJson(res, 200, buildStatistics(
+          url.searchParams.get("period"), url.searchParams.get("granularity"), now));
+      }
+
       if (p === "/api/admin/state" && req.method === "GET") {
         const items = allItems().map((i) => {
           const owner = data.users.find((u) => u.id === i.ownerId);
@@ -1053,7 +1296,7 @@ const server = http.createServer(async (req, res) => {
         } else if (action === "delete") {
           notifyOwner(it, "excluido", "Projeto removido", `O Daniel removeu "${it.name}" do MUNDO APP.`);
           data.items = data.items.filter((i) => i.id !== it.id);
-          delete data.itemStats[it.id]; delete data.ratings[it.id];
+          delete data.itemStats[it.id]; delete data.ratings[it.id]; dropItemStatEvents(it.id);
           data.reviews = (data.reviews || []).filter((r) => r.itemId !== it.id);
           if (SEED.some((s) => s.id === it.id))
             data.items.push({ ...it, status: "rejected", paused: true, featured: false, sponsored: false });
@@ -1108,7 +1351,7 @@ const server = http.createServer(async (req, res) => {
           // Conta excluída: avaliações dela e denúncias feitas por ela saem junto.
           data.reviews = (data.reviews || []).filter((r) => r.userId !== user.id);
           for (const r of data.reviews) r.reports = (r.reports || []).filter((x) => x.userId !== user.id);
-          if (b.mode === "deleteProjects") for (const it of mine) delete data.itemStats[it.id];
+          if (b.mode === "deleteProjects") for (const it of mine) { delete data.itemStats[it.id]; dropItemStatEvents(it.id); }
           data.users = data.users.filter((u) => u.id !== user.id);
           await save();
           return sendJson(res, 200, { ok: true, projects: mine.length, mode: b.mode === "deleteProjects" ? "deleteProjects" : "keepProjects" });
@@ -1256,7 +1499,7 @@ if (require.main === module) {
       process.exit(1);
     });
 }
-module.exports = { prepareDatabaseUrl, videoEmbed, lastUpdateOf };
+module.exports = { prepareDatabaseUrl, videoEmbed, lastUpdateOf, spDateKey, buildStatistics };
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, async () => {
     server.close();
