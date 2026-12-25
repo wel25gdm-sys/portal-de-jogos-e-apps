@@ -279,6 +279,19 @@
   .chart-lab{font-size:10.5px;font-weight:600;margin-top:5px;white-space:nowrap}
   .chart-col.on .chart-lab{color:var(--blue-d);font-weight:800}
   .chart-col.on .chart-bar{outline:2px solid var(--ink);outline-offset:1px}
+
+  /* Descobertas e recomendações (etapa 8) */
+  .sec-sub{color:var(--mut);font-size:13.5px;margin:-6px 0 10px;line-height:1.45}
+  .badge.new{color:#7c2d12;background:#ffedd5}
+  .disc-card{border:1.5px solid var(--line);background:linear-gradient(180deg,#f4f9ff,#fff);border-radius:18px;padding:18px}
+  .disc-card b{font-size:17px}
+  .disc-card p{margin:6px 0 14px;color:var(--mut);font-size:14.5px;line-height:1.55}
+  .disc-card .list .rowcard{border-bottom:0;padding-top:2px}
+  .favchips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 14px}
+  .popcats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .popcats button{border:1px solid var(--line);background:#fff;border-radius:16px;padding:16px 14px;text-align:left;color:var(--ink)}
+  .popcats b{display:block;font-size:15.5px}
+  .popcats span{display:block;color:var(--mut);font-size:12.5px;margin-top:4px;line-height:1.45}
   .hidden{display:none!important}
   @media(min-width:720px){.feat{flex-basis:560px}}
 </style>
@@ -286,6 +299,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=12"></script>
+<script src="/app.js?v=13"></script>
 </body>
 </html>

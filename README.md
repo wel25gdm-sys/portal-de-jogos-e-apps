@@ -109,3 +109,18 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   ranking "Tudo", sem data para gráfico. Retenção: dias com mais de 400
   dias viram agregado mensal (statMonthly, até 60 meses), mantendo os
   totais; tudo incluído no backup, no mesmo banco Neon.
+- Descobertas e recomendações (etapa 8): na vitrine existente, sem remover
+  seções — Em alta por visualizações+cliques reais (últimos 7 dias pesam
+  mais, quebra datada da etapa 7), Lançamentos recentes por data real de
+  publicação/aprovação (selo Novo até 30 dias), Mais bem avaliados por nota
+  ponderada bayesiana (soma + 3,5x5)/(quantidade + 5) mostrando média e
+  total reais, categorias favoritas do visitante (chips; salvo no aparelho
+  e, logado, na conta existente) com seção Para você, Categorias populares
+  com projetos/visualizações/cliques reais, e Descobrir algo novo sorteando
+  aprovados sem repetir os já mostrados na sessão. Só aprovados/não
+  pausados, nenhum número fictício; seções sem conteúdo suficiente ficam
+  ocultas e o mesmo projeto não se repete em várias seções quando há
+  opções (catálogo com 2 projetos não vira vitrine repetida). A vitrine
+  percebe projeto novo aprovado sozinha: consulta leve
+  /api/catalog/version a cada 45s e ao voltar para a aba, baixando o
+  catálogo só se mudou, sem recarregar nem perder rolagem/busca/filtro.

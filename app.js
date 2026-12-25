@@ -83,12 +83,13 @@ function badges(it) {
   b.push(`<span class="badge">${it.type === "app" ? "App" : "Jogo"}</span>`);
   b.push(`<span class="badge ${it.priceType === "pago" ? "paid" : "free"}">${esc(priceLabel(it))}</span>`);
   b.push(`<span class="badge">${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}</span>`);
+  if (it.isNew) b.push(`<span class="badge new">Novo</span>`);
   if (it.featuredActive) b.push(`<span class="badge paid">${it.sponsored ? "Patrocinado" : "Destaque"}</span>`);
   if (it.tested) b.push(`<span class="badge tested">Testado pelo MUNDO APP</span>`);
   return `<div class="badges">${b.join("")}</div>`;
 }
 function ratingText(it) {
-  if (!it.rating || !it.rating.count) return "Novo";
+  if (!it.rating || !it.rating.count) return "Sem avaliações";
   return `${String(it.rating.avg).replace(".", ",")} ★ (${it.rating.count})`;
 }
 function openExternal(it) {
@@ -105,7 +106,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
+const state = { favCats: [], favEdit: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -154,6 +155,137 @@ function visibleItems() {
   }
   return items;
 }
+/* ===== Etapa 8: central de descobertas e recomendações =====
+   Tudo com dados reais do catálogo (só aprovados/não pausados, como o
+   servidor entrega). Seções sem conteúdo suficiente ficam ocultas e um
+   projeto não se repete em várias seções quando há opções. */
+function trendRecent(it) { const r = it.recent || {}; return (r.views || 0) + 2 * (r.clicks || 0); }
+function trendTotal(it) { const st = it.stats || {}; return (st.views || 0) + 2 * (st.clicks || 0); }
+function pickSection(candidates, used, n) {
+  const chosen = candidates.filter((i) => !used.has(i.id)).slice(0, n || 5);
+  chosen.forEach((i) => used.add(i.id));
+  return chosen;
+}
+function sectionHtml(title, sub, list) {
+  if (!list.length) return "";
+  return `<section><div class="wrap"><h2 class="sec">${title}</h2>
+    ${sub ? `<p class="sec-sub">${sub}</p>` : ""}
+    <div class="list">${list.map(rowCard).join("")}</div></div></section>`;
+}
+function saveFavCatsLocal() {
+  try { localStorage.setItem("mundo_fav_cats", JSON.stringify(state.favCats)); } catch (e) {}
+}
+function loadFavCatsLocal() {
+  try {
+    const v = JSON.parse(localStorage.getItem("mundo_fav_cats") || "[]");
+    return Array.isArray(v) ? v.filter((c) => typeof c === "string") : [];
+  } catch (e) { return []; }
+}
+async function syncFavAfterAuth() {
+  if (!state.user) return;
+  const account = state.user.favoriteCategories || [];
+  if (account.length) { state.favCats = account.slice(); saveFavCatsLocal(); }
+  else if (state.favCats.length) {
+    try { await api("/api/auth/favorite-categories", { method: "POST",
+      body: JSON.stringify({ categories: state.favCats }) }); } catch (e) {}
+  }
+}
+function favoritesCard() {
+  const cats = state.data.categories;
+  if (!state.favEdit && !state.favCats.length) {
+    return `<section><div class="wrap"><div class="disc-card">
+      <b>Para você</b>
+      <p>Escolha suas categorias favoritas e o MUNDO APP recomenda jogos e apps do seu gosto.</p>
+      <button class="btn small" data-favedit>Escolher categorias</button>
+    </div></div></section>`;
+  }
+  if (!state.favEdit) {
+    return `<section><div class="wrap"><div class="disc-card">
+      <b>Suas categorias favoritas</b>
+      <div class="favchips">${state.favCats.map((c) =>
+        `<button class="chip-btn on" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+      <button class="btn small ghost" data-favedit>Editar categorias</button>
+    </div></div></section>`;
+  }
+  return `<section><div class="wrap"><div class="disc-card">
+    <b>Quais categorias você gosta?</b>
+    <p>Toque para escolher até 8. ${state.user ? "Fica salvo na sua conta e neste aparelho." : "Fica salvo neste aparelho; com conta grátis, salva também na sua conta."}</p>
+    <div class="favchips">${cats.map((c) =>
+      `<button class="chip-btn ${state.favCats.includes(c) ? "on" : ""}" data-favcat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+    <button class="btn small" data-favdone>Pronto</button>
+  </div></div></section>`;
+}
+function popularCategories(items) {
+  const byCat = new Map();
+  for (const it of items) {
+    const e = byCat.get(it.category) || { c: it.category, n: 0, views: 0, clicks: 0 };
+    e.n++; e.views += (it.stats || {}).views || 0; e.clicks += (it.stats || {}).clicks || 0;
+    byCat.set(it.category, e);
+  }
+  return [...byCat.values()]
+    .sort((a, b) => (b.views + 2 * b.clicks) - (a.views + 2 * a.clicks) || b.n - a.n);
+}
+function popularCatsSection(items) {
+  const pops = popularCategories(items).slice(0, 6);
+  if (pops.length < 2) return "";
+  return `<section><div class="wrap"><h2 class="sec">Categorias populares</h2>
+    <p class="sec-sub">Pelas visualizações e cliques reais de cada categoria. Toque para ver os projetos.</p>
+    <div class="popcats">${pops.map((e) => `<button data-cat="${esc(e.c)}"><b>${esc(e.c)}</b>
+      <span>${e.n} ${e.n === 1 ? "projeto" : "projetos"}${e.views || e.clicks ? ` · ${e.views} visualizações · ${e.clicks} cliques` : ""}</span></button>`).join("")}
+    </div></div></section>`;
+}
+function discoverSection(items) {
+  if (!items.length) return "";
+  const chosen = state.discoverId ? items.find((i) => i.id === state.discoverId) : null;
+  return `<section><div class="wrap"><div class="disc-card discover">
+    <b>Descobrir algo novo</b>
+    <p>Um projeto aprovado sorteado para você conhecer.</p>
+    ${chosen ? `<div class="list">${rowCard(chosen)}</div>` : ""}
+    <button class="btn small ${chosen ? "ghost" : ""}" data-discover>${chosen ? "Sortear outro" : "Sortear um projeto"}</button>
+  </div></div></section>`;
+}
+function pickDiscover(pool) {
+  if (!pool.length) return null;
+  let candidates = pool.filter((i) => !state.discoverSeen.includes(i.id));
+  if (!candidates.length) {
+    state.discoverSeen = state.discoverId ? [state.discoverId] : [];
+    candidates = pool.filter((i) => i.id !== state.discoverId);
+  }
+  if (!candidates.length) candidates = pool;
+  const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+  state.discoverId = chosen.id;
+  if (!state.discoverSeen.includes(chosen.id)) state.discoverSeen.push(chosen.id);
+  return chosen;
+}
+function discoverySections(items, featured, sponsored) {
+  const used = new Set([...featured, ...sponsored].map((i) => i.id));
+  const byTrend = (a, b) => trendRecent(b) - trendRecent(a) || trendTotal(b) - trendTotal(a)
+    || (b.rating.count - a.rating.count);
+  const emAltaAll = items.filter((i) => trendTotal(i) > 0).sort(byTrend);
+  // Para você escolhe primeiro (é a seção personalizada); as demais pegam o
+  // que sobrou, sem repetir o mesmo projeto.
+  const paraVoce = state.favCats.length ? pickSection(
+    items.filter((i) => state.favCats.includes(i.category))
+      .sort((a, b) => ((b.rating.score || 0) - (a.rating.score || 0)) || byTrend(a, b)), used, 5) : [];
+  const emAlta = pickSection(emAltaAll, used, 5);
+  const lancamentos = pickSection(items.filter((i) => i.isNew)
+    .sort((a, b) => String(b.publishedAt || "").localeCompare(String(a.publishedAt || ""))), used, 5);
+  const bemAvaliados = pickSection(items.filter((i) => i.rating && i.rating.count > 0)
+    .sort((a, b) => (b.rating.score || 0) - (a.rating.score || 0) || b.rating.count - a.rating.count), used, 5);
+  const anyRecent = emAltaAll.some((i) => trendRecent(i) > 0);
+  return [
+    favoritesCard(),
+    sectionHtml("Para você", state.favCats.length
+      ? "Das suas categorias favoritas: " + state.favCats.join(", ") + "." : "", paraVoce),
+    sectionHtml("Em alta", anyRecent
+      ? "Visualizações e cliques reais, com os últimos 7 dias pesando mais."
+      : "Visualizações e cliques reais dos projetos.", emAlta),
+    sectionHtml("Lançamentos recentes", "Publicados nos últimos 30 dias, do mais novo para o mais antigo.", lancamentos),
+    sectionHtml("Mais bem avaliados", "Nota ponderada pela quantidade de avaliações: muitas notas boas valem mais que uma só.", bemAvaliados),
+    popularCatsSection(items),
+    discoverSection(items),
+  ].join("");
+}
 function rowCard(it) {
   return `<div class="rowcard">
     <img class="ic" src="${esc(it.cover)}" alt="" loading="lazy" data-open="${it.id}" onerror="this.src='/icon-192.png'">
@@ -167,9 +299,6 @@ function renderPortal() {
   const items = visibleItems();
   const featured = items.filter((i) => i.featuredActive);
   const sponsored = items.filter((i) => i.sponsored && i.featuredActive);
-  const featuredIds = new Set(featured.map((i) => i.id));
-  const emAlta = items.filter((i) => !featuredIds.has(i.id))
-    .sort((a, b) => (b.rating.count - a.rating.count) || (b.rating.avg || 0) - (a.rating.avg || 0));
   const cats = ["Em alta", "Destaques", ...state.data.categories];
   const radar = state.data.radar;
 
@@ -195,8 +324,7 @@ function renderPortal() {
           </div>`).join("")}</div></section>` : ""}
       ${sponsored.length ? `<section><div class="wrap"><h2 class="sec">Patrocinados</h2>
         <div class="list">${sponsored.map(rowCard).join("")}</div></div></section>` : ""}
-      ${emAlta.length ? `<section><div class="wrap"><h2 class="sec">Em alta</h2>
-        <div class="list">${emAlta.map(rowCard).join("")}</div></div></section>` : ""}
+      ${discoverySections(items, featured, sponsored)}
       ${!items.length ? `<section><div class="wrap"><div class="empty">Ainda não há ${state.filter === "apps" ? "aplicativos" : "itens"} por aqui.<br>Criadores podem enviar o seu na aba <b>Enviar</b>.</div></div></section>` : ""}
       <section><div class="wrap">
         <div class="radar"><b>Radar de Vagas de Destaque</b>
@@ -211,7 +339,8 @@ function renderPortal() {
     const byCat = state.data.categories.map((c) => ({
       c, n: state.data.items.filter((i) => i.category === c).length,
     }));
-    main = `<section><div class="wrap"><h2 class="sec">Explorar categorias</h2>
+    main = `${favoritesCard()}${popularCatsSection(items)}
+      <section><div class="wrap"><h2 class="sec">Explorar categorias</h2>
       <div class="catgrid">${byCat.map(({ c, n }) =>
         `<button data-cat="${esc(c)}">${esc(c)}<span>${n ? n + (n === 1 ? " item" : " itens") : "Em breve"}</span></button>`).join("")}
       </div></div></section>
@@ -687,6 +816,7 @@ function bindPortal() {
     try {
       const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify(payload) });
       state.user = r.user;
+      await syncFavAfterAuth().catch(() => {});
       await loadMyProjects().catch(() => {});
       if (r.recoveryCode) state.recoveryCode = r.recoveryCode;
       toast(mode === "register" ? "Conta criada! Bem-vindo ao MUNDO APP." : "Bem-vindo de volta!");
@@ -751,6 +881,22 @@ function bindPortal() {
   document.querySelectorAll("[data-chip]").forEach((b) => b.onclick = () => { state.category = b.dataset.chip; renderPortal(); });
   document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { state.view = b.dataset.view; state.detail = null; if (state.view === "enviar") state.editing = null; window.scrollTo(0, 0); renderPortal(); });
   document.querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { state.category = b.dataset.cat; state.view = "vitrine"; window.scrollTo(0, 0); renderPortal(); });
+  document.querySelectorAll("[data-favedit]").forEach((b) => b.onclick = () => { state.favEdit = true; renderPortal(); });
+  document.querySelectorAll("[data-favdone]").forEach((b) => b.onclick = () => { state.favEdit = false; renderPortal(); });
+  document.querySelectorAll("[data-favcat]").forEach((b) => b.onclick = () => {
+    const c = b.dataset.favcat;
+    if (state.favCats.includes(c)) state.favCats = state.favCats.filter((x) => x !== c);
+    else if (state.favCats.length < 8) state.favCats = [...state.favCats, c];
+    else { toast("Você pode escolher até 8 categorias favoritas."); return; }
+    saveFavCatsLocal();
+    if (state.user) api("/api/auth/favorite-categories", { method: "POST",
+      body: JSON.stringify({ categories: state.favCats }) }).catch(() => {});
+    renderPortal();
+  });
+  document.querySelectorAll("[data-discover]").forEach((b) => b.onclick = () => {
+    if (!pickDiscover(visibleItems())) return;
+    renderPortal();
+  });
   document.querySelectorAll("[data-open]").forEach((el) => el.onclick = () => openProject(el.dataset.open));
   document.querySelectorAll("[data-play]").forEach((b) => b.onclick = (e) => {
     e.stopPropagation();
@@ -792,6 +938,7 @@ function bindPortal() {
       const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify({
         name: fd.get("name"), email: fd.get("email"), password: fd.get("password") }) });
       state.user = r.user;
+      await syncFavAfterAuth().catch(() => {});
       await loadMyProjects().catch(() => {});
       if (r.recoveryCode) {
         state.recoveryCode = r.recoveryCode;
@@ -931,17 +1078,54 @@ function bindPortal() {
   }
 }
 
+let catalogWatchStarted = false;
+async function refreshCatalogIfChanged() {
+  if (IS_ADM || !state.data || state._refreshing) return;
+  state._refreshing = true;
+  try {
+    const v = await api("/api/catalog/version");
+    if (!v.version || v.version === state.data.version) return;
+    const fresh = await api("/api/catalog");
+    state.data = fresh;
+    if (state.detail) {
+      const it = fresh.items.find((i) => i.id === state.detail.id);
+      if (it) state.detail = it;
+      return; // não interrompe quem está na página do projeto
+    }
+    if (state.view !== "vitrine" && state.view !== "explorar") return;
+    const y = window.scrollY || 0;
+    const q = $("#q");
+    const searching = q && document.activeElement === q;
+    const pos = searching ? q.selectionStart : null;
+    renderPortal();
+    window.scrollTo(0, y);
+    if (searching) { const nq = $("#q"); if (nq) { nq.focus(); nq.setSelectionRange(pos, pos); } }
+  } catch (e) { /* sem internet agora: tenta no próximo ciclo */ }
+  finally { state._refreshing = false; }
+}
+function startCatalogWatch() {
+  if (catalogWatchStarted || IS_ADM) return;
+  catalogWatchStarted = true;
+  setInterval(() => { if (!document.hidden) refreshCatalogIfChanged(); }, 45000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshCatalogIfChanged();
+  });
+  window.addEventListener("focus", () => refreshCatalogIfChanged());
+}
 async function bootPortal() {
+  state.favCats = loadFavCatsLocal();
   $("#app").innerHTML = `<div class="wrap" style="padding-top:60px;text-align:center;color:var(--mut)">Carregando o MUNDO APP...</div>`;
   try {
     await loadCatalog();
     try {
       const me = await api("/api/auth/me");
       state.user = me.user;
+      await syncFavAfterAuth().catch(() => {});
       if (state.user) await loadMyProjects();
     } catch (e) { state.user = null; }
     const itemId = routeProjectId();
     renderPortal();
+    startCatalogWatch();
     if (itemId) openProject(itemId, false);
   } catch (e) {
     $("#app").innerHTML = `<div class="wrap" style="padding-top:60px"><div class="err">Não consegui carregar o MUNDO APP agora. Confira sua internet e <a href="/">toque para tentar de novo</a>.</div></div>`;

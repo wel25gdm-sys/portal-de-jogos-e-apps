@@ -265,8 +265,13 @@ function ratingOf(id) {
   const vals = legacy.concat(visibleReviews(id).map((r) => r.stars));
   const dist = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
   for (const v of vals) if (dist[v] != null) dist[v]++;
-  if (!vals.length) return { avg: null, count: 0, dist };
-  return { avg: Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10, count: vals.length, dist };
+  if (!vals.length) return { avg: null, count: 0, dist, score: null };
+  const avgRaw = vals.reduce((a, b) => a + b, 0) / vals.length;
+  // Etapa 8: nota ponderada (bayesiana simples) para "Mais bem avaliados":
+  // score = (soma das notas + 3,5 x 5) / (quantidade + 5). Uma única nota 5
+  // não passa na frente de muitas notas altas; a média exibida continua real.
+  const score = Math.round(((vals.reduce((a, b) => a + b, 0) + 3.5 * 5) / (vals.length + 5)) * 100) / 100;
+  return { avg: Math.round(avgRaw * 10) / 10, count: vals.length, dist, score };
 }
 function publicReview(r, user) {
   return {
@@ -319,11 +324,34 @@ function lastUpdateOf(it) {
   if (!dates.length) return null;
   return new Date(Math.max(...dates.map((d) => d.getTime()))).toISOString();
 }
+function publishedAtOf(it) {
+  // Data real de publicação: última aprovação no histórico; sem histórico
+  // (seed/projetos antigos), a data de cadastro. Nada é inventado.
+  const approvals = (it.history || []).filter((h) => h && h.type === "aprovado" && h.at)
+    .map((h) => new Date(h.at)).filter((d) => !Number.isNaN(d.getTime()));
+  if (approvals.length) return new Date(Math.max(...approvals.map((d) => d.getTime()))).toISOString();
+  if (it.decision && it.decision.type === "approved" && it.decision.at) return it.decision.at;
+  return it.createdAt || null;
+}
+function recentStatsOf(id, now) {
+  // Visualizações/cliques dos últimos 7 dias (quebra datada da etapa 7).
+  let views = 0, clicks = 0;
+  const today = spDateKey(now);
+  for (let i = 0; i < 7; i++) {
+    const bucket = (data.statDaily || {})[addDaysKey(today, -i)];
+    const e = bucket && bucket.items ? bucket.items[id] : null;
+    if (e) { views += e.views || 0; clicks += e.clicks || 0; }
+  }
+  return { views, clicks };
+}
 function publicItem(it, now) {
   const { contact, pixProof, ownerId, history, decision, ...pub } = it;
   const embed = videoEmbed(it.video);
+  const publishedAt = publishedAtOf(it);
   return { ...pub, version: it.version || "1.0.0", video: embed ? it.video : "",
-    videoEmbed: embed || "", lastUpdate: lastUpdateOf(it),
+    videoEmbed: embed || "", lastUpdate: lastUpdateOf(it), publishedAt,
+    isNew: !!publishedAt && (now - new Date(publishedAt)) >= 0 && (now - new Date(publishedAt)) <= 30 * 86400000,
+    stats: statsOf(it.id), recent: recentStatsOf(it.id, now),
     featuredActive: featuredActive(it, now), rating: ratingOf(it.id) };
 }
 function publicProject(id, now) {
@@ -629,7 +657,8 @@ function setAdminCookie(req, res) {
 const normEmail = (v) => String(v == null ? "" : v).trim().toLowerCase().slice(0, 120);
 const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v || "");
 function publicUser(u) {
-  return u ? { id: u.id, name: u.name, email: u.email, role: "developer", createdAt: u.createdAt } : null;
+  return u ? { id: u.id, name: u.name, email: u.email, role: "developer", createdAt: u.createdAt,
+    favoriteCategories: Array.isArray(u.favoriteCategories) ? u.favoriteCategories : [] } : null;
 }
 function devSessionToken(user) {
   return signToken({ scope: "developer", uid: user.id, sv: user.sessionVersion || 0, exp: Date.now() + 1000 * 60 * 60 * 24 * 30 });
@@ -698,6 +727,13 @@ function manifest(adm) {
   });
 }
 
+function catalogVersion(now) {
+  const items = allItems().filter((i) => i.status === "approved" && !i.paused)
+    .map((i) => publicItem(i, now));
+  return crypto.createHash("sha1").update(JSON.stringify({
+    items, settings: data.settings })).digest("hex").slice(0, 16);
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   const p = url.pathname;
@@ -726,12 +762,18 @@ const server = http.createServer(async (req, res) => {
     if (p === "/health") return send(res, 200, "ok");
 
     // ----- API pública -----
+    if (p === "/api/catalog/version" && req.method === "GET") {
+      // Etapa 8: versão leve do catálogo para a vitrine perceber projeto novo
+      // aprovado sem baixar o catálogo inteiro a cada poucos segundos.
+      return sendJson(res, 200, { version: catalogVersion(now) });
+    }
     if (p === "/api/catalog" && req.method === "GET") {
       const items = allItems()
         .filter((i) => i.status === "approved" && !i.paused)
         .map((i) => publicItem(i, now));
       const ocupadas = items.filter((i) => i.featuredActive).length;
       return sendJson(res, 200, {
+        version: catalogVersion(now),
         items,
         categories: CATEGORIES,
         settings: {
@@ -787,6 +829,18 @@ const server = http.createServer(async (req, res) => {
     };
     if (p === "/api/auth/me" && req.method === "GET") {
       return sendJson(res, 200, { user: publicUser(currentDeveloper(req)) });
+    }
+    if (p === "/api/auth/favorite-categories" && req.method === "POST") {
+      // Etapa 8: categorias favoritas salvas na conta existente (o aparelho
+      // guarda também no localStorage para visitante sem login).
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Faça login para salvar suas categorias favoritas na conta." });
+      const b = await readBody(req);
+      const cats = Array.isArray(b.categories)
+        ? [...new Set(b.categories.filter((c) => CATEGORIES.includes(c)))].slice(0, 8) : [];
+      user.favoriteCategories = cats;
+      await save();
+      return sendJson(res, 200, { ok: true, favoriteCategories: cats });
     }
     if (p === "/api/auth/register" && req.method === "POST") {
       const b = await readBody(req);
