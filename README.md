@@ -401,3 +401,10 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   "Portal do Criador" nem o card ao abrir ou rolar; card com respiro
   extra no topo. Nas demais telas a barra fina ao rolar continua igual.
   Cache app.js?v=30 / SW mundo-app-v30.
+
+- Troca de senha do criador (25/12): `POST /api/dev/password` autenticado
+  (campos `currentPassword`/`newPassword`), exige senha atual correta e
+  nova com 6+ caracteres, salt/hash novos, outras sessões invalidadas via
+  sessionVersion e sessão atual renovada por cookie. Formulário discreto
+  na aba Perfil público da Área do criador (atual/nova/confirmar, olhinho).
+  Cache app.js?v=31 / SW mundo-app-v31.

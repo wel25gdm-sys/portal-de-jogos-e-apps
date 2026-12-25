@@ -1064,6 +1064,17 @@ function renderConta() {
           <button class="btn" type="submit" style="padding:13px 22px">Associar</button>
         </form>
       </div>
+      <div class="disc-card" style="margin-bottom:18px">
+        <b>🔒 Trocar senha da conta</b>
+        <p>Use a senha atual para criar uma nova. As outras sessões abertas da sua conta são encerradas; esta continua conectada.</p>
+        <div id="password-err"></div>
+        <form id="password-form">
+          ${passField("Senha atual *", "currentPassword", 'required autocomplete="current-password"')}
+          ${passField("Nova senha *", "newPassword", 'required minlength="6" autocomplete="new-password" placeholder="Pelo menos 6 caracteres"')}
+          ${passField("Confirmar nova senha *", "confirmPassword", 'required minlength="6" autocomplete="new-password"')}
+          <button class="btn" type="submit" style="width:100%;padding:15px">Trocar senha</button>
+        </form>
+      </div>
       </div>
       <div data-creator-section="projetos" class="${state.creatorTab === "projetos" ? "" : "hidden"}">
       <h2 class="sec">Resumo dos meus projetos</h2>
@@ -2064,6 +2075,25 @@ function bindPortal() {
       }
     };
   }
+  const passwordForm = $("#password-form");
+  if (passwordForm) passwordForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(passwordForm);
+    const errBox = $("#password-err");
+    if (fd.get("newPassword") !== fd.get("confirmPassword")) {
+      errBox.innerHTML = `<div class="err">As senhas novas não são iguais. Confira com o olhinho.</div>`;
+      return;
+    }
+    try {
+      await api("/api/dev/password", { method: "POST", body: JSON.stringify({
+        currentPassword: fd.get("currentPassword"), newPassword: fd.get("newPassword") }) });
+      passwordForm.reset();
+      errBox.innerHTML = `<div class="note">✅ Senha trocada com sucesso! Use a nova senha no próximo login.</div>`;
+      toast("Senha trocada com sucesso! 🔒");
+    } catch (err) {
+      errBox.innerHTML = `<div class="err">${esc(err.message)}</div>`;
+    }
+  };
   const close = $("#detail-close");
   if (close) close.onclick = () => closeProject();
   const unavBack = $("#unavailable-back");

@@ -1650,6 +1650,29 @@ const server = http.createServer(async (req, res) => {
       setDevCookie(req, res, user);
       return sendJson(res, 200, { ok: true, user: publicUser(user), recoveryCode });
     }
+    // Troca de senha do criador logado: exige sessão + senha atual correta.
+    // Salt/hash novos, outras sessões invalidadas (sessionVersion) e a sessão
+    // atual renovada com cookie novo. Nunca retorna senha nem hash.
+    if (p === "/api/dev/password" && req.method === "POST") {
+      const user = currentDeveloper(req);
+      if (!user) return sendJson(res, 401, { error: "Entre na Área do criador para trocar a senha." });
+      const b = await readBody(req);
+      const current = String(b.currentPassword || ""), next = String(b.newPassword || "");
+      const lim = authLimited(req, user.email);
+      if (lim.blocked) return sendJson(res, 429, { error: "Muitas tentativas. Aguarde alguns minutos." });
+      if (next.length < 6) return sendJson(res, 400, { error: "Crie uma nova senha com pelo menos 6 caracteres." });
+      if (!safeEqual(hashPass(current, user.salt), user.passHash)) {
+        lim.tries.push(Date.now()); loginTries.set(lim.key, lim.tries);
+        return sendJson(res, 401, { error: "Senha atual incorreta." });
+      }
+      if (next === current) return sendJson(res, 400, { error: "A nova senha precisa ser diferente da atual." });
+      user.salt = crypto.randomBytes(16).toString("hex");
+      user.passHash = hashPass(next, user.salt);
+      user.sessionVersion = (user.sessionVersion || 0) + 1;
+      await save();
+      setDevCookie(req, res, user);
+      return sendJson(res, 200, { ok: true });
+    }
 
     // Campos editáveis de um projeto (nunca status/destaque/Pix/testado).
     const projectFields = (b, user) => ({
