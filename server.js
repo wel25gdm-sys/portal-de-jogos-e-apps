@@ -1,4 +1,4 @@
-// Portal de Jogos & Apps — criado por Daniel.
+// MUNDO APP — criado por Daniel.
 // Loja web estilo Play Store morando no endereço próprio do Daniel.
 // Sem dependências: só Node. Catálogo inicial (seed) permanente no código;
 // envios/avaliações/reportes/ajustes/senha em data.json no servidor, com
@@ -11,8 +11,8 @@ const crypto = require("crypto");
 const coverBase64 = require("./cover");
 const icons = require("./icons");
 
-const TITLE = "Portal de Jogos & Apps";
-const DESC = "Jogos e aplicativos para jogar no celular. Criado por Daniel.";
+const TITLE = "MUNDO APP";
+const DESC = "Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.";
 const ADMIN_EMAIL = "wel.25gdm@gmail.com";
 const DATA_FILE = path.join(__dirname, "data.json");
 const cover = Buffer.from(coverBase64, "base64");
@@ -173,19 +173,19 @@ const indexHtml = () => fs.readFileSync(path.join(__dirname, "index.html"), "utf
 const appJs = () => fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
 const swJs = () => fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
 
-const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#2563eb"/><rect x="14" y="35" width="72" height="32" rx="16" fill="#fff"/><rect x="25" y="47" width="16" height="7" fill="#2563eb"/><rect x="29.5" y="42.5" width="7" height="16" fill="#2563eb"/><circle cx="66" cy="44" r="4.5" fill="#ef4444"/><circle cx="76" cy="52" r="4.5" fill="#f59e0b"/><circle cx="66" cy="60" r="4.5" fill="#22c55e"/></svg>`;
+const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0b5ed7"/><circle cx="50" cy="46" r="27" fill="#1293e8"/><path d="M30 38c6-8 16-11 24-7-3 6-10 7-14 12-4 4-11 2-10-5zM55 58c7-3 15 1 16 7-6 6-16 6-21 1 0-4 2-7 5-8z" fill="#7ed321"/><ellipse cx="50" cy="52" rx="42" ry="13" fill="none" stroke="#ffc400" stroke-width="6" transform="rotate(-14 50 52)"/></svg>`;
 
 function manifest(adm) {
   return JSON.stringify({
-    name: adm ? "ADM Portal" : TITLE,
-    short_name: adm ? "ADM Portal" : "Portal Jogos",
+    name: adm ? "ADM MUNDO APP" : TITLE,
+    short_name: adm ? "ADM Mundo" : "MUNDO APP",
     description: DESC,
     lang: "pt-BR",
     start_url: adm ? "/adm" : "/",
     scope: adm ? "/adm" : "/",
     display: "standalone",
     background_color: "#ffffff",
-    theme_color: "#2563eb",
+    theme_color: "#0b5ed7",
     icons: [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
@@ -426,7 +426,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { error: "Rota não encontrada." });
     }
 
-    // ----- Páginas (Portal e ADM, mesmo app) -----
+    // ----- Páginas (MUNDO APP e ADM, mesmo app) -----
     if (p === "/" || p === "/adm" || p === "/index.html") {
       let html = indexHtml();
       const origin = `https://${req.headers.host || "portal-de-jogos-e-apps.onrender.com"}`;

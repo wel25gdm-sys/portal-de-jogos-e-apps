@@ -1,4 +1,4 @@
-// Portal de Jogos & Apps — criado por Daniel.
+// MUNDO APP — criado por Daniel.
 "use strict";
 const $ = (s, el) => (el || document).querySelector(s);
 const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) =>
@@ -65,7 +65,7 @@ function badges(it) {
   b.push(`<span class="badge ${it.priceType === "pago" ? "paid" : "free"}">${esc(priceLabel(it))}</span>`);
   b.push(`<span class="badge">${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}</span>`);
   if (it.featuredActive) b.push(`<span class="badge paid">${it.sponsored ? "Patrocinado" : "Destaque"}</span>`);
-  if (it.tested) b.push(`<span class="badge tested">Testado pelo Portal</span>`);
+  if (it.tested) b.push(`<span class="badge tested">Testado pelo MUNDO APP</span>`);
   return `<div class="badges">${b.join("")}</div>`;
 }
 function ratingText(it) {
@@ -73,7 +73,7 @@ function ratingText(it) {
   return `${String(it.rating.avg).replace(".", ",")} ★ (${it.rating.count})`;
 }
 function openExternal(it) {
-  const ok = confirm(`Você vai sair do Portal para abrir "${it.name}" em outro endereço. Continuar?`);
+  const ok = confirm(`Você vai sair do MUNDO APP para abrir "${it.name}" em outro endereço. Continuar?`);
   if (ok) window.open(it.link, "_blank", "noopener");
 }
 
@@ -142,8 +142,8 @@ function renderPortal() {
           <p>${radar.livres} de ${radar.vagas} vagas livres para destacar seu jogo ou app na vitrine. Envie o seu e escolha Destaque de 7 ou 30 dias.</p>
           <div class="bar"><i style="width:${radar.vagas ? Math.round(radar.ocupadas / radar.vagas * 100) : 0}%"></i></div>
         </div>
-        <div class="cover-sig"><img src="/capa.png" alt="Capa do Portal de Jogos e Apps">
-          <p>Portal de Jogos &amp; Apps · criado por Daniel</p></div>
+        <div class="cover-sig"><img src="/capa.png" alt="Capa do MUNDO APP">
+          <p><b>Descubra. Jogue. Explore.</b> Um universo de jogos e aplicativos para você se divertir! · MUNDO APP, criado por Daniel</p></div>
       </div></section>`;
     }
   } else if (state.view === "explorar") {
@@ -154,7 +154,7 @@ function renderPortal() {
       <div class="catgrid">${byCat.map(({ c, n }) =>
         `<button data-cat="${esc(c)}">${esc(c)}<span>${n ? n + (n === 1 ? " item" : " itens") : "Em breve"}</span></button>`).join("")}
       </div></div></section>
-      <section><div class="wrap"><h2 class="sec">Tudo no Portal</h2>
+      <section><div class="wrap"><h2 class="sec">Tudo no MUNDO APP</h2>
       ${items.length ? `<div class="grid">${items.map((it) => `
         <div class="gcard" data-open="${it.id}"><img src="${esc(it.cover)}" alt="" loading="lazy" onerror="this.src='/capa.png'">
         <b>${esc(it.name)}</b><span>${esc(it.creator)} · ${ratingText(it)}</span>${badges(it)}</div>`).join("")}</div>`
@@ -167,7 +167,7 @@ function renderPortal() {
   app.innerHTML = `
   <header class="top"><div class="wrap">
     <div class="brand"><img src="/icon-192.png" alt="">
-      <div><h1>Portal de Jogos &amp; Apps</h1><p>Jogos e Aplicativos · por Daniel</p></div>
+      <div><h1><span class="w-mundo">MUNDO</span> <span class="w-app">APP</span></h1><p><b>Descubra. Jogue. Explore.</b> · por Daniel</p></div>
     </div>
     <div class="search">${ICONS.search}<input id="q" type="search" placeholder="Pesquisar jogos e apps" value="${esc(state.search)}" autocomplete="off"></div>
     <div class="seg">
@@ -310,7 +310,7 @@ function bindPortal() {
   if (share) share.onclick = async () => {
     const it = state.detail;
     const link = location.origin + "/?item=" + encodeURIComponent(it.id);
-    const text = `${it.name} — no Portal de Jogos & Apps, criado por Daniel`;
+    const text = `${it.name} — no MUNDO APP, criado por Daniel. Descubra. Jogue. Explore.`;
     if (navigator.share) { try { await navigator.share({ title: it.name, text, url: link }); return; } catch (e) {} }
     try { await navigator.clipboard.writeText(text + "\n" + link); toast("Link copiado! É só colar onde quiser."); }
     catch (e) { toast(link); }
@@ -380,14 +380,14 @@ function bindPortal() {
 }
 
 async function bootPortal() {
-  $("#app").innerHTML = `<div class="wrap" style="padding-top:60px;text-align:center;color:var(--mut)">Carregando o Portal...</div>`;
+  $("#app").innerHTML = `<div class="wrap" style="padding-top:60px;text-align:center;color:var(--mut)">Carregando o MUNDO APP...</div>`;
   try {
     await loadCatalog();
     const itemId = params.get("item");
     if (itemId) state.detail = state.data.items.find((i) => i.id === itemId) || null;
     renderPortal();
   } catch (e) {
-    $("#app").innerHTML = `<div class="wrap" style="padding-top:60px"><div class="err">Não consegui carregar o Portal agora. Confira sua internet e <a href="/">toque para tentar de novo</a>.</div></div>`;
+    $("#app").innerHTML = `<div class="wrap" style="padding-top:60px"><div class="err">Não consegui carregar o MUNDO APP agora. Confira sua internet e <a href="/">toque para tentar de novo</a>.</div></div>`;
   }
 }
 
@@ -447,7 +447,7 @@ function admCard(it) {
         <button class="btn small ghost" data-act="feature30" data-id="${it.id}">Destaque 30 dias</button>
         <button class="btn small ghost" data-act="featureEditorial" data-id="${it.id}">Destaque editorial</button>
         ${it.featuredActive ? `<button class="btn small gray" data-act="unfeature" data-id="${it.id}">Tirar destaque</button>` : ""}
-        <button class="btn small ${it.tested ? "" : "gray"}" data-act="tested" data-id="${it.id}" data-v="${it.tested ? "0" : "1"}">${it.tested ? "Testado pelo Portal ✓" : "Marcar Testado pelo Portal"}</button>` : ""}
+        <button class="btn small ${it.tested ? "" : "gray"}" data-act="tested" data-id="${it.id}" data-v="${it.tested ? "0" : "1"}">${it.tested ? "Testado pelo MUNDO APP ✓" : "Marcar Testado pelo MUNDO APP"}</button>` : ""}
       <button class="btn small gray" data-act="price" data-id="${it.id}">Preço: ${esc(priceLabel(it))}</button>
       <button class="btn small danger" data-act="delete" data-id="${it.id}">Excluir</button>
     </div>
@@ -521,8 +521,8 @@ function renderAdm() {
 
   $("#app").innerHTML = `
   <div class="adm-head"><div class="wrap">
-    <h1>ADM Portal</h1>
-    <p>Portal de Jogos &amp; Apps · Radar: ${d.radar.livres} de ${d.radar.vagas} vagas de destaque livres</p>
+    <h1>ADM MUNDO APP</h1>
+    <p>MUNDO APP · Radar: ${d.radar.livres} de ${d.radar.vagas} vagas de destaque livres</p>
   </div></div>
   <div class="tabs">${ADM_TABS.map(([k, label]) =>
     `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}</button>`).join("")}</div>
@@ -531,7 +531,7 @@ function renderAdm() {
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; renderAdm(); });
   document.querySelectorAll("[data-act]").forEach((b) => b.onclick = () => {
     const { act, id } = b.dataset;
-    if (act === "delete" && !confirm("Excluir este item do Portal?")) return;
+    if (act === "delete" && !confirm("Excluir este item do MUNDO APP?")) return;
     if (act === "reject" && !confirm("Rejeitar este envio? Ele não aparece na vitrine.")) return;
     if (act === "tested") return admAction(id, act, { value: b.dataset.v === "1" });
     if (act === "price") {
@@ -594,10 +594,10 @@ function renderLock(status) {
   const setup = !status.hasPassword;
   $("#app").innerHTML = `<div class="lock">
     <img class="logo" src="/icon-512.png" alt="">
-    <h1>ADM Portal</h1>
+    <h1>ADM MUNDO APP</h1>
     <p class="sub">${setup
       ? "Primeiro acesso: crie a senha do seu painel. Ela fica guardada só aqui dentro, nunca no chat."
-      : "Entre com seu e-mail e a senha do painel para controlar o Portal."}</p>
+      : "Entre com seu e-mail e a senha do painel para controlar o MUNDO APP."}</p>
     <div id="lock-err"></div>
     <form id="lock-form">
       <div class="field"><label class="lb">E-mail do administrador</label>
@@ -608,7 +608,7 @@ function renderLock(status) {
         <input class="in" name="password2" type="password" autocomplete="new-password" required></div>` : ""}
       <button class="btn" type="submit" style="width:100%;padding:16px;font-size:16.5px">${setup ? "Criar senha e entrar" : "Entrar no painel"}</button>
     </form>
-    <p class="sub" style="margin-top:22px;font-size:13.5px">Portal de Jogos &amp; Apps · criado por Daniel</p>
+    <p class="sub" style="margin-top:22px;font-size:13.5px">MUNDO APP · criado por Daniel</p>
   </div>`;
   $("#lock-form").onsubmit = async (e) => {
     e.preventDefault();

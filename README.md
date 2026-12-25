@@ -1,6 +1,7 @@
-# Portal de Jogos & Apps
+# MUNDO APP
 
 Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
+Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
 - Vitrine com busca, filtro Tudo/Jogos/Apps, categorias, carrossel de
@@ -13,7 +14,8 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 - Envios/avaliações/reportes/ajustes/senha em `data.json` no servidor, com
   backup exportável/importável no ADM. No plano grátis da Render, um
   reinício pode apagar o arquivo — por isso o backup existe.
-- Capa de compartilhamento 1200x630 gerada por `gerar-capa.py` e embutida
+- Capa de compartilhamento 1200x630 e ícones derivados da imagem de
+  referência oficial do Daniel por `gerar-capa.py`, embutidos
   em base64 em `cover.js`; ícones em `icons.js`.
 
 ## Rodar

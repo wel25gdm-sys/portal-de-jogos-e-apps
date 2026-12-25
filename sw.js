@@ -1,6 +1,6 @@
-// Portal de Jogos & Apps — service worker simples.
+// MUNDO APP — service worker simples.
 // Rede primeiro (vitrine sempre atualizada); cache só como reserva offline.
-const CACHE = "portal-v1";
+const CACHE = "mundo-app-v2";
 const SHELL = ["/", "/app.js", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
