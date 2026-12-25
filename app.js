@@ -48,7 +48,6 @@ const ICONS = {
   search: '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
   pad: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9h4M8 7v4M15 10h.01M18 13h.01M7.5 5h9a5 5 0 0 1 4.9 6.2l-.7 3.4a3 3 0 0 1-5.3 1.6L14 14.5H10l-1.4 1.7a3 3 0 0 1-5.3-1.6l-.7-3.4A5 5 0 0 1 7.5 5z"/></svg>',
   phone: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>',
-  users: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><circle cx="17.5" cy="9" r="2.6"/><path d="M16 15.2c2.6.2 4.7 1.8 5.4 4.8"/></svg>',
   bell: '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/></svg>',
 };
 
@@ -116,7 +115,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { favCats: [], favEdit: false, favoriteIds: [], library: null, libraryTab: "todos", librarySearch: "", librarySort: "recent", pendingFavorite: null, pendingFollow: null, favAuthMode: "login", favAuthOpen: false, devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login", community: null, communitySort: "recent", communityPostId: null, communitySingle: null, communityUnavailable: false, communityOpen: {}, editingPost: null, editingComment: null, replyTo: null, communityReport: null, pendingShareProject: null };
+const state = { favCats: [], favEdit: false, favoriteIds: [], library: null, libraryTab: "todos", librarySearch: "", librarySort: "recent", pendingFavorite: null, pendingFollow: null, favAuthMode: "login", favAuthOpen: false, devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, detailAuthMode: "login" };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -144,12 +143,6 @@ function closeProject(push) {
   if (state.devProfile) {
     document.title = state.devProfile.name + " — MUNDO APP";
     if (push !== false) history.pushState({ dev: state.devProfile.slug }, "", devPath(state.devProfile.slug));
-    renderPortal();
-    return;
-  }
-  if (state.view === "comunidade") {
-    document.title = "Comunidade — MUNDO APP";
-    if (push !== false) history.pushState({}, "", communityPath(state.communityPostId));
     renderPortal();
     return;
   }
@@ -187,69 +180,19 @@ async function openDevProfile(slug, push) {
 }
 function closeDevProfile(push) {
   state.devProfile = null; state.devProfileSlug = null; state.devUnavailable = false;
-  if (state.view === "comunidade") {
-    document.title = "Comunidade — MUNDO APP";
-    if (push !== false) history.pushState({}, "", communityPath(state.communityPostId));
-    renderPortal();
-    return;
-  }
   document.title = "MUNDO APP — Descubra. Jogue. Explore.";
   if (push !== false && location.pathname !== "/") history.pushState({}, "", "/");
   renderPortal();
   window.scrollTo(0, state.savedScroll || 0);
 }
-function communityPath(id) { return id ? "/comunidade/" + encodeURIComponent(id) : "/comunidade"; }
-function routeCommunity() {
-  if (location.pathname === "/comunidade" || location.pathname === "/comunidade/") return { feed: true, id: null };
-  const m = location.pathname.match(/^\/comunidade\/([^/]+)\/?$/);
-  if (!m) return null;
-  try { return { feed: false, id: decodeURIComponent(m[1]) }; } catch (e) { return { feed: false, id: m[1] }; }
-}
-async function loadCommunity(append) {
-  const offset = append && state.community ? state.community.posts.length : 0;
-  const r = await api(`/api/community?sort=${state.communitySort}&limit=10&offset=${offset}`);
-  state.community = {
-    posts: append && state.community ? state.community.posts.concat(r.posts) : r.posts,
-    total: r.total, hasMore: r.hasMore, canPost: r.canPost,
-    isAdminAuthor: r.isAdminAuthor, author: r.author, myProjects: r.myProjects || [],
-  };
-  return state.community;
-}
-async function openCommunity(push, postId) {
-  state.view = "comunidade";
-  state.detail = null; state.detailUnavailable = false;
-  state.devProfile = null; state.devProfileSlug = null; state.devUnavailable = false;
-  state.communityPostId = postId || null;
-  state.communitySingle = null; state.communityUnavailable = false;
-  document.title = "Comunidade — MUNDO APP";
-  if (push !== false && location.pathname !== communityPath(postId))
-    history.pushState({ comunidade: postId || true }, "", communityPath(postId));
-  renderPortal();
-  try {
-    if (postId) {
-      const r = await api("/api/community/" + encodeURIComponent(postId));
-      if (state.communityPostId !== postId) return;
-      state.communitySingle = r.post;
-      state.communityOpen[postId] = r.post;
-    }
-    await loadCommunity();
-  } catch (e) {
-    if (postId) { state.communityUnavailable = true; }
-    else toast(e.message);
-  }
-  if (state.view === "comunidade") { renderPortal(); window.scrollTo(0, 0); }
-}
 window.addEventListener("popstate", () => {
   if (IS_ADM || !state.data) return;
-  const com = routeCommunity();
-  if (com) { openCommunity(false, com.id); return; }
   const slug = routeDevSlug();
   if (slug) { openDevProfile(slug, false); return; }
   const id = routeProjectId();
   if (id) openProject(id, false);
   else if (state.detail || state.detailUnavailable) closeProject(false);
   else if (state.devProfile || state.devUnavailable) closeDevProfile(false);
-  else if (state.view === "comunidade") { state.view = "vitrine"; state.communityPostId = null; renderPortal(); }
 });
 
 async function loadCatalog() {
@@ -426,7 +369,6 @@ const NOTIF_KIND_META = {
   favoritos: { icon: "❤️", label: "Favoritos atualizados", desc: "Quando um projeto da sua biblioteca ganhar versão nova." },
   categorias: { icon: "⭐", label: "Categorias favoritas", desc: "Novidades nas categorias que você escolheu como favoritas." },
   seguindo: { icon: "👤", label: "Desenvolvedores que sigo", desc: "Quando um desenvolvedor que você segue publicar um projeto novo aprovado." },
-  comunidade: { icon: "💬", label: "Comunidade", desc: "Curtidas, comentários, respostas e publicações de quem você segue." },
   comunicados: { icon: "📣", label: "Comunicados do Daniel", desc: "Avisos oficiais da administração do MUNDO APP." },
   projeto: { icon: "🛠️", label: "Avisos dos meus projetos", desc: "Aprovação, recusa, pausa, destaque, Pix e moderação dos seus projetos e comentários." },
 };
@@ -478,15 +420,13 @@ function renderNotifCenter() {
 function openNotificationTarget(n) {
   const target = n.target || {};
   state.notifOpen = false;
-  if (target.kind === "community" && target.id) { openCommunity(true, target.id); return; }
   if (target.kind === "project" && target.id) { openProject(target.id); return; }
   if (target.kind === "url" && target.url) {
     const m = String(target.url).match(/^\/projeto\/([^/]+)\/?$/);
     if (m) { openProject(decodeURIComponent(m[1])); return; }
     const md = String(target.url).match(/^\/dev\/([^/]+)\/?$/);
     if (md) { openDevProfile(decodeURIComponent(md[1])); return; }
-    const mc = String(target.url).match(/^\/comunidade(?:\/([^/]+))?\/?$/);
-    if (mc) { openCommunity(true, mc[1] ? decodeURIComponent(mc[1]) : null); return; }
+    if (/^\/comunidade(\/|$)/.test(String(target.url))) { state.view = "vitrine"; renderPortal(); window.scrollTo(0, 0); return; }
     if (target.url === "/") { state.view = "vitrine"; renderPortal(); window.scrollTo(0, 0); return; }
     location.href = target.url;
     return;
@@ -633,212 +573,6 @@ async function toggleFollow() {
     rerenderKeepScroll();
   }
 }
-/* ===== Etapa 12: Comunidade e Interação entre Usuários =====
-   Feed de publicações vinculado ao perfil público do autor. Comentários
-   daqui são das publicações (não confundir com avaliações da etapa 6).
-   Visitante lê; publicar/curtir/comentar exige conta. */
-function communityAuthorHtml(author) {
-  const name = esc(author.name || "Usuário do MUNDO APP");
-  return `<span class="com-author">
-    ${profileAvatar({ name: author.name, photo: author.photo, logo: author.logo }, "dev-avatar small com-avatar")}
-    ${author.slug
-      ? `<button type="button" class="creator-link" data-dev="${esc(author.slug)}" title="Ver perfil de ${name}">${name}</button>`
-      : `<b>${name}</b>`}
-  </span>`;
-}
-function communityProjectOptions(selected) {
-  const mine = (state.community && state.community.myProjects) || [];
-  const mineIds = new Set(mine.map((i) => i.id));
-  const share = (state.data ? state.data.items : []).filter((i) => !mineIds.has(i.id));
-  const sel = (v) => selected === v ? " selected" : "";
-  return `<option value=""${sel("")}>Sem projeto vinculado</option>
-    ${mine.length ? `<optgroup label="Meu projeto aprovado">${mine.map((i) =>
-      `<option value="own:${esc(i.id)}"${sel("own:" + i.id)}>${esc(i.name)}</option>`).join("")}</optgroup>` : ""}
-    ${share.length ? `<optgroup label="Compartilhar projeto aprovado">${share.map((i) =>
-      `<option value="share:${esc(i.id)}"${sel("share:" + i.id)}>${esc(i.name)} — de ${esc(i.devName || i.creator)}</option>`).join("")}</optgroup>` : ""}`;
-}
-function communityComposeHtml() {
-  const c = state.community;
-  if (!c) return `<div class="empty">Carregando a Comunidade...</div>`;
-  if (!c.canPost) {
-    return `<div class="disc-card">
-      <b>Participe da Comunidade 💬</b>
-      <p>Veja as novidades dos desenvolvedores. Para publicar, curtir e comentar, entre na sua conta gratuita.</p>
-      <button class="btn" id="community-login" style="width:100%;padding:14px">Entrar ou criar conta grátis</button>
-    </div>`;
-  }
-  const pending = state.pendingShareProject ? "share:" + state.pendingShareProject : "";
-  return `<div class="review-box">
-    <b>Publicar como ${esc(c.author ? c.author.name : "você")}</b>
-    <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin:6px 0 12px">Conte uma novidade, mostre uma imagem ou compartilhe um projeto aprovado. Projeto ainda aguardando aprovação não pode ser divulgado.</p>
-    <div id="community-err"></div>
-    <form id="community-form">
-      <div class="field"><label class="lb">Texto <small>(até 1000 caracteres, no máximo 2 links https)</small></label>
-        <textarea class="in" name="text" maxlength="1000" placeholder="O que você quer contar para a comunidade?"></textarea></div>
-      <div class="field"><label class="lb">Imagem <small>(link https — opcional)</small></label>
-        <input class="in" name="image" inputmode="url" maxlength="500" placeholder="https://.../imagem.jpg"></div>
-      <div class="field"><label class="lb">Projeto <small>(opcional — só aprovado)</small></label>
-        <select class="in" name="project">${communityProjectOptions(pending)}</select></div>
-      <button class="btn" type="submit" style="width:100%;padding:14px">Publicar na Comunidade</button>
-    </form>
-  </div>`;
-}
-function communityReportFormHtml(postId, commentId) {
-  return `<form class="report-review-form community-report-form" data-post-id="${postId}" data-comment-id="${commentId || ""}">
-    <div class="field"><label class="lb">Motivo da denúncia</label>
-      <select class="in" name="reason">
-        <option>Ofensivo ou xingamento</option><option>Spam ou propaganda</option>
-        <option>Informação falsa</option><option>Conteúdo impróprio</option><option>Outro motivo</option>
-      </select></div>
-    <div class="adm-btns">
-      <button class="btn small danger" type="submit">Enviar denúncia ao Daniel</button>
-      <button class="btn small gray" type="button" data-community-report-cancel>Cancelar</button>
-    </div>
-  </form>`;
-}
-function communityCommentHtml(post, c, isReply) {
-  const editing = state.editingComment === c.id;
-  const reporting = state.communityReport && state.communityReport.postId === post.id &&
-    state.communityReport.commentId === c.id;
-  return `<article class="comment ${isReply ? "com-reply" : ""}">
-    <div class="comment-head">${communityAuthorHtml(c.author)}
-      ${c.mine ? '<span class="status approved">Você</span>' : ""}
-      ${c.status === "hidden" ? '<span class="status rejected">Oculto pela moderação</span>' : ""}
-    </div>
-    ${editing ? `<form class="community-comment-edit" data-post-id="${post.id}" data-comment-id="${c.id}" style="margin-top:10px">
-        <div class="field"><textarea class="in" name="text" maxlength="600" required>${esc(c.text)}</textarea></div>
-        <div class="adm-btns">
-          <button class="btn small" type="submit">Salvar</button>
-          <button class="btn small gray" type="button" data-community-edit-comment-cancel>Cancelar</button>
-        </div>
-      </form>`
-      : `<p>${esc(c.text)}</p>
-      <div class="comment-meta">${fmtDateTime(c.createdAt)}${c.edited ? " · editado" : ""}
-        ${state.community && state.community.canPost ? ` · <button type="button" class="link-btn com-action" data-community-reply="${post.id}" data-parent="${c.id}" data-name="${esc(c.author.name)}">Responder</button>` : ""}
-        ${c.mine ? ` · <button type="button" class="link-btn com-action" data-community-edit-comment="${c.id}">Editar</button>
-          · <button type="button" class="link-btn" data-community-del-comment="${post.id}" data-comment="${c.id}">Excluir</button>`
-          : state.community && state.community.canPost
-            ? (c.reportedByMe ? " · <span>Denúncia enviada ✓</span>"
-              : ` · <button type="button" class="link-btn" data-community-report="${post.id}" data-comment="${c.id}">Denunciar</button>`)
-            : ""}
-      </div>
-      ${reporting ? communityReportFormHtml(post.id, c.id) : ""}`}
-    ${(c.replies || []).length ? `<div class="com-replies">${c.replies.map((r) => communityCommentHtml(post, r, true)).join("")}</div>` : ""}
-  </article>`;
-}
-function communityCommentsHtml(post) {
-  const open = state.communityOpen[post.id];
-  if (!open) return "";
-  const reply = state.replyTo && state.replyTo.postId === post.id ? state.replyTo : null;
-  return `<div class="com-comments">
-    ${open.comments && open.comments.length
-      ? `<div class="comments">${open.comments.map((c) => communityCommentHtml(post, c, false)).join("")}</div>`
-      : `<div class="empty">Ainda sem comentários. Seja o primeiro a comentar!</div>`}
-    ${state.community && state.community.canPost ? `
-    <form class="community-comment-form" data-post-id="${post.id}" style="margin-top:12px">
-      ${reply ? `<div class="note" style="margin-bottom:10px">Respondendo <b>${esc(reply.name)}</b>.
-        <button type="button" class="link-btn com-action" data-community-reply-cancel>Cancelar resposta</button></div>` : ""}
-      <div class="field"><label class="lb">${reply ? "Sua resposta" : "Seu comentário"} <small>(até 600 caracteres)</small></label>
-        <textarea class="in" name="text" maxlength="600" required placeholder="Escreva com respeito..."></textarea></div>
-      <button class="btn small" type="submit">${reply ? "Responder" : "Comentar"}</button>
-    </form>`
-    : `<button class="btn ghost" id="community-login-comments" style="width:100%;padding:13px;margin-top:12px">Entrar para comentar</button>`}
-  </div>`;
-}
-function communityPostHtml(post) {
-  const editing = state.editingPost === post.id;
-  const reporting = state.communityReport && state.communityReport.postId === post.id &&
-    !state.communityReport.commentId;
-  const selectedProject = post.project ? (post.projectKind || "share") + ":" + post.project.id : "";
-  return `<article class="adm-card com-post" id="com-post-${post.id}">
-    <div class="comment-head">${communityAuthorHtml(post.author)}
-      ${post.mine ? '<span class="status approved">Você</span>' : ""}
-      ${post.status === "hidden" ? '<span class="status rejected">Oculta pela moderação</span>' : ""}
-      <span style="margin-left:auto;color:var(--mut);font-size:12.5px;font-weight:600">${fmtDateTime(post.createdAt)}${post.edited ? " · editado" : ""}</span>
-    </div>
-    ${post.status === "hidden" && post.mine ? `<div class="err" style="margin-top:12px">Sua publicação foi <b>ocultada pela moderação</b> e saiu do feed. Edite o conteúdo para republicar, ou exclua.</div>` : ""}
-    ${editing ? `<form class="community-edit-form" data-post-id="${post.id}" style="margin-top:12px">
-        <div class="field"><label class="lb">Texto <small>(até 1000 caracteres)</small></label>
-          <textarea class="in" name="text" maxlength="1000">${esc(post.text)}</textarea></div>
-        <div class="field"><label class="lb">Imagem <small>(link https — opcional)</small></label>
-          <input class="in" name="image" inputmode="url" maxlength="500" value="${esc(post.image || "")}"></div>
-        <div class="field"><label class="lb">Projeto <small>(opcional — só aprovado)</small></label>
-          <select class="in" name="project">${communityProjectOptions(selectedProject)}</select></div>
-        <div class="adm-btns">
-          <button class="btn small" type="submit">Salvar alterações</button>
-          <button class="btn small gray" type="button" data-community-edit-cancel>Cancelar</button>
-        </div>
-      </form>`
-      : `${post.text ? `<p class="desc" style="margin-top:12px">${esc(post.text)}</p>` : ""}
-      ${post.image ? `<img class="com-image" src="${esc(post.image)}" alt="Imagem da publicação de ${esc(post.author.name)}" loading="lazy" onerror="this.style.display='none'">` : ""}
-      ${post.project ? `<div class="com-project">
-          <span class="badge ${post.projectKind === "own" ? "tested" : "free"}">${post.projectKind === "own" ? "Projeto do autor" : "Projeto compartilhado"}</span>
-          ${rowCard(post.project)}
-        </div>` : ""}
-      <div class="com-actions">
-        <button type="button" class="chip-btn ${post.likedByMe ? "on" : ""}" data-community-like="${post.id}" aria-pressed="${!!post.likedByMe}">👍 ${post.likes || 0}</button>
-        <button type="button" class="chip-btn" data-community-comments="${post.id}">💬 ${post.commentsCount || 0}</button>
-        <button type="button" class="chip-btn" data-community-share="${post.id}">Compartilhar</button>
-        ${post.mine ? `<button type="button" class="chip-btn" data-community-edit="${post.id}">Editar</button>
-          <button type="button" class="chip-btn" data-community-del="${post.id}" style="color:var(--red)">Excluir</button>`
-          : state.community && state.community.canPost
-            ? (post.reportedByMe ? `<span style="color:var(--mut);font-size:13px;font-weight:600">Denúncia enviada ✓</span>`
-              : `<button type="button" class="chip-btn" data-community-report="${post.id}" style="color:var(--red)">Denunciar</button>`)
-            : ""}
-      </div>
-      ${reporting ? communityReportFormHtml(post.id, "") : ""}
-      ${communityCommentsHtml(post)}`}
-  </article>`;
-}
-function renderCommunity() {
-  const c = state.community;
-  if (state.communityPostId) {
-    if (state.communityUnavailable) {
-      return `<section><div class="wrap">
-        <button class="btn small gray" id="community-back">← Voltar para a Comunidade</button>
-        <div class="empty" style="margin-top:16px"><b style="color:var(--ink);font-size:17px">Publicação não encontrada</b><br>
-        Ela pode ter sido excluída ou ocultada pela moderação.</div>
-      </div></section>`;
-    }
-    if (!state.communitySingle)
-      return `<section><div class="wrap"><div class="empty">Carregando publicação...</div></div></section>`;
-    return `<section><div class="wrap">
-      <button class="btn small gray" id="community-back">← Voltar para a Comunidade</button>
-      <h2 class="sec" style="margin-top:16px">Publicação na Comunidade</h2>
-      ${communityPostHtml(state.communitySingle)}
-    </div></section>`;
-  }
-  const sortBtn = (v, label) => `<button type="button" class="chip-btn ${state.communitySort === v ? "on" : ""}" data-community-sort="${v}">${label}</button>`;
-  return `<section><div class="wrap">
-    <h2 class="sec">Comunidade 💬</h2>
-    <p class="sec-sub">Novidades dos desenvolvedores e conversa da comunidade do MUNDO APP. Respeito sempre — o Daniel modera publicações e comentários.</p>
-    ${communityComposeHtml()}
-    <div class="chip-row" style="margin-top:18px">${sortBtn("recent", "Mais recentes")}${sortBtn("popular", "Populares")}</div>
-    ${!c ? `<div class="empty">Carregando a Comunidade...</div>`
-      : c.posts.length ? c.posts.map(communityPostHtml).join("")
-      : `<div class="empty"><b style="color:var(--ink)">Ainda não há publicações por aqui.</b><br>${c.canPost ? "Seja o primeiro a publicar uma novidade!" : "Entre na sua conta para fazer a primeira publicação."}</div>`}
-    ${c && c.hasMore ? `<button class="btn ghost" id="community-more" style="width:100%;padding:14px">Carregar mais publicações</button>` : ""}
-  </div></section>`;
-}
-function communityProjectPayload(form) {
-  const fd = new FormData(form);
-  const raw = String(fd.get("project") || "");
-  const [kind, ...rest] = raw.split(":");
-  return {
-    text: fd.get("text"), image: fd.get("image"),
-    projectId: raw ? rest.join(":") : "", projectKind: raw ? kind : "",
-  };
-}
-function refreshCommunityPost(updated) {
-  if (!updated) return;
-  if (state.community) {
-    const idx = state.community.posts.findIndex((x) => x.id === updated.id);
-    if (idx >= 0) state.community.posts[idx] = { ...state.community.posts[idx], ...updated, comments: undefined };
-  }
-  if (state.communitySingle && state.communitySingle.id === updated.id) state.communitySingle = updated;
-  if (updated.comments) state.communityOpen[updated.id] = updated;
-}
-
 function renderPortal() {
   const app = $("#app");
   const items = visibleItems();
@@ -895,8 +629,6 @@ function renderPortal() {
         <b>${esc(it.name)}</b><span>${creatorLink(it)} · ${ratingText(it)}</span>${badges(it)}</div>`).join("")}</div>`
         : `<div class="empty">Nada por aqui ainda.</div>`}
       </div></section>`;
-  } else if (state.view === "comunidade") {
-    main = renderCommunity();
   } else if (state.view === "enviar") {
     main = renderEnviar();
   } else if (state.view === "conta") {
@@ -916,7 +648,7 @@ function renderPortal() {
       ${bellBtn()}
       <button class="btn small ${state.user ? "" : "ghost"}" id="account-btn">${state.user ? "Minha área" : "Entrar"}</button>
     </div>
-    ${state.view === "comunidade" ? "" : headerTools}
+    ${headerTools}
   </div>
   ${state.view === "vitrine" ? `<div class="chips">${cats.map((c) =>
     `<button data-chip="${esc(c)}" class="${state.category === c ? "on" : ""}">${esc(c)}</button>`).join("")}</div>` : ""}
@@ -925,7 +657,6 @@ function renderPortal() {
   <nav class="bottom">
     <button data-view="vitrine" class="${state.view === "vitrine" ? "on" : ""}">${ICONS.grid}Vitrine</button>
     <button data-view="explorar" class="${state.view === "explorar" ? "on" : ""}">${ICONS.compass}Explorar</button>
-    <button data-view="comunidade" class="${state.view === "comunidade" ? "on" : ""}">${ICONS.users}Comunidade</button>
     <button data-view="enviar" class="${state.view === "enviar" ? "on" : ""}">${ICONS.plus}Enviar</button>
   </nav>
   ${state.devProfile ? renderDevProfile(state.devProfile) : state.devUnavailable ? renderDevUnavailable() : ""}
@@ -1407,7 +1138,6 @@ function renderDetail(it) {
         <button class="btn" data-play="${it.id}">${actionLabel(it)} agora</button>
         <button class="btn ghost fav-detail ${isFavorite(it.id) ? "on" : ""}" data-fav="${it.id}" aria-pressed="${isFavorite(it.id)}">${HEART}<span>${isFavorite(it.id) ? "Salvo" : "Favoritar"}</span></button>
         <button class="btn ghost" id="share-btn">Compartilhar</button>
-        <button class="btn ghost" id="share-community-btn">💬 Na Comunidade</button>
       </div>
       <div class="proj-layout">
         <div class="proj-main">
@@ -1508,16 +1238,6 @@ async function afterAuth() {
   await loadMyProjects().catch(() => {});
   await loadLibrary().catch(() => {});
   await loadNotifications().catch(() => {});
-  if (state.view === "comunidade") {
-    await loadCommunity().catch(() => {});
-    if (state.communityPostId) {
-      try {
-        const r = await api("/api/community/" + encodeURIComponent(state.communityPostId));
-        state.communitySingle = r.post; state.communityOpen[r.post.id] = r.post;
-        state.communityUnavailable = false;
-      } catch (e) { state.communityUnavailable = true; }
-    }
-  }
   if (state.pendingFavorite) {
     const id = state.pendingFavorite;
     state.pendingFavorite = null;
@@ -1588,7 +1308,6 @@ function bindPortal() {
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
     state.user = null; state.myProjects = []; state.dashboard = null; state.notifications = []; state.unread = 0; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.view = "vitrine";
     state.favoriteIds = []; state.library = null; state.pendingFavorite = null; state.pendingFollow = null; state.myProfile = null; state.profileFormOpen = false; state.librarySearch = ""; if (state.devProfile) state.devProfile.following = false;
-    state.communityOpen = {}; state.editingPost = null; state.editingComment = null; state.replyTo = null; state.communityReport = null;
     toast("Você saiu da sua conta.");
     renderPortal();
   };
@@ -1685,9 +1404,7 @@ function bindPortal() {
   document.querySelectorAll("[data-filter]").forEach((b) => b.onclick = () => { state.filter = b.dataset.filter; renderPortal(); });
   document.querySelectorAll("[data-chip]").forEach((b) => b.onclick = () => { state.category = b.dataset.chip; renderPortal(); });
   document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => {
-    if (b.dataset.view === "comunidade") { openCommunity(true, null); return; }
     state.view = b.dataset.view; state.detail = null; state.detailUnavailable = false; state.devProfile = null; state.devUnavailable = false;
-    state.communityPostId = null; state.communitySingle = null; state.communityUnavailable = false;
     if (location.pathname !== "/") history.pushState({}, "", "/");
     if (state.view === "enviar") state.editing = null;
     window.scrollTo(0, 0); renderPortal();
@@ -1837,199 +1554,6 @@ function bindPortal() {
     }
   };
 
-  // Etapa 12: ações da Comunidade.
-  const communityLogin = () => { state.favAuthOpen = true; rerenderKeepScroll(); };
-  const comLogin = $("#community-login");
-  if (comLogin) comLogin.onclick = communityLogin;
-  const comLoginComments = $("#community-login-comments");
-  if (comLoginComments) comLoginComments.onclick = communityLogin;
-  const comBack = $("#community-back");
-  if (comBack) comBack.onclick = () => openCommunity(true, null);
-  document.querySelectorAll("[data-community-sort]").forEach((b) => b.onclick = async () => {
-    state.communitySort = b.dataset.communitySort;
-    state.communityOpen = {};
-    try { await loadCommunity(); } catch (e) { toast(e.message); }
-    renderPortal();
-  });
-  const comMore = $("#community-more");
-  if (comMore) comMore.onclick = async () => {
-    try { await loadCommunity(true); rerenderKeepScroll(); } catch (e) { toast(e.message); }
-  };
-  const comForm = $("#community-form");
-  if (comForm) comForm.onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const r = await api("/api/community", { method: "POST",
-        body: JSON.stringify(communityProjectPayload(comForm)) });
-      state.pendingShareProject = null;
-      state.communitySort = "recent";
-      await loadCommunity();
-      if (r.post) state.communityOpen[r.post.id] = r.post;
-      toast("Publicado na Comunidade! 💬");
-      renderPortal(); window.scrollTo(0, 0);
-    } catch (err) {
-      const box = $("#community-err");
-      if (box) box.innerHTML = `<div class="err">${esc(err.message)}</div>`;
-      else toast(err.message);
-    }
-  };
-  document.querySelectorAll("[data-community-like]").forEach((b) => b.onclick = async () => {
-    if (!state.community || !state.community.canPost) { communityLogin(); return; }
-    const id = b.dataset.communityLike;
-    const post = (state.communitySingle && state.communitySingle.id === id)
-      ? state.communitySingle
-      : (state.community.posts.find((x) => x.id === id) || state.communityOpen[id]);
-    const want = !(post && post.likedByMe);
-    try {
-      const r = await api("/api/community/like", { method: "POST",
-        body: JSON.stringify({ id, liked: want }) });
-      for (const target of [post, state.communityOpen[id],
-        state.community.posts.find((x) => x.id === id)]) {
-        if (target) { target.likedByMe = r.liked; target.likes = r.likes; }
-      }
-      rerenderKeepScroll();
-    } catch (e) { toast(e.message); }
-  });
-  document.querySelectorAll("[data-community-comments]").forEach((b) => b.onclick = async () => {
-    const id = b.dataset.communityComments;
-    if (state.communityOpen[id] && !state.communityPostId) {
-      delete state.communityOpen[id];
-      if (state.replyTo && state.replyTo.postId === id) state.replyTo = null;
-      rerenderKeepScroll();
-      return;
-    }
-    try {
-      const r = await api("/api/community/" + encodeURIComponent(id));
-      state.communityOpen[id] = r.post;
-      refreshCommunityPost(r.post);
-      rerenderKeepScroll();
-    } catch (e) { toast(e.message); }
-  });
-  document.querySelectorAll(".community-comment-form").forEach((f) => f.onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = new FormData(f);
-    const postId = f.dataset.postId;
-    const parentId = state.replyTo && state.replyTo.postId === postId ? state.replyTo.parentId : "";
-    try {
-      const r = await api("/api/community/comment", { method: "POST",
-        body: JSON.stringify({ postId, parentId, text: fd.get("text") }) });
-      state.replyTo = null;
-      refreshCommunityPost(r.post);
-      toast(parentId ? "Resposta publicada! 💬" : "Comentário publicado! 💬");
-      rerenderKeepScroll();
-    } catch (err) { toast(err.message); }
-  });
-  document.querySelectorAll("[data-community-reply]").forEach((b) => b.onclick = async () => {
-    const postId = b.dataset.communityReply;
-    if (!state.communityOpen[postId]) {
-      try {
-        const r = await api("/api/community/" + encodeURIComponent(postId));
-        state.communityOpen[postId] = r.post;
-        refreshCommunityPost(r.post);
-      } catch (e) { toast(e.message); return; }
-    }
-    state.replyTo = { postId, parentId: b.dataset.parent, name: b.dataset.name };
-    rerenderKeepScroll();
-    const ta = document.querySelector(".community-comment-form textarea");
-    if (ta) ta.focus();
-  });
-  document.querySelectorAll("[data-community-reply-cancel]").forEach((b) => b.onclick = () => {
-    state.replyTo = null; rerenderKeepScroll();
-  });
-  document.querySelectorAll("[data-community-edit]").forEach((b) => b.onclick = () => {
-    state.editingPost = b.dataset.communityEdit; rerenderKeepScroll();
-  });
-  document.querySelectorAll("[data-community-edit-cancel]").forEach((b) => b.onclick = () => {
-    state.editingPost = null; rerenderKeepScroll();
-  });
-  document.querySelectorAll(".community-edit-form").forEach((f) => f.onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const r = await api("/api/community/update", { method: "POST",
-        body: JSON.stringify({ id: f.dataset.postId, ...communityProjectPayload(f) }) });
-      state.editingPost = null;
-      refreshCommunityPost(r.post);
-      toast("Publicação atualizada!");
-      rerenderKeepScroll();
-    } catch (err) { toast(err.message); }
-  });
-  document.querySelectorAll("[data-community-del]").forEach((b) => b.onclick = async () => {
-    if (!confirm("Excluir esta publicação da Comunidade? Curtidas e comentários dela também somem.")) return;
-    try {
-      await api("/api/community/delete", { method: "POST", body: JSON.stringify({ id: b.dataset.communityDel }) });
-      delete state.communityOpen[b.dataset.communityDel];
-      toast("Publicação excluída.");
-      if (state.communityPostId === b.dataset.communityDel) openCommunity(true, null);
-      else { await loadCommunity().catch(() => {}); rerenderKeepScroll(); }
-    } catch (e) { toast(e.message); }
-  });
-  document.querySelectorAll("[data-community-edit-comment]").forEach((b) => b.onclick = () => {
-    state.editingComment = b.dataset.communityEditComment; rerenderKeepScroll();
-  });
-  document.querySelectorAll("[data-community-edit-comment-cancel]").forEach((b) => b.onclick = () => {
-    state.editingComment = null; rerenderKeepScroll();
-  });
-  document.querySelectorAll(".community-comment-edit").forEach((f) => f.onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = new FormData(f);
-    try {
-      const r = await api("/api/community/comment/update", { method: "POST",
-        body: JSON.stringify({ postId: f.dataset.postId, commentId: f.dataset.commentId, text: fd.get("text") }) });
-      state.editingComment = null;
-      refreshCommunityPost(r.post);
-      toast("Comentário atualizado!");
-      rerenderKeepScroll();
-    } catch (err) { toast(err.message); }
-  });
-  document.querySelectorAll("[data-community-del-comment]").forEach((b) => b.onclick = async () => {
-    if (!confirm("Excluir este comentário? As respostas dele também somem.")) return;
-    try {
-      const r = await api("/api/community/comment/delete", { method: "POST",
-        body: JSON.stringify({ postId: b.dataset.communityDelComment, commentId: b.dataset.comment }) });
-      refreshCommunityPost(r.post);
-      toast("Comentário excluído.");
-      rerenderKeepScroll();
-    } catch (e) { toast(e.message); }
-  });
-  document.querySelectorAll("[data-community-report]").forEach((b) => b.onclick = () => {
-    state.communityReport = { postId: b.dataset.communityReport, commentId: b.dataset.comment || "" };
-    rerenderKeepScroll();
-  });
-  document.querySelectorAll("[data-community-report-cancel]").forEach((b) => b.onclick = () => {
-    state.communityReport = null; rerenderKeepScroll();
-  });
-  document.querySelectorAll(".community-report-form").forEach((f) => f.onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = new FormData(f);
-    try {
-      await api("/api/community/report", { method: "POST", body: JSON.stringify({
-        postId: f.dataset.postId, commentId: f.dataset.commentId || undefined, reason: fd.get("reason") }) });
-      state.communityReport = null;
-      toast("Denúncia enviada. O Daniel vai analisar.");
-      if (state.communityPostId) {
-        const r = await api("/api/community/" + encodeURIComponent(state.communityPostId)).catch(() => null);
-        if (r) refreshCommunityPost(r.post);
-      } else await loadCommunity().catch(() => {});
-      rerenderKeepScroll();
-    } catch (err) { toast(err.message); }
-  });
-  document.querySelectorAll("[data-community-share]").forEach((b) => b.onclick = async () => {
-    const link = location.origin + communityPath(b.dataset.communityShare);
-    const text = "Olha esta publicação na Comunidade do MUNDO APP 💬";
-    if (navigator.share) { try { await navigator.share({ title: "Comunidade — MUNDO APP", text, url: link }); return; } catch (e) {} }
-    try { await navigator.clipboard.writeText(text + "\n" + link); toast("Link da publicação copiado!"); }
-    catch (e) { toast(link); }
-  });
-  const shareCommunity = $("#share-community-btn");
-  if (shareCommunity) shareCommunity.onclick = () => {
-    if (!state.detail) return;
-    state.pendingShareProject = state.detail.id;
-    openCommunity(true, null).then(() => {
-      toast(state.community && state.community.canPost
-        ? "Escreva algo e publique compartilhando este projeto 💬"
-        : "Entre na sua conta para compartilhar este projeto na Comunidade.");
-    });
-  };
   const close = $("#detail-close");
   if (close) close.onclick = () => closeProject();
   const unavBack = $("#unavailable-back");
@@ -2267,11 +1791,9 @@ async function bootPortal() {
     } catch (e) { state.user = null; }
     const itemId = routeProjectId();
     const devSlug = routeDevSlug();
-    const comRoute = routeCommunity();
     renderPortal();
     startCatalogWatch();
-    if (comRoute) openCommunity(false, comRoute.id);
-    else if (devSlug) openDevProfile(devSlug, false);
+    if (devSlug) openDevProfile(devSlug, false);
     else if (itemId) openProject(itemId, false);
   } catch (e) {
     $("#app").innerHTML = `<div class="wrap" style="padding-top:60px"><div class="err">Não consegui carregar o MUNDO APP agora. Confira sua internet e <a href="/">toque para tentar de novo</a>.</div></div>`;
@@ -2284,7 +1806,7 @@ const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: nu
 const ADM_TABS = [
   ["inicio", "Início"], ["estatisticas", "Estatísticas"], ["pendente", "Pendente"], ["correcao", "Em correção"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
   ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"],
-  ["reportes", "Reportes"], ["comentarios", "Comentários"], ["comunidade", "Comunidade"], ["comunicados", "Comunicados"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
+  ["reportes", "Reportes"], ["comentarios", "Comentários"], ["comunicados", "Comunicados"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
 ];
 function admFilter(items) {
   switch (adm.tab) {
@@ -2379,52 +1901,6 @@ function admReviewCard(r, showProject) {
   </div>`;
 }
 
-// Etapa 12: moderação da Comunidade no ADM existente (separada das
-// avaliações da etapa 6). Denunciados primeiro; ocultar tira do feed e do
-// link público, o autor é avisado na central.
-function admCommunityCard(post) {
-  const modBtns = (kind, id, status, reports) => `
-    ${status === "hidden"
-      ? `<button class="btn small" data-com-mod="show" data-post="${post.id}" data-comment="${id}">Reexibir</button>`
-      : `<button class="btn small warn" data-com-mod="hide" data-post="${post.id}" data-comment="${id}">Ocultar</button>`}
-    ${reports.length && status !== "hidden" ? `<button class="btn small ghost" data-com-mod="dismissReports" data-post="${post.id}" data-comment="${id}">Descartar denúncias</button>` : ""}
-    <button class="btn small danger" data-com-mod="remove" data-post="${post.id}" data-comment="${id}">Remover definitivamente</button>`;
-  const reportsHtml = (reports) => reports.length
-    ? `<div class="decision-box"><b>Denúncias:</b>${reports.map((x) =>
-      `<br>• ${esc(x.reason)}${x.userName ? " — por " + esc(x.userName) : ""} (${fmtDateTime(x.createdAt)})`).join("")}</div>` : "";
-  return `<div class="adm-card">
-    <div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">
-      <b style="flex:1;min-width:0">${esc(post.author.name)}</b>
-      ${post.status === "hidden" ? '<span class="status rejected">Oculta</span>' : '<span class="status approved">Visível</span>'}
-      ${post.reports.length ? `<span class="status pending">${post.reports.length} denúncia${post.reports.length > 1 ? "s" : ""}</span>` : ""}
-    </div>
-    <div class="info">
-      ${post.authorEmail ? `<span>E-mail (só você vê):</span> ${esc(post.authorEmail)}<br>` : ""}
-      <span>Em:</span> ${fmtDateTime(post.createdAt)}${post.edited ? " · editado" : ""} ·
-      <span>Curtidas:</span> ${post.likes || 0} · <span>Comentários:</span> ${post.commentsCount || 0}
-      ${post.projectName ? `<br><span>Projeto vinculado:</span> ${esc(post.projectName)}${post.project ? "" : " (fora da vitrine agora — card oculto na publicação)"}` : ""}
-      <br><span>Link:</span> <a href="/comunidade/${esc(post.id)}" target="_blank" rel="noopener">/comunidade/${esc(post.id)}</a>
-    </div>
-    ${post.text ? `<p class="desc" style="margin:10px 0 0">${esc(post.text)}</p>` : ""}
-    ${post.image ? `<img class="com-image" src="${esc(post.image)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ""}
-    ${reportsHtml(post.reports)}
-    <div class="adm-btns">${modBtns("post", "", post.status, post.reports)}</div>
-    ${(post.comments || []).length ? `<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
-      <b>Comentários (${post.comments.length})</b>
-      ${post.comments.map((c) => `<div class="comment" style="margin-top:10px">
-        <div class="comment-head"><b>${esc(c.authorName)}</b>
-          ${c.parentId ? '<span class="status paused">Resposta</span>' : ""}
-          ${c.status === "hidden" ? '<span class="status rejected">Oculto</span>' : '<span class="status approved">Visível</span>'}
-          ${c.reports.length ? `<span class="status pending">${c.reports.length} denúncia${c.reports.length > 1 ? "s" : ""}</span>` : ""}
-        </div>
-        <div class="info">${c.authorEmail ? `<span>E-mail (só você vê):</span> ${esc(c.authorEmail)}<br>` : ""}<span>Em:</span> ${fmtDateTime(c.createdAt)}${c.edited ? " · editado" : ""}</div>
-        <p>${esc(c.text)}</p>
-        ${reportsHtml(c.reports)}
-        <div class="adm-btns">${modBtns("comment", c.id, c.status, c.reports)}</div>
-      </div>`).join("")}
-    </div>` : ""}
-  </div>`;
-}
 function ratingsPanel(it) {
   const entries = (adm.data.ratingsDetail && adm.data.ratingsDetail[it.id]) || [];
   const reviews = (adm.data.reviewsDetail || []).filter((r) => r.itemId === it.id);
@@ -2666,8 +2142,6 @@ function admDashboard() {
     ${card("Comentários", st.comentarios, "comentarios")}
     ${card("Denúncias de comentários", st.denunciasComentarios, "comentarios")}
     ${card("Comentários ocultos", st.comentariosOcultos, "comentarios")}
-    ${card("Publicações na Comunidade", st.comunidadePublicacoes, "comunidade")}
-    ${card("Denúncias na Comunidade", st.comunidadeDenuncias, "comunidade")}
     ${card("Favoritos nas bibliotecas", st.favoritos, "estatisticas")}
     ${card("Vagas de destaque livres", d.radar ? d.radar.livres + " de " + d.radar.vagas : 0, "ajustes")}
     ${card("Ver estatísticas e rankings →", "📊", "estatisticas")}
@@ -2742,7 +2216,6 @@ function renderAdm() {
   const corr = d.items.filter((i) => i.status === "changes_requested").length;
   const reps = d.reports.filter((r) => r.status === "aberto").length;
   const den = (d.stats && d.stats.denunciasComentarios) || 0;
-  const comDen = (d.stats && d.stats.comunidadeDenuncias) || 0;
   let main = "";
   if (adm.analyzing) {
     const it = d.items.find((i) => i.id === adm.analyzing);
@@ -2769,34 +2242,6 @@ function renderAdm() {
       + (denunciados.length ? `<h2 class="sec">Denunciados (${denunciados.length})</h2>` + denunciados.map((r) => admReviewCard(r, true)).join("") : "")
       + (reviews.length ? `<h2 class="sec">Todas as avaliações com conta (${reviews.length})</h2>` + reviews.map((r) => admReviewCard(r, true)).join("")
         : `<div class="empty">Nenhuma avaliação com conta ainda. Quando avaliarem os projetos, os comentários aparecem aqui para moderação.</div>`);
-  } else if (adm.tab === "comunidade") {
-    const posts = d.communityDetail || [];
-    const denunciados = posts.filter((x) => x.reports.length || x.comments.some((c) => c.reports.length));
-    const mine = d.items.filter((i) => i.ownerId === "admin" && i.status === "approved" && !i.paused);
-    const share = d.items.filter((i) => i.ownerId !== "admin" && i.status === "approved" && !i.paused);
-    main = `<div class="adm-card"><b>Publicar na Comunidade como Daniel 💬</b>
-      <div class="info">Sua publicação aparece no feed com seu perfil público. Quem te segue é avisado no sino. Só projeto aprovado pode ser vinculado ou compartilhado.</div>
-      <div id="adm-community-err" style="margin-top:12px"></div>
-      <form id="adm-community-form" style="margin-top:6px">
-        <div class="field"><label class="lb">Texto <small>(até 1000 caracteres)</small></label>
-          <textarea class="in" name="text" maxlength="1000" placeholder="Novidade para a comunidade do MUNDO APP..."></textarea></div>
-        <div class="field"><label class="lb">Imagem <small>(link https — opcional)</small></label>
-          <input class="in" name="image" inputmode="url" maxlength="500" placeholder="https://.../imagem.jpg"></div>
-        <div class="field"><label class="lb">Projeto <small>(opcional — só aprovado)</small></label>
-          <select class="in" name="project">
-            <option value="">Sem projeto vinculado</option>
-            ${mine.length ? `<optgroup label="Meu projeto aprovado">${mine.map((i) =>
-              `<option value="own:${esc(i.id)}">${esc(i.name)}</option>`).join("")}</optgroup>` : ""}
-            ${share.length ? `<optgroup label="Compartilhar projeto aprovado">${share.map((i) =>
-              `<option value="share:${esc(i.id)}">${esc(i.name)} — de ${esc(i.creator)}</option>`).join("")}</optgroup>` : ""}
-          </select></div>
-        <button class="btn" type="submit" style="width:100%;padding:14px">Publicar como Daniel</button>
-      </form></div>
-      <div class="adm-card"><b>Moderação da Comunidade</b>
-      <div class="info">Publicações e comentários denunciados aparecem primeiro. <b>Ocultar</b> tira do feed e do link público (o autor é avisado e pode corrigir para republicar). <b>Remover</b> apaga de vez. Só você modera. Estes comentários são da Comunidade — os das avaliações ficam na aba Comentários.</div></div>`
-      + (denunciados.length ? `<h2 class="sec">Com denúncias (${denunciados.length})</h2>` + denunciados.map(admCommunityCard).join("") : "")
-      + (posts.length ? `<h2 class="sec">Todas as publicações (${posts.length})</h2>` + posts.map(admCommunityCard).join("")
-        : `<div class="empty">Nenhuma publicação na Comunidade ainda. Quando publicarem, aparece aqui para moderação.</div>`);
   } else if (adm.tab === "comunicados") {
     const aud = d.announcementAudience || { todos: 0, desenvolvedores: 0, totalUsuarios: 0 };
     const history = d.announcements || [];
@@ -2909,7 +2354,7 @@ function renderAdm() {
     </div>
   </div></div>
   <div class="tabs">${ADM_TABS.map(([k, label]) =>
-    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}${k === "comunidade" && comDen ? `<span class="n">${comDen}</span>` : ""}</button>`).join("")}</div>
+    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}</button>`).join("")}</div>
   <main><section><div class="wrap">${main}</div></section></main>`;
 
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; adm.analyzing = null; renderAdm(); if (adm.tab === "estatisticas") loadAdmStats(); });
@@ -3066,36 +2511,6 @@ function renderAdm() {
     } catch (e) { toast(e.message); }
   });
 
-  const admComForm = $("#adm-community-form");
-  if (admComForm) admComForm.onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await api("/api/community", { method: "POST",
-        body: JSON.stringify({ asAdmin: true, ...communityProjectPayload(admComForm) }) });
-      toast("Publicado na Comunidade como Daniel! 💬");
-      await loadAdm();
-    } catch (err) {
-      $("#adm-community-err").innerHTML = `<div class="err">${esc(err.message)}</div>`;
-      window.scrollTo(0, 0);
-    }
-  };
-  document.querySelectorAll("[data-com-mod]").forEach((b) => b.onclick = async () => {
-    const action = b.dataset.comMod;
-    const isComment = !!b.dataset.comment;
-    const what = isComment ? "este comentário" : "esta publicação";
-    const ask = action === "hide" ? `Ocultar ${what}? Sai do feed e do link público, e o autor é avisado para corrigir.`
-      : action === "show" ? `Reexibir ${what} na Comunidade?`
-      : action === "dismissReports" ? `Descartar as denúncias de ${what}? Continua visível.`
-      : `Remover ${what} definitivamente? Não tem volta.`;
-    if (!confirm(ask)) return;
-    try {
-      await api("/api/admin/community", { method: "POST", body: JSON.stringify({
-        postId: b.dataset.post, commentId: b.dataset.comment || undefined, action }) });
-      toast(action === "hide" ? "Ocultado." : action === "show" ? "Reexibido."
-        : action === "dismissReports" ? "Denúncias descartadas." : "Removido.");
-      await loadAdm();
-    } catch (e) { toast(e.message); }
-  });
   const annForm = $("#ann-form");
   if (annForm) annForm.onsubmit = async (e) => {
     e.preventDefault();

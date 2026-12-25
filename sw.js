@@ -1,7 +1,7 @@
 // MUNDO APP — service worker simples.
 // Rede primeiro (vitrine sempre atualizada); cache só como reserva offline.
-const CACHE = "mundo-app-v17";
-const SHELL = ["/", "/app.js?v=17", "/logo-mundo-app.png?v=4", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg"];
+const CACHE = "mundo-app-v18";
+const SHELL = ["/", "/app.js?v=18", "/logo-mundo-app.png?v=4", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
