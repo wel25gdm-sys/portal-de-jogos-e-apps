@@ -131,20 +131,35 @@ catch (e) { /* primeiro uso local: começa do zero */ }
 // uma linha JSONB: mesmo formato do backup/data.json, sem duplicar o seed.
 let dbPool = null;
 let saveQueue = Promise.resolve();
+// Prepara a DATABASE_URL sem re-serializar a URL: usuário, senha, host e
+// banco ficam EXATAMENTE como vieram (sem decode/encode). Só removemos, de
+// forma textual, os parâmetros de query do libpq (channel_binding/sslmode)
+// que o driver pg não aceita; o SSL é configurado explicitamente no Pool.
+function prepareDatabaseUrl(raw) {
+  let s = String(raw || "").trim();
+  if (s.length >= 2 && ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'")))
+    s = s.slice(1, -1).trim();
+  const q = s.indexOf("?");
+  if (q === -1) return s;
+  const hash = s.indexOf("#", q);
+  const base = s.slice(0, q);
+  const query = hash === -1 ? s.slice(q + 1) : s.slice(q + 1, hash);
+  const fragment = hash === -1 ? "" : s.slice(hash);
+  const kept = query.split("&").filter((p) => p && !/^(channel_binding|sslmode)=/i.test(p));
+  return base + (kept.length ? "?" + kept.join("&") : "") + fragment;
+}
 async function initStorage() {
   if (!DATABASE_URL) return "data.json";
   const { Pool } = require("pg");
-  const localDb = /@(localhost|127\.0\.0\.1)(:|\/)/.test(DATABASE_URL) || /sslmode=disable/.test(DATABASE_URL);
-  // A Neon entrega a URL com parâmetros do libpq (channel_binding, sslmode)
-  // que o driver pg não entende e podem derrubar a conexão; o SSL já é
-  // configurado explicitamente abaixo, então removemos esses parâmetros.
-  let connectionString = DATABASE_URL.trim().replace(/^["']|["']$/g, "");
+  const connectionString = prepareDatabaseUrl(DATABASE_URL);
+  const localDb = /@(localhost|127\.0\.0\.1)(:|\/)/.test(connectionString) || /sslmode=disable/.test(DATABASE_URL);
+  // Log seguro de diagnóstico: host/usuário/banco, nunca a senha nem a query.
   try {
     const u = new URL(connectionString);
-    u.searchParams.delete("channel_binding");
-    u.searchParams.delete("sslmode");
-    connectionString = u.toString();
-  } catch (e) { /* mantém como veio; o erro de conexão aparece no log */ }
+    console.log(`Banco permanente: host=${u.hostname} usuario=${u.username} banco=${u.pathname.replace(/^\//, "")} ssl=${localDb ? "desligado" : "ligado"}`);
+  } catch (e) {
+    console.error("Banco permanente: DATABASE_URL não pôde ser interpretada como URL (valor não exibido).");
+  }
   dbPool = new Pool({
     connectionString,
     max: 3,
@@ -809,14 +824,17 @@ const server = http.createServer(async (req, res) => {
 });
 
 const port = process.env.PORT || 3000;
-initStorage()
-  .then((mode) => server.listen(port, () => console.log(`${TITLE} ouvindo na porta ${port} (armazenamento: ${mode})`)))
-  .catch((e) => {
-    // Com DATABASE_URL configurada, nunca servir com armazenamento temporário
-    // por engano: isso apagaria a senha/contas no próximo reinício.
-    console.error("Falha ao abrir o banco permanente:", e.message);
-    process.exit(1);
-  });
+if (require.main === module) {
+  initStorage()
+    .then((mode) => server.listen(port, () => console.log(`${TITLE} ouvindo na porta ${port} (armazenamento: ${mode})`)))
+    .catch((e) => {
+      // Com DATABASE_URL configurada, nunca servir com armazenamento temporário
+      // por engano: isso apagaria a senha/contas no próximo reinício.
+      console.error("Falha ao abrir o banco permanente:", e.code || "", e.message);
+      process.exit(1);
+    });
+}
+module.exports = { prepareDatabaseUrl };
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, async () => {
     server.close();
