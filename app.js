@@ -247,9 +247,9 @@ document.addEventListener("click", (e) => {
   input.focus();
 });
 function actionLabel(it) {
-  // Jogo é sempre "Jogar agora" (26/12): sem baixar/instalar.
-  if (it.type !== "app") return "Jogar";
-  return it.linkType === "apk" ? "Baixar" : "Abrir";
+  // Sem baixar/instalar de projeto (26/12): jogo "Jogar agora",
+  // aplicativo "Abrir agora" — sempre, qualquer que seja o tipo de link.
+  return it.type === "app" ? "Abrir" : "Jogar";
 }
 function priceLabel(it) {
   if (it.priceType !== "pago") return "Grátis";
@@ -278,19 +278,8 @@ function openExternal(it) {
   if (ok) window.open(it.link, "_blank", "noopener");
   return ok;
 }
-// Baixável/instalável (26/12/2026): botão Baixar/Instalar só na ficha de
-// APP, nunca na Vitrine/listas e nunca em jogo (jogo só Jogar agora +
-// Compartilhar), e só quando o criador marcou Sim com link configurado.
-function hasDownload(it) {
-  return !!(it && it.type === "app" && it.downloadable && /^https:\/\/[^\s]+\.[^\s]+/i.test(it.downloadLink || ""));
-}
-function openDownload(it) {
-  const ok = confirm(`Você vai sair do MUNDO APP para baixar "${it.name}" em outro endereço. Continuar?`);
-  if (ok) window.open(it.downloadLink, "_blank", "noopener");
-  return ok;
-}
 // Estatísticas reais (etapa 2): registra visualização da ficha e clique em
-// Jogar/Abrir/Baixar. O servidor não conta o dono nem repete o mesmo
+// Jogar/Abrir. O servidor não conta o dono nem repete o mesmo
 // aparelho no mesmo dia. Falha aqui nunca atrapalha a vitrine.
 function trackEvent(it, kind) {
   if (!it) return;
@@ -1424,7 +1413,7 @@ function renderModal() {
       <ul class="rules-list">
         <li><b>Enviar jogo ou app:</b> só com conta de criador, pelo menu <b>Sou criador</b>. Todo envio entra <b>Pendente</b> e só aparece na vitrine depois da <b>aprovação manual do Daniel</b> no painel ADM.</li>
         <li><b>Destaque 7 ou 30 dias:</b> pago via <b>Pix manual</b>, sem cobrança automática. O destaque só entra depois que o Daniel confirmar o recebimento.</li>
-        <li><b>Links externos:</b> ao tocar em <b>Jogar, Abrir ou Baixar</b>, você sai do MUNDO APP e abre o endereço do criador do projeto, fora da loja. O MUNDO APP avisa antes de abrir.</li>
+        <li><b>Links externos:</b> ao tocar em <b>Jogar ou Abrir</b>, você sai do MUNDO APP e abre o endereço do criador do projeto, fora da loja. O MUNDO APP avisa antes de abrir.</li>
         <li><b>Avaliações:</b> notas de projetos e do próprio MUNDO APP podem ser moderadas. Avaliação do app só aparece para o público após aprovação do Daniel.</li>
         <li><b>Visitante não tem conta:</b> navegar, buscar e jogar não pede cadastro nem biblioteca. Conta é só para quem cria.</li>
       </ul>
@@ -1768,7 +1757,7 @@ function renderCreatorPerformance() {
     <h2 class="sec">Desempenho e Avaliações</h2>
     <div class="stats">
       ${stat("Visualizações", t.views)}
-      ${stat("Cliques em Jogar/Baixar", t.clicks)}
+      ${stat("Cliques em Jogar/Abrir", t.clicks)}
       ${stat("Avaliações", t.ratings)}
       ${stat("Comentários", t.comments)}
     </div>
@@ -1781,7 +1770,7 @@ function renderCreatorPerformance() {
           ${statusBadge(project)}
         </div>
         <div class="info"><span>Visualizações:</span> ${project.stats ? project.stats.views : 0} ·
-          <span>Cliques em Jogar/Baixar:</span> ${project.stats ? project.stats.clicks : 0} ·
+          <span>Cliques em Jogar/Abrir:</span> ${project.stats ? project.stats.clicks : 0} ·
           <span>Nota média:</span> ${project.rating && project.rating.count ? String(project.rating.avg).replace(".", ",") + " de 5 (" + project.rating.count + ")" : "ainda sem avaliações"}</div>
         <h3 style="margin:18px 0 10px;font-size:16px">Comentários deste projeto</h3>
         ${project.comments && project.comments.length ? project.comments.map((r) => `
@@ -1915,7 +1904,7 @@ function renderConta() {
         ${stat("Recusados", d.recusados)}
         ${stat("Pausados", d.pausados)}
         ${stat("Visualizações das fichas", d.visualizacoes)}
-        ${stat("Cliques em Jogar/Abrir/Baixar", d.cliques)}
+        ${stat("Cliques em Jogar/Abrir", d.cliques)}
       </div>
       <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin-top:0">Visualizações e cliques são contados de verdade a partir desta etapa (o mesmo aparelho conta uma vez por dia em cada projeto, e suas próprias visitas não contam).</p>
       </div>
@@ -2154,19 +2143,9 @@ function renderProjectForm(it) {
       ${uploadWidgetHtml("form", "gallery")}
       ${uploadWidgetHtml("form", "video")}
       <div class="field"><label class="lb">Link do jogo/app *</label><input class="in" name="link" required inputmode="url" placeholder="https://..." value="${esc(v.link || "")}"></div>
-      <div class="note" style="margin-bottom:16px">⚠️ O botão <b>Jogar/Baixar</b> abre esse endereço <b>fora do MUNDO APP</b> (link externo), e o visitante é avisado antes de sair. Confira se o link abre o seu jogo/app de verdade.</div>
+      <div class="note" style="margin-bottom:16px">⚠️ O botão <b>Jogar/Abrir</b> abre esse endereço <b>fora do MUNDO APP</b> (link externo), e o visitante é avisado antes de sair. Confira se o link abre o seu jogo/app de verdade.</div>
       <div class="field"><label class="lb">Tipo de link</label>
-        <select class="in" name="linkType"><option value="web"${sel("web", v.linkType)}>Web (abre no navegador)</option><option value="apk"${sel("apk", v.linkType)}>APK (baixar Android)</option><option value="externo"${sel("externo", v.linkType)}>Externo (loja/site)</option></select></div>
-      <div id="downloadable-block"${type === "app" ? "" : " hidden"}>
-      <div class="field"><label class="lb">Este aplicativo é baixável ou instalável no celular?</label>
-        <div class="seg" style="margin:0" role="radiogroup" aria-label="Aplicativo baixável ou instalável">
-          <button type="button" data-downloadable="nao" class="${type === "app" && v.downloadable ? "" : "on"}" aria-checked="${type === "app" && v.downloadable ? "false" : "true"}">Não</button>
-          <button type="button" data-downloadable="sim" class="${type === "app" && v.downloadable ? "on" : ""}" aria-checked="${type === "app" && v.downloadable ? "true" : "false"}">Sim</button>
-        </div>
-        <small style="display:block;margin-top:6px;color:var(--mut)">Se for Sim, o botão <b>Baixar/Instalar</b> aparece só dentro da ficha do aplicativo — nunca na Vitrine. Jogo não tem essa opção: só Jogar agora e Compartilhar.</small></div>
-      <div class="field" id="download-link-field"${type === "app" && v.downloadable ? "" : " hidden"}><label class="lb">Link de download <small>(opcional — endereço https do arquivo ou da loja)</small></label>
-        <input class="in" name="downloadLink" inputmode="url" maxlength="500" placeholder="https://..." value="${esc(type === "app" ? (v.downloadLink || "") : "")}"></div>
-      </div>
+        <select class="in" name="linkType"><option value="web"${sel("web", v.linkType)}>Web (abre no navegador)</option><option value="apk"${sel("apk", v.linkType)}>APK (Android)</option><option value="externo"${sel("externo", v.linkType)}>Externo (loja/site)</option></select></div>
       </fieldset>
       <details class="more-options"${it && (v.requirements || (v.orientation && v.orientation !== "Em pé") || (v.version && v.version !== "1.0.0")) ? " open" : ""}>
         <summary>3 · Mais opções (opcional)</summary>
@@ -2348,9 +2327,8 @@ function renderDetail(it) {
           ${badges(it)}
         </div>
       </div>
-      <div class="actions proj-actions${hasDownload(it) ? " has-download" : ""}">
+      <div class="actions proj-actions">
         <button class="btn" data-play="${it.id}">${actionLabel(it)} agora</button>
-        ${hasDownload(it) ? `<button class="btn dl" data-download="${it.id}">Baixar/Instalar</button>` : ""}
         <button class="btn ghost" id="share-btn">Compartilhar</button>
       </div>
       <h2 class="sec proj-sec">Mídia</h2>
@@ -2362,7 +2340,6 @@ function renderDetail(it) {
           ${info("Desenvolvedor", creatorLink(it))}
           ${info("Categoria", esc(catLabel(it.category)))}
           ${info("Tipo", `${it.type === "app" ? "Aplicativo" : "Jogo"} · ${it.linkType === "apk" ? "APK" : it.linkType === "externo" ? "Externo" : "Web"}`)}
-          ${hasDownload(it) ? info("Download", "Baixável / instalável no celular") : ""}
           ${info("Preço", esc(priceLabel(it)))}
           ${info("Versão", esc(it.version || "1.0.0"))}
           ${info("Última atualização", lastUpdate ? esc(fmtDate(lastUpdate)) : "")}
@@ -3039,11 +3016,6 @@ function bindPortal() {
     const it = state.data.items.find((i) => i.id === b.dataset.play);
     if (it && openExternal(it)) trackEvent(it, "click");
   });
-  document.querySelectorAll("[data-download]").forEach((b) => b.onclick = (e) => {
-    e.stopPropagation();
-    const it = state.data.items.find((i) => i.id === b.dataset.download);
-    if (it && hasDownload(it) && openDownload(it)) trackEvent(it, "click");
-  });
   // Etapa 11: perfil público do desenvolvedor.
   document.querySelectorAll("[data-dev]").forEach((b) => b.onclick = (e) => {
     e.stopPropagation();
@@ -3331,31 +3303,9 @@ function bindPortal() {
   const sf = $("#send-form");
   if (sf) {
     let type = sf.dataset.type || "jogo";
-    let downloadable = type === "app" && !!(state.editing && state.editing.downloadable);
-    const dlBlock = sf.querySelector("#downloadable-block");
-    const dlField = sf.querySelector("#download-link-field");
-    const syncDownloadable = () => {
-      if (dlBlock) dlBlock.hidden = type !== "app";
-      if (type !== "app") downloadable = false;
-      sf.querySelectorAll("[data-downloadable]").forEach((x) => {
-        const on = (x.dataset.downloadable === "sim") === downloadable;
-        x.classList.toggle("on", on);
-        x.setAttribute("aria-checked", on ? "true" : "false");
-      });
-      if (dlField) dlField.hidden = !(type === "app" && downloadable);
-    };
     sf.querySelectorAll("[data-type]").forEach((b) => b.onclick = () => {
       type = b.dataset.type;
       sf.querySelectorAll("[data-type]").forEach((x) => x.classList.toggle("on", x === b));
-      syncDownloadable();
-    });
-    sf.querySelectorAll("[data-downloadable]").forEach((b) => b.onclick = () => {
-      downloadable = b.dataset.downloadable === "sim";
-      sf.querySelectorAll("[data-downloadable]").forEach((x) => {
-        x.classList.toggle("on", x === b);
-        x.setAttribute("aria-checked", x === b ? "true" : "false");
-      });
-      if (dlField) dlField.hidden = !downloadable;
     });
     sf.onsubmit = async (e) => {
       e.preventDefault();
@@ -3380,7 +3330,6 @@ function bindPortal() {
         videoUpload: imgs.video && imgs.video.url ? imgs.video.url : "",
         gallery: imgs.gallery.map((e) => e.url).filter(Boolean),
         link: fd.get("link"), linkType: fd.get("linkType"),
-        downloadable: type === "app" && downloadable, downloadLink: type === "app" && downloadable ? fd.get("downloadLink") : "",
         orientation: fd.get("orientation"), requirements: fd.get("requirements"),
         contact: fd.get("contact"), website: fd.get("website"),
       };
@@ -3708,7 +3657,7 @@ function ratingsPanel(it) {
 }
 function admAnalysis(it) {
   const planTxt = it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base";
-  const linkTxt = it.linkType === "apk" ? "APK (baixar Android)" : it.linkType === "externo" ? "Externo (loja/site)" : "Web (abre no navegador)";
+  const linkTxt = it.linkType === "apk" ? "APK (Android)" : it.linkType === "externo" ? "Externo (loja/site)" : "Web (abre no navegador)";
   const gal = (it.gallery && it.gallery.length) ? it.gallery : [it.cover];
   const kv = (label, value) => `<div><small>${label}</small><b>${value}</b></div>`;
   const pixProof = pixProofHtml(it);
@@ -3734,7 +3683,6 @@ function admAnalysis(it) {
       ${kv("Plano", planTxt + (it.plan !== "base" ? (it.pixConfirmed ? " · Pix confirmado ✓" : " · Pix NÃO confirmado") : ""))}
       ${kv("Comprovante Pix (só você vê)", pixProof)}
       ${kv("Tipo de link", linkTxt)}
-      ${it.type === "app" ? kv("Baixável / instalável", it.downloadable ? (it.downloadLink ? "Sim — com link de download" : "Sim — sem link ainda (botão Baixar/Instalar não aparece)") : "Não") : kv("Baixável / instalável", "Não se aplica — jogo só tem Jogar agora e Compartilhar")}
       ${kv("Orientação", esc(it.orientation || "—"))}
       ${kv("Requisitos", esc(it.requirements || "—"))}
       ${kv("Enviado em", fmtDateTime(it.createdAt))}
@@ -3745,12 +3693,11 @@ function admAnalysis(it) {
     <b>Descrição</b>
     <div class="desc" style="margin-top:6px">${esc(it.desc || "Sem descrição.")}</div>
     <div class="adm-btns">
-      <a class="btn small" href="${esc(it.link)}" target="_blank" rel="noopener" style="text-decoration:none">▶ Testar link (${it.type === "app" && it.linkType === "apk" ? "baixar" : "jogar/abrir"})</a>
+      <a class="btn small" href="${esc(it.link)}" target="_blank" rel="noopener" style="text-decoration:none">▶ Testar link (jogar/abrir)</a>
       <button class="btn small ghost" data-edit-adm="${it.id}">Editar projeto</button>
       ${it.plan !== "base" && !it.pixConfirmed ? `<button class="btn small ghost" data-act="confirmPix" data-id="${it.id}">Confirmar Pix recebido</button>` : ""}
     </div>
     <div class="info"><span>Link do projeto:</span> <a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.link)}</a></div>
-    ${it.type === "app" && it.downloadable && it.downloadLink ? `<div class="info"><span>Link de download (botão Baixar/Instalar da ficha):</span> <a href="${esc(it.downloadLink)}" target="_blank" rel="noopener">${esc(it.downloadLink)}</a></div>` : ""}
     ${it.videoUpload ? `<div class="info"><span>Vídeo de apresentação (galeria):</span> <a href="${esc(it.videoUpload)}" target="_blank" rel="noopener">abrir vídeo enviado</a></div>` : it.video ? `<div class="info"><span>Vídeo de apresentação:</span> <a href="${esc(it.video)}" target="_blank" rel="noopener">${esc(it.video)}</a></div>` : ""}
     ${it.decision && it.decision.reason
       ? `<div class="decision-box ${it.decision.type === "rejected" ? "rejected" : it.decision.type === "approved" ? "approved" : ""}"><b>Última decisão (${fmtDateTime(it.decision.at)}):</b><br>${esc(it.decision.reason)}</div>` : ""}
@@ -3876,7 +3823,7 @@ function admStatistics() {
     ${card("Recusados", t.recusados)}
     ${card("Pausados", t.pausados)}
     ${card("Visualizações (total)", t.visualizacoes, `${pt.visualizacoes} ${periodLabel}`)}
-    ${card("Cliques em Jogar/Baixar (total)", t.cliques, `${pt.cliques} ${periodLabel}`)}
+    ${card("Cliques em Jogar/Abrir (total)", t.cliques, `${pt.cliques} ${periodLabel}`)}
     ${card("Avaliações (total)", t.avaliacoes, `${pt.avaliacoes} ${periodLabel}`)}
   </div>
   <div class="note" style="margin-bottom:14px">📅 O gráfico de <b>visualizações e cliques por data</b> ${d.seriesSince
@@ -3884,7 +3831,7 @@ function admStatistics() {
     : `começa a partir de agora, quando o registro diário entrou no ar — antes os contadores guardavam só o total, então o passado não é inventado.`}
     Criadores, projetos e avaliações usam as datas reais já gravadas.${d.legacyRatings ? ` Avaliações antigas sem conta (${d.legacyRatings}) contam no total e no ranking "Tudo", mas não têm data para o gráfico.` : ""}</div>
   ${statsRanking("👁️ Mais visualizados", d.rankings.visualizacoes, (r) => r.value)}
-  ${statsRanking("▶️ Mais cliques em Jogar/Baixar", d.rankings.cliques, (r) => r.value)}
+  ${statsRanking("▶️ Mais cliques em Jogar/Abrir", d.rankings.cliques, (r) => r.value)}
   ${statsRanking("⭐ Melhores avaliações", d.rankings.avaliacoes, (r) => `${r.value}★ <small>(${r.count})</small>`)}
   <div class="adm-card"><b>🎮 Jogos x 📱 Aplicativos</b>
     <div class="info">Só projetos publicados na vitrine. Conversão = cliques ÷ visualizações.</div>
@@ -3893,7 +3840,7 @@ function admStatistics() {
   ${statsChart("Novos criadores", d.series, "usuarios", d.granularity, "var(--blue)")}
   ${statsChart("Novos projetos", d.series, "projetos", d.granularity, "var(--sky)")}
   ${statsChart("Visualizações", d.series, "visualizacoes", d.granularity, "#16a34a")}
-  ${statsChart("Cliques em Jogar/Baixar", d.series, "cliques", d.granularity, "var(--amber)")}
+  ${statsChart("Cliques em Jogar/Abrir", d.series, "cliques", d.granularity, "var(--amber)")}
   ${statsChart("Avaliações", d.series, "avaliacoes", d.granularity, "#9333ea")}
   <div class="info" style="text-align:center;color:var(--mut)">Atualizado em ${fmtDateTime(d.generatedAt)} · toque num projeto do ranking para abrir a análise dele.</div>`;
 }
@@ -3971,12 +3918,6 @@ function admEditForm(it) {
       <div class="field"><label class="lb">Link do jogo/app *</label><input class="in" name="link" required inputmode="url" value="${esc(it.link)}"></div>
       <div class="field"><label class="lb">Tipo de link</label>
         <select class="in" name="linkType"><option value="web"${sel("web", it.linkType)}>Web</option><option value="apk"${sel("apk", it.linkType)}>APK</option><option value="externo"${sel("externo", it.linkType)}>Externo</option></select></div>
-      <div id="adm-downloadable-block"${it.type === "app" ? "" : " hidden"}>
-      <div class="field"><label class="lb">Este aplicativo é baixável ou instalável no celular?</label>
-        <select class="in" name="downloadable" id="adm-downloadable"><option value="nao"${sel("nao", it.type === "app" && it.downloadable ? "sim" : "nao")}>Não</option><option value="sim"${sel("sim", it.type === "app" && it.downloadable ? "sim" : "nao")}>Sim</option></select></div>
-      <div class="field" id="adm-download-link-field"${it.type === "app" && it.downloadable ? "" : " hidden"}><label class="lb">Link de download <small>(opcional — https; botão Baixar/Instalar só na ficha do aplicativo)</small></label>
-        <input class="in" name="downloadLink" inputmode="url" maxlength="500" placeholder="https://..." value="${esc(it.type === "app" ? (it.downloadLink || "") : "")}"></div>
-      </div>
       <div class="field"><label class="lb">Orientação</label>
         <select class="in" name="orientation"><option${sel("Em pé", it.orientation)}>Em pé</option><option${sel("Deitado", it.orientation)}>Deitado</option><option${sel("Deitado ou em pé", it.orientation)}>Deitado ou em pé</option></select></div>
       <div class="field"><label class="lb">Requisitos</label><input class="in" name="requirements" maxlength="200" value="${esc(it.requirements || "")}"></div>
@@ -4254,18 +4195,6 @@ function renderAdm() {
   const editCancel = $("#adm-edit-cancel");
   if (editCancel) editCancel.onclick = () => { adm.editing = null; renderAdm(); };
   const editForm = $("#adm-edit-form");
-  const admDlSel = $("#adm-downloadable");
-  const admTypeSel = editForm ? editForm.querySelector('select[name="type"]') : null;
-  const syncAdmDownloadable = () => {
-    const isApp = admTypeSel && admTypeSel.value === "app";
-    const block = $("#adm-downloadable-block");
-    if (block) block.hidden = !isApp;
-    if (!isApp && admDlSel) admDlSel.value = "nao";
-    const f = $("#adm-download-link-field");
-    if (f) f.hidden = !(isApp && admDlSel && admDlSel.value === "sim");
-  };
-  if (admDlSel) admDlSel.onchange = syncAdmDownloadable;
-  if (admTypeSel) admTypeSel.onchange = syncAdmDownloadable;
   if (editForm) editForm.onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(editForm);
@@ -4285,8 +4214,6 @@ function renderAdm() {
       version: fd.get("version"), video: fd.get("video"),
       gallery: adm.images.gallery.map((e) => e.url).filter(Boolean),
       priceType: fd.get("priceType"), price: fd.get("price"), link: fd.get("link"), linkType: fd.get("linkType"),
-      downloadable: fd.get("type") === "app" && fd.get("downloadable") === "sim",
-      downloadLink: fd.get("type") === "app" && fd.get("downloadable") === "sim" ? fd.get("downloadLink") : "",
       orientation: fd.get("orientation"), requirements: fd.get("requirements"), plan: fd.get("plan"),
       contact: fd.get("contact"), pixProof: fd.get("pixProof"),
     };

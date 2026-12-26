@@ -6,8 +6,7 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
 - SitePro AI cadastrado (26/12/2026): app do Daniel
   (https://sitepro-ai.lovable.app), tipo App, Utilidades, plano Base,
-  aprovado, sem destaque, baixável/instalável Sim com o próprio link e
-  vinculado à conta de criador dele pelo mesmo mecanismo dos seeds.
+  aprovado, sem destaque e vinculado à conta de criador dele pelo mesmo mecanismo dos seeds.
   Capa 1200x630 composta da 1ª arte que ele mandou (painel verde/preto
   + arte inteira em altura total, sem sobra lateral), ícone quadrado do
   logo S e as outras duas artes de divulgação na galeria da ficha
@@ -15,8 +14,7 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 - Manu Bomb — Palavra Quente cadastrado (26/12/2026): jogo do Daniel
   para a filha no Lovable
   (https://manu-bomb-palavra-quente.lovable.app), tipo Jogo, Infantil,
-  plano Base, aprovado, baixável/instalável Sim com o próprio link e
-  vinculado à conta de criador dele pelo mesmo mecanismo dos seeds.
+  plano Base, aprovado e vinculado à conta de criador dele pelo mesmo mecanismo dos seeds.
   Capa 1200x630 composta da arte quadrada que ele mandou (painel
   rosa/roxo + arte inteira em altura total, sem sobra lateral), ícone
   quadrado da bomba e arte original na galeria da ficha
@@ -812,6 +810,15 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   Não oculta) e a migração nunca desfaz escolha futura. Projeto
   enviado antes da pergunta existir (sem escolha registrada) entra
   Sim ao ser aprovado. Cache app.js?v=70 / SW mundo-app-v70.
+- Sem baixar/instalar de projeto (26/12, v72): removido de TODOS
+  os jogos e apps (ordem do Daniel com print do SitePro AI).
+  Ficha só Jogar agora/Abrir agora + Compartilhar; cadastro/edição
+  do criador e do ADM sem a pergunta Sim/Não nem link de download;
+  servidor ignora/apaga downloadable/downloadLink em envio, edição,
+  aprovação, seeds e carga do banco/backup; catálogo público sem
+  download; análise do ADM sem essa linha. Instalar aplicativo
+  (PWA do MUNDO APP) e Instalar painel ADM continuam.
+  Cache app.js?v=72 / SW mundo-app-v72.
 - Jogo sem baixar/instalar (26/12, v71): Baixar/Instalar é só de
   aplicativo. Ficha de jogo só Jogar agora + Compartilhar (mesmo
   com Sim gravado ou linkType apk); pergunta baixável só aparece

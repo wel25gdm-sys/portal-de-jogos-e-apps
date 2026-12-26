@@ -111,8 +111,6 @@ const SEED = [
     price: "",
     link: "https://jogo-raposinha.onrender.com/",
     linkType: "web",
-    downloadable: false, // jogo nunca é baixável (26/12): só Jogar agora + Compartilhar
-    downloadLink: "",
     orientation: "Deitado ou em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -145,8 +143,6 @@ const SEED = [
     price: "",
     link: "https://coroa-de-ouro.onrender.com/",
     linkType: "web",
-    downloadable: false, // jogo nunca é baixável (26/12): só Jogar agora + Compartilhar
-    downloadLink: "",
     orientation: "Em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -178,8 +174,6 @@ const SEED = [
     price: "",
     link: "https://barbermasterpro.lovable.app",
     linkType: "web",
-    downloadable: true,
-    downloadLink: "https://barbermasterpro.lovable.app", // Sim por padrão (26/12): link do próprio projeto
     orientation: "Em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -210,8 +204,6 @@ const SEED = [
     price: "",
     link: "https://manu-bomb-palavra-quente.lovable.app",
     linkType: "web",
-    downloadable: false, // jogo nunca é baixável (26/12): só Jogar agora + Compartilhar
-    downloadLink: "",
     orientation: "Em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -242,8 +234,6 @@ const SEED = [
     price: "",
     link: "https://sitepro-ai.lovable.app",
     linkType: "web",
-    downloadable: true,
-    downloadLink: "https://sitepro-ai.lovable.app", // Sim por padrão (26/12): link do próprio projeto
     orientation: "Em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -308,7 +298,6 @@ function defaultData() {
     pushEvents: [], // deduplicação de disparos push já enviados
     uploads: {}, // imagens enviadas da galeria (capa/ícone/galeria/comprovante), no banco permanente
     adminProfile: null, // etapa 11: perfil público do Daniel (editável no ADM)
-    downloadableDefault20261226: false, // migração única: publicados antigos viram Sim
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", pixInstruction: "", whatsapp: "", vagas: 6 },
     admin: { passHash: null, salt: null, sessionVersion: 0 },
@@ -387,25 +376,6 @@ function migrateBarberCoverIn(state) {
   item.barberCover20261226v2 = true;
   return true;
 }
-// Migração única (26/12/2026, pedido do Daniel): projetos já
-// publicados/aprovados até aqui ficam baixáveis/instaláveis por padrão
-// (Sim), usando o link do próprio projeto quando não há link de
-// download separado válido. Roda uma vez só — a marca no estado impede
-// desfazer um Não escolhido depois em envio/edição futura.
-const HTTPS_LINK_RE = /^https:\/\/[^\s]+\.[^\s]+/i;
-function migrateDownloadableDefaultIn(state) {
-  if (state.downloadableDefault20261226) return false;
-  for (const it of state.items || []) {
-    if (!it || typeof it !== "object" || it.status !== "approved") continue;
-    // Jogo nunca é baixável (26/12): só app entra Sim por padrão.
-    if (it.type !== "app") { it.downloadable = false; it.downloadLink = ""; continue; }
-    it.downloadable = true;
-    if (!HTTPS_LINK_RE.test(it.downloadLink || ""))
-      it.downloadLink = HTTPS_LINK_RE.test(it.link || "") ? it.link : "";
-  }
-  state.downloadableDefault20261226 = true;
-  return true;
-}
 function normalizeData(raw) {
   const base = defaultData();
   const out = Object.assign(base, raw && typeof raw === "object" ? raw : {});
@@ -479,12 +449,13 @@ function normalizeData(raw) {
   if (migrateRaposaMediaIn(out)) danielClaimNeedsSave = true;
   if (migrateCoroaMediaIn(out)) danielClaimNeedsSave = true;
   if (migrateBarberCoverIn(out)) danielClaimNeedsSave = true;
-  if (migrateDownloadableDefaultIn(out)) danielClaimNeedsSave = true;
-  // Jogo nunca é baixável (26/12): limpa Sim/link gravados em jogos
-  // (banco ou backup antigo) sem tocar apps, métricas ou avaliações.
+  // Sem baixar/instalar de projeto (26/12): apaga a escolha e o link
+  // de download gravados (banco ou backup antigo) de TODOS os
+  // projetos, sem tocar métricas, avaliações ou o restante.
+  if ("downloadableDefault20261226" in out) { delete out.downloadableDefault20261226; danielClaimNeedsSave = true; }
   for (const it of out.items) {
-    if (it && typeof it === "object" && it.type !== "app" && (it.downloadable || it.downloadLink)) {
-      it.downloadable = false; it.downloadLink = ""; danielClaimNeedsSave = true;
+    if (it && typeof it === "object" && ("downloadable" in it || "downloadLink" in it)) {
+      delete it.downloadable; delete it.downloadLink; danielClaimNeedsSave = true;
     }
   }
   return out;
@@ -601,7 +572,7 @@ function allItems() {
     if (typeof merged.icon !== "string") merged.icon = "";
     if (typeof merged.pixProofImage !== "string") merged.pixProofImage = "";
     if (!Array.isArray(merged.history)) merged.history = [];
-    if (merged.type !== "app") { merged.downloadable = false; merged.downloadLink = ""; }
+    delete merged.downloadable; delete merged.downloadLink; // sem baixar/instalar de projeto (26/12)
     byId.set(it.id, merged);
   }
   return [...byId.values()];
@@ -832,8 +803,6 @@ function publicItem(it, now) {
     gallery: Array.isArray(it.gallery) ? it.gallery : [],
     priceType: it.priceType, price: it.price, link: it.link,
     linkType: it.linkType, orientation: it.orientation,
-    downloadable: !!(it.type === "app" && it.downloadable && HTTPS_LINK_RE.test(it.downloadLink || "")),
-    downloadLink: it.type === "app" && it.downloadable && HTTPS_LINK_RE.test(it.downloadLink || "") ? it.downloadLink : "",
     requirements: it.requirements, plan: it.plan,
     status: it.status, paused: !!it.paused,
     featured: !!it.featured, sponsored: !!it.sponsored,
@@ -2460,10 +2429,8 @@ const server = http.createServer(async (req, res) => {
       priceType: "gratis", price: "", plan: "base", pixProof: "", pixProofImage: "",
       link: clean(b.link, 500),
       linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
-      // Baixável/instalável (26/12/2026): só para App. Sim guarda o link
-      // de download opcional; Não (e todo jogo) limpa e ignora o link.
-      downloadable: b.type === "app" && (b.downloadable === true || b.downloadable === "sim"),
-      downloadLink: b.type === "app" && (b.downloadable === true || b.downloadable === "sim") ? clean(b.downloadLink, 500) : "",
+      // Sem baixar/instalar de projeto (26/12): downloadable/downloadLink
+      // enviados são ignorados e nunca gravados.
       orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
       version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || "1.0.0",
       video: clean(b.video, 500), videoUpload: clean(b.videoUpload, 200),
@@ -2484,8 +2451,6 @@ const server = http.createServer(async (req, res) => {
       if (f.videoUpload && !videoRefAllowed(f.videoUpload, user, admin, current))
         return "O vídeo precisa ser enviado da galeria do celular (MP4 ou MOV, até 60 segundos). Envie de novo ou remova o vídeo.";
       if (f.video && !videoEmbed(f.video)) return VIDEO_ERROR;
-      if (f.downloadable && f.downloadLink && !/^https:\/\/[^\s]+\.[^\s]+/i.test(f.downloadLink))
-        return "O link de download precisa ser um endereço completo e seguro, começando com https:// — ou deixe o campo vazio.";
       return null;
     };
 
@@ -2600,6 +2565,7 @@ const server = http.createServer(async (req, res) => {
         pixProofImage: current.pixProofImage || "",
         pixConfirmed: !!current.pixConfirmed,
         featuredRequest: current.featuredRequest || null };
+      delete it.downloadable; delete it.downloadLink; // sem baixar/instalar de projeto (26/12)
       // Guarda qual versão estava publicada (histórico/última atualização).
       if (!it.publishedVersion && wasApproved) it.publishedVersion = current.version || "1.0.0";
       if (wasApproved || resubmitting) {
@@ -3200,16 +3166,7 @@ const server = http.createServer(async (req, res) => {
           it.everPublished = true;
           it.publishedVersion = it.version || "1.0.0";
           it.status = "approved"; it.paused = false;
-          // Enviado antes da pergunta Sim/Não existir (sem escolha
-          // registrada): app entra como Sim usando o link do projeto.
-          // Escolha registrada (Sim ou Não) nunca é alterada aqui.
-          // Jogo nunca é baixável: força Não e limpa o link.
-          if (it.type !== "app") { it.downloadable = false; it.downloadLink = ""; }
-          else if (it.downloadable === undefined) {
-            it.downloadable = true;
-            if (!HTTPS_LINK_RE.test(it.downloadLink || ""))
-              it.downloadLink = HTTPS_LINK_RE.test(it.link || "") ? it.link : "";
-          }
+          delete it.downloadable; delete it.downloadLink; // sem baixar/instalar de projeto (26/12)
           it.decision = { type: "approved", reason, at: now.toISOString(), by: "administrador" };
           if (querDestaquePago) {
             const dias = it.plan === "d30" ? 30 : 7;
@@ -3289,8 +3246,6 @@ const server = http.createServer(async (req, res) => {
             priceType: b.priceType === "pago" ? "pago" : "gratis",
             price: clean(b.price, 30), link: clean(b.link, 500),
             linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
-            downloadable: b.type === "app" && (b.downloadable === true || b.downloadable === "sim"),
-            downloadLink: b.type === "app" && (b.downloadable === true || b.downloadable === "sim") ? clean(b.downloadLink, 500) : "",
             orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
             plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
             version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || it.version || "1.0.0",
@@ -3312,8 +3267,6 @@ const server = http.createServer(async (req, res) => {
           if (f.videoUpload && !videoRefAllowed(f.videoUpload, null, true, current))
             return sendJson(res, 400, { error: "O vídeo enviado não é válido. Remova ou envie de novo pela galeria." });
           if (f.video && !videoEmbed(f.video)) return sendJson(res, 400, { error: VIDEO_ERROR });
-          if (f.downloadable && f.downloadLink && !/^https:\/\/[^\s]+\.[^\s]+/i.test(f.downloadLink))
-            return sendJson(res, 400, { error: "O link de download precisa ser um endereço completo e seguro, começando com https:// — ou deixe o campo vazio." });
           if (!f.gallery.length) f.gallery = [f.cover];
           if (current.status === "approved" && !current.paused &&
               f.version !== (current.version || "1.0.0")) {
@@ -3323,6 +3276,7 @@ const server = http.createServer(async (req, res) => {
             it.publishedVersion = current.version || "1.0.0";
           }
           Object.assign(it, f, { updatedAt: now.toISOString() });
+          delete it.downloadable; delete it.downloadLink; // sem baixar/instalar de projeto (26/12)
         } else if (action === "clearRatings") {
           delete data.ratings[it.id];
           data.reviews = (data.reviews || []).filter((r) => r.itemId !== it.id);
