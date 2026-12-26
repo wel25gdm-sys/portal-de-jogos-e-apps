@@ -1875,25 +1875,27 @@ function renderDetail(it) {
   const gal = [...new Set([it.cover, ...((it.gallery || []).filter(Boolean))])];
   const lastUpdate = it.lastUpdate || it.updatedAt || it.createdAt;
   const info = (label, value) => value ? `<div><small>${label}</small><b>${value}</b></div>` : "";
-  // Carrossel de mídia sob demanda: capa, vídeo (só carrega ao tocar) e
-  // galeria. Nada de autoplay com som; poster é a capa do projeto.
+  // Carrossel de mídia adaptativo: cada slide usa a proporção real da
+  // mídia (detectada ao carregar) e a altura acompanha o slide ativo —
+  // sem fundo vazio, sem faixas e sem cortar a arte. Vídeo só toca ao
+  // apertar o play; o poster preenche o quadro do vídeo (imagem da
+  // galeria quando houver, senão a capa recortada pelo centro).
+  const poster = gal[1] || gal[0];
+  const playBtn = `<button type="button" class="media-play" aria-label="Assistir ao vídeo de apresentação"><i>▶</i><span>Vídeo de apresentação</span></button>`;
   const videoSlide = it.videoUpload
-    ? `<div class="media-slide is-video"><video data-lazy-src="${esc(it.videoUpload)}" poster="${esc(it.cover)}" controls preload="none" playsinline onloadedmetadata="if(this.videoHeight>this.videoWidth)this.parentElement.classList.add('is-portrait')"></video>
-        <button type="button" class="media-play" aria-label="Assistir ao vídeo de apresentação">▶<span>Vídeo de apresentação</span></button></div>`
+    ? `<div class="media-slide is-video" data-ratio="0.5625" style="--ratio:0.5625"><video src="${esc(it.videoUpload)}" preload="metadata" playsinline></video><img class="media-poster" src="${esc(poster)}" alt="" decoding="async" onerror="this.remove()">${playBtn}</div>`
     : it.videoEmbed
       ? (/\.mp4($|\?)/i.test(it.videoEmbed)
-        ? `<div class="media-slide is-video"><video data-lazy-src="${esc(it.videoEmbed)}" poster="${esc(it.cover)}" controls preload="none" playsinline></video>
-            <button type="button" class="media-play" aria-label="Assistir ao vídeo de apresentação">▶<span>Vídeo de apresentação</span></button></div>`
-        : `<div class="media-slide is-video"><iframe data-lazy-src="${esc(it.videoEmbed)}" title="Vídeo de apresentação de ${esc(it.name)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-            <button type="button" class="media-play" aria-label="Assistir ao vídeo de apresentação">▶<span>Vídeo de apresentação</span></button></div>`)
+        ? `<div class="media-slide is-video" data-ratio="0.5625" style="--ratio:0.5625"><video src="${esc(it.videoEmbed)}" preload="metadata" playsinline></video><img class="media-poster" src="${esc(poster)}" alt="" decoding="async" onerror="this.remove()">${playBtn}</div>`
+        : `<div class="media-slide is-video" data-ratio="1.7778" style="--ratio:1.7778"><iframe data-lazy-src="${esc(it.videoEmbed)}" title="Vídeo de apresentação de ${esc(it.name)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><img class="media-poster" src="${esc(poster)}" alt="" decoding="async" onerror="this.remove()">${playBtn}</div>`)
       : "";
   const mediaSlides = [
-    `<div class="media-slide"><img src="${esc(gal[0])}" alt="Capa de ${esc(it.name)}" decoding="async" fetchpriority="high" data-lightbox="${esc(gal[0])}" onerror="this.src='/capa.png'"></div>`,
+    `<div class="media-slide" data-ratio="1.9048" style="--ratio:1.9048"><img src="${esc(gal[0])}" alt="Capa de ${esc(it.name)}" decoding="async" fetchpriority="high" data-lightbox="${esc(gal[0])}" onerror="this.src='/capa.png'"></div>`,
     ...(videoSlide ? [videoSlide] : []),
-    ...gal.slice(1).map((g) => `<div class="media-slide"><img src="${esc(g)}" alt="Imagem de ${esc(it.name)}" loading="lazy" decoding="async" data-lightbox="${esc(g)}" onload="if(this.naturalHeight>this.naturalWidth)this.parentElement.classList.add('is-portrait')" onerror="this.src='/capa.png'"></div>`),
+    ...gal.slice(1).map((g) => `<div class="media-slide" data-ratio="0.8" style="--ratio:0.8"><img src="${esc(g)}" alt="Imagem de ${esc(it.name)}" loading="lazy" decoding="async" data-lightbox="${esc(g)}" onerror="this.src='/capa.png'"></div>`),
   ];
-  const media = `<div class="media-carousel" id="media-carousel" aria-label="Imagens e vídeo de ${esc(it.name)}">${mediaSlides.join("")}</div>
-    ${mediaSlides.length > 1 ? `<div class="media-dots" id="media-dots">${mediaSlides.map((_, i) => `<span class="${i === 0 ? "on" : ""}"></span>`).join("")}</div>
+  const media = `<div class="media-shell" id="media-shell"><div class="media-carousel${mediaSlides.length === 1 ? " is-single" : ""}" id="media-carousel" aria-label="Imagens e vídeo de ${esc(it.name)}">${mediaSlides.join("")}</div></div>
+    ${mediaSlides.length > 1 ? `<div class="media-dots" id="media-dots">${mediaSlides.map((_, i) => `<button type="button" class="${i === 0 ? "on" : ""}" aria-label="Ver mídia ${i + 1} de ${mediaSlides.length}"></button>`).join("")}</div>
     <p class="gal-hint">Deslize para ver capa${videoSlide ? ", vídeo" : ""} e imagens. Toque numa imagem para ampliar.</p>` : ""}`;
   return `<div class="detail" id="detail">
     <div class="back"><button id="detail-close" aria-label="Voltar">←</button><b>${esc(it.name)}</b>
@@ -2619,23 +2621,93 @@ function bindPortal() {
   if (lb) lb.onclick = () => { state.lightbox = null; renderPortal(); };
   const mediaCarousel = $("#media-carousel");
   if (mediaCarousel) {
-    const dots = document.querySelectorAll("#media-dots span");
-    mediaCarousel.onscroll = () => {
-      const idx = Math.round(mediaCarousel.scrollLeft / Math.max(1, mediaCarousel.clientWidth));
-      dots.forEach((d, i) => d.classList.toggle("on", i === idx));
-      mediaCarousel.querySelectorAll("video").forEach((v) => {
-        const slide = v.closest(".media-slide");
-        if (slide && Math.abs(slide.offsetLeft - mediaCarousel.scrollLeft) > mediaCarousel.clientWidth * 0.6 && !v.paused) v.pause();
+    const shell = $("#media-shell");
+    const slides = [...mediaCarousel.querySelectorAll(".media-slide")];
+    const dots = [...document.querySelectorAll("#media-dots button")];
+    let active = 0, raf = 0, resizeTimer = 0;
+    const clampRatio = (r) => Math.min(2.6, Math.max(0.4, r || 1.9048));
+    const ratioOf = (slide) => clampRatio(parseFloat(slide.dataset.ratio));
+    const centerLeft = (slide) => slide.offsetLeft - (mediaCarousel.clientWidth - slide.offsetWidth) / 2;
+    const layout = (recenter) => {
+      const cw = mediaCarousel.clientWidth;
+      if (!cw || !slides.length) return;
+      const maxH = Math.min(window.innerHeight * 0.68, 620);
+      const maxW = cw * (slides.length > 1 ? 0.88 : 1);
+      slides.forEach((slide) => {
+        const r = ratioOf(slide);
+        const w = Math.min(maxW, maxH * r);
+        slide.style.width = w + "px";
+        slide.style.height = (w / r) + "px";
+      });
+      mediaCarousel.style.paddingLeft = Math.max(0, (cw - slides[0].offsetWidth) / 2) + "px";
+      mediaCarousel.style.paddingRight = Math.max(0, (cw - slides[slides.length - 1].offsetWidth) / 2) + "px";
+      if (shell) shell.style.height = slides[active].offsetHeight + "px";
+      if (recenter) mediaCarousel.scrollLeft = centerLeft(slides[active]);
+    };
+    const setActive = (idx) => {
+      if (idx === active) return;
+      active = idx;
+      dots.forEach((d, i) => d.classList.toggle("on", i === active));
+      if (shell) shell.style.height = slides[active].offsetHeight + "px";
+      slides.forEach((slide, i) => {
+        if (i !== active) slide.querySelectorAll("video").forEach((v) => { if (!v.paused) v.pause(); });
       });
     };
+    mediaCarousel.onscroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const center = mediaCarousel.scrollLeft + mediaCarousel.clientWidth / 2;
+        let best = 0, bestDist = Infinity;
+        slides.forEach((slide, i) => {
+          const dist = Math.abs(slide.offsetLeft + slide.offsetWidth / 2 - center);
+          if (dist < bestDist) { bestDist = dist; best = i; }
+        });
+        setActive(best);
+      });
+    };
+    dots.forEach((dot, i) => dot.onclick = () =>
+      mediaCarousel.scrollTo({ left: centerLeft(slides[i]), behavior: "smooth" }));
+    const onRatio = (slide, r) => {
+      if (!r || !isFinite(r)) return;
+      const wasCentered = Math.abs(mediaCarousel.scrollLeft - centerLeft(slide)) < 4;
+      slide.dataset.ratio = String(clampRatio(r));
+      slide.style.setProperty("--ratio", slide.dataset.ratio);
+      layout(wasCentered);
+    };
+    slides.forEach((slide) => {
+      const img = slide.querySelector(":scope > img");
+      if (img) {
+        const apply = () => { if (img.naturalWidth) onRatio(slide, img.naturalWidth / img.naturalHeight); };
+        if (img.complete && img.naturalWidth) apply(); else img.addEventListener("load", apply);
+      }
+      const video = slide.querySelector("video");
+      if (video) {
+        const apply = () => { if (video.videoWidth) onRatio(slide, video.videoWidth / video.videoHeight); };
+        if (video.readyState >= 1 && video.videoWidth) apply();
+        else video.addEventListener("loadedmetadata", apply);
+      }
+    });
     mediaCarousel.querySelectorAll(".media-play").forEach((btn) => btn.onclick = () => {
       const slide = btn.closest(".media-slide");
-      const mediaEl = slide && slide.querySelector("[data-lazy-src]");
+      const mediaEl = slide && slide.querySelector("video, iframe");
       if (!mediaEl) return;
-      if (!mediaEl.src) mediaEl.src = mediaEl.dataset.lazySrc;
+      if (mediaEl.tagName === "IFRAME" && !mediaEl.src) mediaEl.src = mediaEl.dataset.lazySrc;
       btn.classList.add("hidden");
-      if (mediaEl.tagName === "VIDEO") mediaEl.play().catch(() => {});
+      const posterEl = slide.querySelector(".media-poster");
+      if (posterEl) posterEl.classList.add("hidden");
+      if (mediaEl.tagName === "VIDEO") {
+        mediaEl.controls = true;
+        mediaEl.play().catch(() => {});
+      }
     });
+    if (window.__mediaResize) window.removeEventListener("resize", window.__mediaResize);
+    window.__mediaResize = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => { if (document.body.contains(mediaCarousel)) layout(true); }, 120);
+    };
+    window.addEventListener("resize", window.__mediaResize);
+    layout(true);
   }
   const share = $("#share-btn");
   if (share) share.onclick = async () => {

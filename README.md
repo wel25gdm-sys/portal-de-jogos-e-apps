@@ -605,3 +605,15 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   MUNDO APP (imagem 800x1000; vídeo 720x1280 H.264/AAC faststart,
   ~6,4 MB, range/cache); mídia vertical da ficha aparece inteira.
   Cache app.js?v=49 / SW mundo-app-v49.
+- Carrossel Mídia adaptativo da ficha (25/12 noite, v50): pelos prints
+  do Daniel, a altura fixa da mídia vertical deixava fundo azul vazio
+  na capa paisagem, poster/faixas no vídeo e faixas na imagem vertical.
+  Cada slide usa a proporção real detectada (fallback capa 1200/630,
+  galeria 4/5, vídeo 9/16), largura com espiada do próximo, altura
+  máxima ~68vh e altura do carrossel acompanhando o slide ativo com
+  transição — imagem/vídeo preenchem o próprio quadro arredondado,
+  inteiros, sem fundo/faixa/moldura. Vídeo com poster preenchendo o
+  quadro (galeria quando houver), play central, controles só ao tocar,
+  preload metadata, pausa ao deslizar; swipe/snap/bolinhas sincronizados
+  e toque amplia. Vitrine aprovada v48 intacta. Cache app.js?v=50 /
+  SW mundo-app-v50.
