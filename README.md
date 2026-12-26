@@ -4,6 +4,11 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- Fichas da Raposa Aventureira e do Coroa de Ouro com imagem e vídeo de
+  apresentação enviados pelo Daniel (25/12/2026), otimizados e servidos
+  pelo próprio MUNDO APP no carrossel Mídia adaptativo (quadro na
+  proporção real, sem corte nem espaço vazio).
+
 - Vitrine com busca, filtro Tudo/Jogos/Apps, 16 categorias com emojis
   (todas vivas e clicáveis, inclusive vazias), carrossel de destaques com
   imagem preenchendo 100% do card (arte 1200x630 inteira, ponta do próximo

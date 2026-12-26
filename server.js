@@ -15,6 +15,7 @@ const icons = require("./icons");
 const logoBase64 = require("./logo");
 const seedCovers = require("./seed-covers");
 const raposaMedia = require("./raposa-media");
+const coroaMedia = require("./coroa-media");
 let webpush = null;
 try { webpush = require("web-push"); } catch (e) { webpush = null; }
 
@@ -57,6 +58,11 @@ const RAPOSA_GALLERY_IMAGE = "/midia/raposa-aventureira-voce-conhece-20261225.jp
 const RAPOSA_VIDEO = "/vid/raposa-aventureira-apresentacao-20261225.mp4";
 const raposaGalleryBuffer = Buffer.from(raposaMedia.image, "base64");
 const raposaVideoBuffer = Buffer.from(raposaMedia.video, "base64");
+// Imagem e vídeo que Daniel mandou em 25/12/2026 para a ficha do Coroa.
+const COROA_GALLERY_IMAGE = "/midia/coroa-de-ouro-rei-jogue-agora-20261225.jpg?v=1";
+const COROA_VIDEO = "/vid/coroa-de-ouro-apresentacao-20261225.mp4";
+const coroaGalleryBuffer = Buffer.from(coroaMedia.image, "base64");
+const coroaVideoBuffer = Buffer.from(coroaMedia.video, "base64");
 
 // ---------- Catálogo inicial real (permanente) ----------
 const SEED = [
@@ -102,7 +108,9 @@ const SEED = [
     desc: "Combine gemas, faça combos explosivos, enfrente Guardiões chefão, use a Carta Real e reconstrua o reino. 120 fases para desafiar os amigos.",
     cover: "/capas/coroa-de-ouro.jpg?v=1",
     icon: "",
-    gallery: ["/capas/coroa-de-ouro.jpg?v=1"],
+    gallery: ["/capas/coroa-de-ouro.jpg?v=1", COROA_GALLERY_IMAGE],
+    videoUpload: COROA_VIDEO,
+    coroaMedia20261225: true,
     priceType: "gratis",
     price: "",
     link: "https://coroa-de-ouro.onrender.com/",
@@ -223,6 +231,17 @@ function migrateRaposaMediaIn(state) {
   item.raposaMedia20261225 = true;
   return true;
 }
+// Mesma migração idempotente para a mídia do Coroa enviada por Daniel.
+function migrateCoroaMediaIn(state) {
+  const item = (state.items || []).find((i) => i && i.id === "coroa-de-ouro");
+  if (!item || item.coroaMedia20261225) return false;
+  const gallery = Array.isArray(item.gallery) ? [...new Set(item.gallery.filter(Boolean))] : [];
+  if (!gallery.includes(COROA_GALLERY_IMAGE)) gallery.push(COROA_GALLERY_IMAGE);
+  item.gallery = gallery;
+  if (!item.videoUpload) item.videoUpload = COROA_VIDEO;
+  item.coroaMedia20261225 = true;
+  return true;
+}
 function normalizeData(raw) {
   const base = defaultData();
   const out = Object.assign(base, raw && typeof raw === "object" ? raw : {});
@@ -294,6 +313,7 @@ function normalizeData(raw) {
     String(u.email || "").trim().toLowerCase() === ADMIN_EMAIL);
   if (danielUser && claimDanielProjectsIn(out, danielUser)) danielClaimNeedsSave = true;
   if (migrateRaposaMediaIn(out)) danielClaimNeedsSave = true;
+  if (migrateCoroaMediaIn(out)) danielClaimNeedsSave = true;
   return out;
 }
 let data = defaultData();
@@ -1554,6 +1574,9 @@ const server = http.createServer(async (req, res) => {
     if (p === "/midia/raposa-aventureira-voce-conhece-20261225.jpg")
       return send(res, 200, raposaGalleryBuffer, "image/jpeg",
         { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
+    if (p === "/midia/coroa-de-ouro-rei-jogue-agora-20261225.jpg")
+      return send(res, 200, coroaGalleryBuffer, "image/jpeg",
+        { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
     if (p === "/icon-192.png" || p === "/icon-512.png")
       return send(res, 200, p.includes("192") ? icon192 : icon512, "image/png", { cache: DAY_CACHE });
     if (p === "/logo-mundo-app.png")
@@ -1624,8 +1647,8 @@ const server = http.createServer(async (req, res) => {
 
     // Vídeo da galeria: público só com projeto aprovado e ativo; antes
     // disso só o dono ou a administração. Range para o seek não travar.
-    if (p === RAPOSA_VIDEO && (req.method === "GET" || req.method === "HEAD")) {
-      const buf = raposaVideoBuffer;
+    if ((p === RAPOSA_VIDEO || p === COROA_VIDEO) && (req.method === "GET" || req.method === "HEAD")) {
+      const buf = p === COROA_VIDEO ? coroaVideoBuffer : raposaVideoBuffer;
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Accept-Ranges", "bytes");
       res.setHeader("Content-Type", "video/mp4");
