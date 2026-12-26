@@ -836,3 +836,7 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   Carrossel do topo, Recomendados em lista vertical, Em alta e
   categorias intactos; anti-duplicação mantida (3+ aprovados,
   recentes de 30 dias). Cache app.js?v=73 / SW mundo-app-v73.
+- Respiro no fim da faixa Novos na Loja (26/12, v74): margem
+  direita no último card equivalente ao início da faixa, para não
+  ficar espremido ao deslizar até o fim (demonstração aprovada).
+  Nada mais alterado. Cache app.js?v=74 / SW mundo-app-v74.
