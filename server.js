@@ -20,7 +20,7 @@ let webpush = null;
 try { webpush = require("web-push"); } catch (e) { webpush = null; }
 
 const TITLE = "MUNDO APP";
-const DESC = "Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.";
+const DESC = "🎮📱 Descubra jogos grátis e apps úteis direto no celular! Vitrine rápida, lançamentos e destaques em um só lugar. ✨🚀";
 const ADMIN_EMAIL = "wel.25gdm@gmail.com";
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
 const DATABASE_URL = process.env.DATABASE_URL || "";
