@@ -989,7 +989,7 @@ function dotsMenuHtml() {
     `<div class="menu-group"><div class="menu-group-label">${label}</div>${items}</div>`;
   return `<div class="menu-wrap">
     <button type="button" class="dots-btn" id="dots-btn" aria-label="Abrir menu do MUNDO APP"
-      aria-haspopup="menu" aria-expanded="${state.menuOpen ? "true" : "false"}">⋮${state.user && state.unread ? `<span class="dots-badge">${state.unread > 99 ? "99+" : state.unread}</span>` : ""}</button>
+      aria-haspopup="menu" aria-expanded="${state.menuOpen ? "true" : "false"}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>${state.user && state.unread ? `<span class="dots-badge">${state.unread > 99 ? "99+" : state.unread}</span>` : ""}</button>
     ${state.menuOpen ? `<div class="menu-overlay" id="menu-overlay">
       <div class="menu-sheet" role="menu" id="dots-menu" aria-label="Menu do MUNDO APP">
         <div class="menu-grab" id="menu-grab" aria-hidden="true"><span></span></div>
@@ -1210,7 +1210,7 @@ function renderPortal() {
   app.innerHTML = `
   <header class="top"><div class="wrap">
     <div class="brand"><h1><img src="/logo-mundo-app.png?v=4" alt="MUNDO APP"></h1>
-      <div class="brand-text"><b>MUNDO APP</b><span>Descubra. Jogue. Explore. · por Daniel</span></div>
+      <div class="brand-text"><b>MUNDO APP</b><span>Descubra. Jogue. Explore.</span></div>
       ${dotsMenuHtml()}
     </div>
   </div></header>

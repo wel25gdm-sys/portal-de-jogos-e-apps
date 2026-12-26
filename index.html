@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=52" as="script">
+<link rel="preload" href="/app.js?v=53" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -398,7 +398,8 @@
 
   /* Menu ⋮ do topo + folhas (compartilhar/instalar/avaliar/regras) */
   .menu-wrap{position:relative;flex:none;margin-left:auto}
-  .dots-btn{width:40px;height:40px;border-radius:12px;border:0;background:transparent;color:var(--blue-d);font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0 0 6px}
+  .dots-btn{width:40px;height:40px;border-radius:12px;border:0;background:transparent;color:var(--blue-d);line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
+  .dots-btn svg{width:22px;height:22px;display:block}
   .dots-btn:active{background:var(--soft)}
   .dots-badge{position:absolute;top:-3px;right:-3px;background:var(--red);color:#fff;font-size:11px;font-weight:800;border-radius:999px;padding:1px 6px;min-width:20px;text-align:center;border:2px solid #fff}
   /* Menu ⋮ como bottom sheet (gaveta inferior profissional) */
@@ -671,6 +672,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=52"></script>
+<script src="/app.js?v=53"></script>
 </body>
 </html>

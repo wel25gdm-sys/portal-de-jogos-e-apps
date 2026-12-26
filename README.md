@@ -634,3 +634,10 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   40px sem círculo, respiro leve cabeçalho/busca/abas/chips; sticky
   fina, claro/escuro. Carrossel/miniaturas/dados intactos.
   Cache app.js?v=52 / SW mundo-app-v52.
+- Cabeçalho (25/12 noite, v53): subtítulo do topo só "Descubra.
+  Jogue. Explore." (sem "· por Daniel"; capa/compartilhamento
+  intactos) e menu superior com ícone hambúrguer discreto de três
+  listras horizontais no mesmo botão compacto/transparente, abrindo
+  o mesmo bottom sheet com badge de avisos, claro/escuro.
+  Carrossel/miniaturas/dados/permissões intactos.
+  Cache app.js?v=53 / SW mundo-app-v53.
