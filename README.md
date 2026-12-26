@@ -74,13 +74,20 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
   projeto aprovado volta para Pendente. Recuperação de senha por código
   mostrado uma vez no cadastro (o ADM também gera código). Visitantes usam
   a vitrine sem cadastro, sem biblioteca pessoal.
-- Painel ADM só pelo endereço separado `/?adm=1` (ou `/adm`), acesso
+- Painel ADM só pelo endereço separado `/?adm=1` (ou `/adm/`), acesso
   exclusivo do Daniel (e-mail fixo + senha dele; desenvolvedor/visitante
   não entra). Controle total: painel inicial com números reais, busca,
   editar qualquer projeto, aprovar/rejeitar/pausar/destaque/Pix/testado,
   avaliações, reportes, desenvolvedores (bloquear, código de recuperação,
   excluir conta mantendo ou excluindo os projetos), preços/Pix/vagas,
   backup/restaurar, trocar senha e botão Instalar painel ADM.
+  Instalação separada de verdade: manifesto/ícone/SW próprios em `/adm/`
+  (ADM MUNDO APP). Como o app principal instalado ocupa o escopo raiz de
+  mundo-app.onrender.com, o botão leva à instalação pelo segundo endereço
+  portal-de-jogos-e-apps.onrender.com/adm/?instalar=1 — mesmo servidor,
+  mesmo banco Neon e mesmos dados em tempo real (projetos, Pedidos Pix,
+  comentários e estatísticas): o que o criador faz no app aparece no ADM.
+  Separação é só de instalação/ícone/escopo, sem desinstalar nada.
 - Formulário Cadastrar Jogo ou App com cabeçalho de navegação (Voltar ao
   painel do criador, Meus projetos, Sair com sessão encerrada no servidor)
   e botão Voltar do celular fechando o cadastro para o painel (history).

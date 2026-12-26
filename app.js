@@ -4,7 +4,7 @@ const $ = (s, el) => (el || document).querySelector(s);
 const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const params = new URLSearchParams(location.search);
-const IS_ADM = location.pathname === "/adm" || params.get("adm") === "1";
+const IS_ADM = location.pathname === "/adm/" || location.pathname === "/adm" || params.get("adm") === "1";
 
 let toastTimer = null;
 function toast(msg) {
@@ -26,17 +26,26 @@ function deviceId() {
   return id;
 }
 
-// Instalação (prompt real quando o navegador oferece)
-let installPrompt = null;
+// Instalação (prompt real quando o navegador oferece). O convite é
+// capturado desde o topo do index.html para o botão nunca ficar mudo.
+let installPrompt = window.__installPrompt || null;
 let appInstalled = false;
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault(); installPrompt = e;
   if (typeof state !== "undefined" && state.data && !IS_ADM) rerenderKeepScroll();
+  updateAdmInstallUi();
+});
+window.addEventListener("mundo-install-ready", () => {
+  installPrompt = window.__installPrompt || installPrompt;
+  updateAdmInstallUi();
 });
 window.addEventListener("appinstalled", () => {
   appInstalled = true; installPrompt = null;
-  toast("MUNDO APP instalado! 🎉 Abra pelo ícone na tela inicial.");
+  toast(IS_ADM
+    ? "Painel ADM instalado! 🎉 Abra pelo ícone ADM Mundo na tela inicial."
+    : "MUNDO APP instalado! 🎉 Abra pelo ícone na tela inicial.");
   if (typeof state !== "undefined" && state.data && !IS_ADM) rerenderKeepScroll();
+  updateAdmInstallUi();
 });
 function isStandalone() {
   return appInstalled ||
@@ -57,9 +66,74 @@ async function tryInstall(fallbackMsg) {
   if (fallbackMsg) toast(fallbackMsg);
   return false;
 }
+// ---- Instalação separada do painel ADM ----
+// O app principal instalado ocupa o escopo raiz de mundo-app.onrender.com,
+// então o Chrome não oferece instalar o ADM no mesmo endereço. A instalação
+// do painel acontece no segundo endereço (mesmo servidor, mesmo banco,
+// mesmos dados em tempo real) — lá o ADM é um aplicativo próprio, com
+// ícone e escopo /adm/ separados, sem desinstalar nada.
+const ADM_INSTALL_HOST = "portal-de-jogos-e-apps.onrender.com";
+const ON_ADM_INSTALL_HOST = location.hostname === ADM_INSTALL_HOST ||
+  location.hostname === "localhost" || location.hostname === "127.0.0.1";
+function admInstallStatusText() {
+  if (IS_ADM && isStandalone()) return "Painel ADM já instalado neste aparelho ✓";
+  if (!ON_ADM_INSTALL_HOST)
+    return "Toque para abrir a instalação separada do painel (mesmos dados do app).";
+  if (installPrompt) return "Pronto: toque no botão e confirme a instalação.";
+  return "Preparando a instalação… se o botão não abrir, use os três pontinhos do Chrome → Instalar aplicativo (ou Adicionar à tela inicial) nesta página.";
+}
+function updateAdmInstallUi() {
+  const el = document.getElementById("adm-install-status");
+  if (el) el.textContent = admInstallStatusText();
+  document.querySelectorAll("[data-install-adm]").forEach((b) => {
+    b.textContent = (IS_ADM && isStandalone())
+      ? "Painel ADM instalado ✓" : "Instalar painel ADM";
+  });
+}
+async function installAdm() {
+  if (IS_ADM && isStandalone()) {
+    toast("O painel ADM já está instalado neste aparelho ✓");
+    return;
+  }
+  if (!ON_ADM_INSTALL_HOST) {
+    toast("Abrindo a instalação separada do painel…");
+    location.href = "https://" + ADM_INSTALL_HOST + "/adm/?instalar=1";
+    return;
+  }
+  if (installPrompt) {
+    const ok = await tryInstall("");
+    if (!ok) toast("Instalação não confirmada. Toque de novo quando quiser.");
+    updateAdmInstallUi();
+    return;
+  }
+  // Sem convite ainda: garante o SW do painel e mostra o caminho manual real.
+  if ("serviceWorker" in navigator)
+    navigator.serviceWorker.register("/adm/sw.js", { scope: "/adm/" }).catch(() => {});
+  toast("Preparando… se não abrir: três pontinhos do Chrome → Instalar aplicativo.");
+  updateAdmInstallUi();
+  setTimeout(updateAdmInstallUi, 4000);
+}
+function admInstallBannerHtml() {
+  if (params.get("instalar") !== "1") return "";
+  return `<div class="adm-card" style="background:linear-gradient(135deg,#084aab,#1293e8);color:#fff;border:0;text-align:left">
+    <b style="font-size:17px">Instalar o painel ADM separado 📲</b>
+    <div class="info" style="color:#dbeafe">Ele vira um aplicativo próprio na tela inicial, com ícone ADM Mundo — sem desinstalar o MUNDO APP e com os mesmos dados: o que o criador fizer no app aparece aqui no painel.</div>
+    <div class="adm-btns"><button class="btn small" data-install-adm style="background:var(--yellow);color:#4a3200;font-size:15px;padding:12px 18px">Instalar painel ADM</button></div>
+    <div class="info" id="adm-install-status" style="color:#bfdbfe;font-size:13px">${admInstallStatusText()}</div>
+  </div>`;
+}
+function bindAdmInstallButtons(root) {
+  (root || document).querySelectorAll("[data-install-adm]").forEach((b) => {
+    b.onclick = installAdm;
+  });
+  updateAdmInstallUi();
+}
 let swRegistration = null;
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js")
+  // Painel e app têm service workers e escopos próprios: um não cobre o outro.
+  const swUrl = IS_ADM ? "/adm/sw.js" : "/sw.js";
+  const swScope = IS_ADM ? "/adm/" : "/";
+  navigator.serviceWorker.register(swUrl, { scope: swScope })
     .then((reg) => { swRegistration = reg; })
     .catch(() => {});
 }
@@ -3515,10 +3589,10 @@ function admDashboard() {
     <b style="font-size:17px">Controle total do MUNDO APP</b>
     <div class="info" style="color:#dbeafe">Só você, Daniel, acessa este painel. Aqui você aprova, edita, destaca, pausa e exclui qualquer projeto, gerencia desenvolvedores, avaliações, reportes, preços e Pix.</div>
     <div class="adm-btns">
-      <button class="btn small" id="install-adm-top" style="background:var(--yellow);color:#4a3200">Instalar painel ADM</button>
+      <button class="btn small" id="install-adm-top" data-install-adm style="background:var(--yellow);color:#4a3200">Instalar painel ADM</button>
       <button class="btn small ghost" data-goto="pendente">Ver pendentes (${st.pendentes || 0})</button>
     </div>
-    <div class="info" style="color:#bfdbfe;font-size:13px">Se o botão não abrir a instalação: no Chrome, três pontinhos → <b>Adicionar à tela inicial</b>. O painel instala separado do app, direto neste endereço.</div>
+    <div class="info" style="color:#bfdbfe;font-size:13px">O painel instala como aplicativo separado do MUNDO APP, com ícone próprio e os mesmos dados em tempo real.</div>
   </div>
   <div class="stats">
     ${card("Projetos no total", st.total, "todos")}
@@ -3757,9 +3831,9 @@ function renderAdm() {
         <button class="btn" type="submit" style="width:100%;padding:14px">Salvar ajustes</button>
       </form></div>
     <div class="adm-card"><b>Instalar ADM na tela inicial</b>
-      <div class="info">Fixe o painel no celular para abrir direto, sem passar pela vitrine. Se o aparelho não oferecer instalação, ele cria um atalho — funciona do mesmo jeito.</div>
-      <div class="adm-btns"><button class="btn small" id="install-adm">Instalar painel ADM</button></div>
-      <div class="info"><span>Se não abrir a instalação:</span> no Chrome, toque nos <b>três pontinhos</b> → <b>Adicionar à tela inicial</b>.</div></div>
+      <div class="info">Fixe o painel no celular como aplicativo separado, com ícone ADM Mundo, sem desinstalar o MUNDO APP. Mesmos dados: o que o criador fizer no app aparece aqui.</div>
+      <div class="adm-btns"><button class="btn small" id="install-adm" data-install-adm>Instalar painel ADM</button></div>
+      <div class="info" id="adm-install-status">${admInstallStatusText()}</div></div>
     <div class="adm-card"><b>Backup dos dados</b>
       <div class="info">Envios, contas, avaliações, reportes, ajustes e sua senha ficam salvos no <b>banco permanente</b> do MUNDO APP e não se apagam quando o servidor reinicia. O backup é uma proteção extra: baixe de vez em quando e guarde no celular.</div>
       <div class="adm-btns">
@@ -3792,12 +3866,12 @@ function renderAdm() {
         <h1>ADM MUNDO APP</h1>
         <p>Controle total · só você acessa · Radar: ${d.radar.livres} de ${d.radar.vagas} vagas livres</p>
       </div>
-      <button class="btn small" id="install-adm-head" style="background:var(--yellow);color:#4a3200;flex:none">Instalar painel ADM</button>
+      <button class="btn small" id="install-adm-head" data-install-adm style="background:var(--yellow);color:#4a3200;flex:none">Instalar painel ADM</button>
     </div>
   </div></div>
   <div class="tabs">${ADM_TABS.map(([k, label]) =>
     `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}" aria-selected="${adm.tab === k}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}${k === "avaliacoes-app" && appPend ? `<span class="n">${appPend}</span>` : ""}${k === "pedidos-pix" && pixPend ? `<span class="n">${pixPend}</span>` : ""}</button>`).join("")}</div>
-  <main><section><div class="wrap">${main}</div></section></main>`;
+  <main><section><div class="wrap">${admInstallBannerHtml()}${main}</div></section></main>`;
 
   const admTabs = document.querySelector(".tabs");
   if (admTabs) {
@@ -3844,10 +3918,7 @@ function renderAdm() {
       : "Projeto recusado. O desenvolvedor foi notificado com o motivo.";
     await admAction(id, action, { reason }, okMsg);
   });
-  const installHead = $("#install-adm-head"), installTop = $("#install-adm-top");
-  const doInstall = () => tryInstall("No Chrome: três pontinhos → Adicionar à tela inicial. O painel instala separado, direto neste endereço.");
-  if (installHead) installHead.onclick = doInstall;
-  if (installTop) installTop.onclick = doInstall;
+  bindAdmInstallButtons(document);
   const admQ = $("#adm-q");
   if (admQ) admQ.addEventListener("input", () => {
     adm.search = admQ.value;
@@ -4078,8 +4149,7 @@ function renderAdm() {
       pf.reset();
     } catch (err) { toast(err.message); }
   };
-  const ia = $("#install-adm");
-  if (ia) ia.onclick = () => tryInstall("No Chrome: três pontinhos → Adicionar à tela inicial.");
+  bindAdmInstallButtons(document);
   const rf = $("#restore-file");
   if (rf) rf.onchange = async () => {
     const file = rf.files[0];
@@ -4095,7 +4165,7 @@ function renderAdm() {
   const lo = $("#logout");
   if (lo) lo.onclick = async () => {
     await api("/api/admin/logout", { method: "POST", body: "{}" }).catch(() => {});
-    location.href = "/adm";
+    location.href = "/adm/";
   };
 }
 
@@ -4107,6 +4177,7 @@ function renderLock(status) {
     <p class="sub">${setup
       ? "Primeiro acesso: crie a senha do seu painel. Ela fica guardada só aqui dentro, nunca no chat."
       : "Entre com seu e-mail e a senha do painel para controlar o MUNDO APP."}</p>
+    ${admInstallBannerHtml()}
     <div id="lock-err"></div>
     <form id="lock-form">
       <div class="field"><label class="lb">E-mail</label>
@@ -4118,6 +4189,7 @@ function renderLock(status) {
     </form>
     <p class="sub" style="margin-top:22px;font-size:13.5px">MUNDO APP · criado por Daniel</p>
   </div>`;
+  bindAdmInstallButtons(document);
   $("#lock-form").onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -4146,7 +4218,7 @@ async function bootAdm() {
     if (status.logged) await loadAdm();
     else renderLock(status);
   } catch (e) {
-    $("#app").innerHTML = `<div class="wrap" style="padding-top:60px"><div class="err">Não consegui abrir o painel agora. Confira sua internet e <a href="/adm">toque para tentar de novo</a>.</div></div>`;
+    $("#app").innerHTML = `<div class="wrap" style="padding-top:60px"><div class="err">Não consegui abrir o painel agora. Confira sua internet e <a href="/adm/">toque para tentar de novo</a>.</div></div>`;
   }
 }
 

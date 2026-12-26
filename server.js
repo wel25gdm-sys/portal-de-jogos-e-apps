@@ -12,6 +12,7 @@ const crypto = require("crypto");
 const zlib = require("zlib");
 const coverBase64 = require("./cover");
 const icons = require("./icons");
+const admIcons = require("./adm-icons");
 const logoBase64 = require("./logo");
 const seedCovers = require("./seed-covers");
 const raposaMedia = require("./raposa-media");
@@ -41,6 +42,8 @@ const cover = Buffer.from(coverBase64, "base64");
 const icon192 = Buffer.from(icons.icon192, "base64");
 const icon512 = Buffer.from(icons.icon512, "base64");
 const logoWide = Buffer.from(logoBase64, "base64");
+const admIcon192 = Buffer.from(admIcons.admIcon192, "base64");
+const admIcon512 = Buffer.from(admIcons.admIcon512, "base64");
 // Capas seed servidas pelo próprio MUNDO APP (cópias otimizadas das artes
 // verdadeiras): a vitrine não espera o servidor de cada jogo acordar.
 const seedCoverBuffers = {
@@ -1546,7 +1549,7 @@ function uploadedVideoIsPublic(id) {
 }
 
 const STATIC = {};
-for (const name of ["index.html", "app.js", "sw.js"]) {
+for (const name of ["index.html", "app.js", "sw.js", "adm-sw.js"]) {
   const buf = fs.readFileSync(path.join(__dirname, name));
   STATIC[name] = { buf, text: buf.toString("utf8"),
     gzipped: zlib.gzipSync(buf, { level: 6 }), etag: etagOf(buf) };
@@ -1556,14 +1559,34 @@ const indexHtml = () => STATIC["index.html"].text;
 const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0b5ed7"/><circle cx="50" cy="46" r="27" fill="#1293e8"/><path d="M30 38c6-8 16-11 24-7-3 6-10 7-14 12-4 4-11 2-10-5zM55 58c7-3 15 1 16 7-6 6-16 6-21 1 0-4 2-7 5-8z" fill="#7ed321"/><ellipse cx="50" cy="52" rx="42" ry="13" fill="none" stroke="#ffc400" stroke-width="6" transform="rotate(-14 50 52)"/></svg>`;
 
 function manifest(adm) {
+  // ADM é aplicativo separado na instalação (id/scope/ícone próprios em
+  // /adm/), mas lê e grava no MESMO servidor e banco do MUNDO APP:
+  // o que o criador faz aparece no ADM e vice-versa, em tempo real.
+  if (adm) return JSON.stringify({
+    id: "/adm/",
+    name: "ADM MUNDO APP",
+    short_name: "ADM Mundo",
+    description: "Painel de administração do MUNDO APP: aprovações, Pedidos Pix, avaliações e estatísticas.",
+    lang: "pt-BR",
+    start_url: "/adm/",
+    scope: "/adm/",
+    display: "standalone",
+    background_color: "#084aab",
+    theme_color: "#084aab",
+    icons: [
+      { src: "/adm/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/adm/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/adm/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
+  });
   return JSON.stringify({
-    id: adm ? "/adm" : "/",
-    name: adm ? "ADM MUNDO APP" : TITLE,
-    short_name: adm ? "ADM Mundo" : "MUNDO APP",
+    id: "/",
+    name: TITLE,
+    short_name: "MUNDO APP",
     description: DESC,
     lang: "pt-BR",
-    start_url: adm ? "/adm" : "/",
-    scope: adm ? "/adm" : "/",
+    start_url: "/",
+    scope: "/",
     display: "standalone",
     background_color: "#ffffff",
     theme_color: "#0b5ed7",
@@ -1612,9 +1635,22 @@ const server = http.createServer(async (req, res) => {
     if (p === "/favicon.svg" || p === "/favicon.ico")
       return send(res, 200, faviconSvg, "image/svg+xml", { cache: DAY_CACHE });
     if (p === "/manifest.webmanifest")
-      return send(res, 200, manifest(false), "application/manifest+json", { cache: "public, max-age=3600" });
-    if (p === "/manifest-adm.webmanifest")
-      return send(res, 200, manifest(true), "application/manifest+json", { cache: "public, max-age=3600" });
+      return send(res, 200, manifest(false), "application/manifest+json", { cache: "no-cache" });
+    if (p === "/manifest-adm.webmanifest" || p === "/adm/manifest.webmanifest")
+      return send(res, 200, manifest(true), "application/manifest+json", { cache: "no-cache" });
+    if (p === "/adm/icon-192.png" || p === "/adm/icon-512.png")
+      return send(res, 200, p.includes("192") ? admIcon192 : admIcon512, "image/png", { cache: DAY_CACHE });
+    if (p === "/adm/sw.js") {
+      const st = STATIC["adm-sw.js"];
+      res.setHeader("Service-Worker-Allowed", "/adm/");
+      return send(res, 200, st.buf, "text/javascript; charset=utf-8",
+        { cache: "no-cache", gzipped: st.gzipped, etagValue: st.etag });
+    }
+    // Endereço do painel sempre com barra final: é o escopo do app ADM.
+    if (p === "/adm") {
+      res.writeHead(302, { Location: "/adm/" + (url.search || ""), "Cache-Control": "no-store" });
+      return res.end();
+    }
     if (p === "/app.js") {
       const st = STATIC["app.js"];
       return send(res, 200, st.buf, "text/javascript; charset=utf-8",
@@ -3371,7 +3407,7 @@ const server = http.createServer(async (req, res) => {
     const devRoute = p.match(/^\/dev\/([^/]+)\/?$/);
     // Link antigo da Comunidade removida cai na vitrine, sem erro.
     const removedCommunityRoute = p === "/comunidade" || p.startsWith("/comunidade/");
-    if (p === "/" || p === "/adm" || p === "/index.html" || projectRoute || devRoute || removedCommunityRoute) {
+    if (p === "/" || p === "/adm/" || p === "/index.html" || projectRoute || devRoute || removedCommunityRoute) {
       let html = indexHtml();
       const origin = publicOrigin(req);
       html = html.replaceAll("__ORIGIN__", origin);
@@ -3379,7 +3415,7 @@ const server = http.createServer(async (req, res) => {
       // capa do próprio projeto. Só para aprovado/não pausado; nos demais
       // casos fica a capa geral do MUNDO APP e o app mostra "não disponível".
       const wantedId = projectRoute ? decodeURIComponent(projectRoute[1]) : url.searchParams.get("item");
-      const proj = wantedId && p !== "/adm" ? publicProject(wantedId, now) : null;
+      const proj = wantedId && p !== "/adm/" ? publicProject(wantedId, now) : null;
       // Etapa 11: prévia do perfil público (nome, apresentação e
       // banner/foto/logo). Perfil oculto/bloqueado/inexistente mantém a
       // capa geral e o app mostra "perfil não encontrado".

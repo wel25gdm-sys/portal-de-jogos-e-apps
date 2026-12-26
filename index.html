@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="🎮📱 Descubra jogos grátis e apps úteis direto no celular! Vitrine rápida, lançamentos e destaques em um só lugar. ✨🚀">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=61" as="script">
+<link rel="preload" href="/app.js?v=62" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -30,14 +30,34 @@
     if (localStorage.getItem("mundo_theme") === "dark")
       document.documentElement.setAttribute("data-theme", "dark");
   } catch (e) {}
-  // ADM tem manifesto próprio; o MUNDO APP usa o dele.
+  // Captura o convite de instalação desde o topo, antes do app.js carregar,
+  // para o botão Instalar nunca ficar sem resposta.
+  window.__installPrompt = null;
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault();
+    window.__installPrompt = e;
+    window.dispatchEvent(new Event("mundo-install-ready"));
+  });
+  window.addEventListener("appinstalled", function () {
+    window.__installPrompt = null;
+    window.dispatchEvent(new Event("mundo-app-installed"));
+  });
+  // ADM tem manifesto próprio (app separado na instalação, mesmos dados);
+  // o MUNDO APP usa o dele.
   (function () {
-    var adm = location.pathname === "/adm" || new URLSearchParams(location.search).get("adm") === "1";
+    var adm = location.pathname === "/adm/" || location.pathname === "/adm" ||
+      new URLSearchParams(location.search).get("adm") === "1";
     var l = document.createElement("link");
     l.rel = "manifest";
-    l.href = adm ? "/manifest-adm.webmanifest" : "/manifest.webmanifest";
+    l.href = adm ? "/adm/manifest.webmanifest" : "/manifest.webmanifest";
     document.head.appendChild(l);
-    if (adm) document.title = "ADM MUNDO APP";
+    if (adm) {
+      document.title = "ADM MUNDO APP";
+      var ai = document.querySelector('link[rel="apple-touch-icon"]');
+      if (ai) ai.href = "/adm/icon-192.png";
+      var tc = document.querySelector('meta[name="theme-color"]');
+      if (tc) tc.setAttribute("content", "#084aab");
+    }
   })();
 </script>
 <style>
@@ -728,6 +748,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=61"></script>
+<script src="/app.js?v=62"></script>
 </body>
 </html>
