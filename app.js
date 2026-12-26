@@ -317,7 +317,7 @@ const UPLOAD_LABELS = {
   cover: ["Capa do projeto *", "Da galeria do celular. Vira a miniatura dos cards, a primeira imagem da ficha e a capa do vídeo."],
   icon: ["Ícone quadrado (1:1)", "Opcional — miniatura ao lado do título. Sem ele, a miniatura usa a capa."],
   gallery: ["Galeria de imagens (opcional)", "Até 5 fotos extras da galeria para a ficha. Sem fotos extras, o envio funciona igual."],
-  proof: ["Comprovante do pagamento (imagem ou PDF)", "Print, foto ou PDF do comprovante. Só a administração vê."],
+  proof: ["Anexar comprovante (imagem ou PDF)", "Só a administração vê."],
   video: ["Vídeo curto de apresentação", "Opcional — MP4 ou MOV da galeria, até 60 segundos e 12 MB. Sem depender de YouTube."],
 };
 function uploadWidgetHtml(scope, field) {
@@ -380,7 +380,7 @@ function uploadWidgetHtml(scope, field) {
       </div>`
     : `<button type="button" class="upload-drop" data-upload-pick>
         <span class="upload-drop-ic" aria-hidden="true">${isProof ? "🧾" : "🖼️"}</span>
-        <b>${isProof ? "Anexar comprovante" : "Escolher da galeria"}</b><small>${isProof ? "Imagem ou PDF de até 5 MB" : "Toque para abrir as fotos do celular"}</small>
+        <b>${isProof ? "Escolher comprovante" : "Escolher da galeria"}</b><small>${isProof ? "Imagem ou PDF de até 5 MB" : "Toque para abrir as fotos do celular"}</small>
       </button>`}
     <input type="file" accept="${isProof ? "image/*,application/pdf,.pdf" : "image/*"}" hidden data-upload-input>
     <div class="upload-err"></div></div>`;
@@ -1373,12 +1373,11 @@ function renderCreatorPlans() {
     <form class="featured-request-form" data-project-id="${sel ? sel.id : ""}">
       <div id="featured-err-${sel ? sel.id : ""}"></div>
       ${sel ? uploadWidgetHtml("proof:" + sel.id, "proof") : ""}
-      <button class="btn" type="submit" style="width:100%;padding:15px">Salvar pedido — Aguardando aprovação manual</button>
-      ${waDigits
-        ? `<button type="button" class="btn boost-wa" data-boost-whatsapp>Enviar comprovante no WhatsApp</button>`
-        : `<p style="color:var(--mut);font-size:13.5px;line-height:1.5">WhatsApp da administração ainda não configurado: salve o pedido aqui com o comprovante, que ele aparece no painel para conferência manual.</p>`}
-      ${state.boostWaFallback ? `<p style="margin:12px 0 0"><a class="btn boost-wa" href="${esc(state.boostWaFallback)}" target="_blank" rel="noopener">Abrir WhatsApp com a mensagem pronta</a></p>` : ""}
-      <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao salvar — ou ao tocar no botão verde, que salva primeiro — o pedido fica <b>Aguardando aprovação manual</b> no painel da administração, com ID próprio. Seu projeto continua publicado normalmente e o destaque só ativa depois da aprovação.</p>
+      <p style="color:var(--mut);font-size:14px;line-height:1.55;margin:14px 0 0">Após fazer o Pix e anexar o comprovante, toque no botão abaixo para enviar a confirmação no WhatsApp da administração.</p>
+      <button type="button" class="btn boost-wa" data-boost-whatsapp style="padding:17px;font-size:16px">Enviar comprovante no WhatsApp</button>
+      ${waDigits ? "" : `<p style="color:var(--mut);font-size:13px;line-height:1.5;margin:10px 0 0">WhatsApp da administração ainda não configurado.</p>`}
+      ${state.boostWaFallback ? `<p style="margin:10px 0 0;text-align:center"><a href="${esc(state.boostWaFallback)}" target="_blank" rel="noopener" style="color:#128c4a;font-weight:700;font-size:13.5px">Abrir WhatsApp com a mensagem pronta</a></p>` : ""}
+      <p style="color:var(--mut);font-size:13px;line-height:1.5;margin:12px 0 0;text-align:center">O destaque é ativado manualmente após a conferência do pagamento.</p>
     </form>`
     : `<div class="empty">Você ainda não tem projeto aprovado para impulsionar.<br>Cadastre um jogo ou app, aguarde a aprovação da administração e volte aqui.</div>`}
     ${state.myProjects.some((i) => i.status !== "approved" || i.paused) ? `
@@ -2357,22 +2356,6 @@ function bindPortal() {
     await loadMyProjects().catch(() => {});
     return res;
   }
-  document.querySelectorAll(".featured-request-form").forEach((form) => form.onsubmit = async (e) => {
-    e.preventDefault();
-    if (state.boostSending) return;
-    const id = form.dataset.projectId;
-    const errBox = document.getElementById("featured-err-" + id);
-    const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
-    state.boostSending = true;
-    try {
-      const res = await saveBoostRequest(form);
-      toast("Pedido " + (res.order && res.order.id ? res.order.id + " " : "") + "salvo! Aguardando aprovação manual da administração.");
-      renderPortal();
-    } catch (err) {
-      if (errBox) errBox.innerHTML = `<div class="err">${esc(err.message)}</div>`;
-      btn.disabled = false;
-    } finally { state.boostSending = false; }
-  });
   // Botão verde: 1) salva o pedido no ADM; 2) só então abre o WhatsApp com
   // a mensagem pronta. A janela abre no toque (anti-bloqueio de popup) e
   // navega após salvar; se o navegador bloquear, fica link visível.
@@ -2382,7 +2365,8 @@ function bindPortal() {
     if (!form) return;
     const id = form.dataset.projectId;
     const errBox = document.getElementById("featured-err-" + id);
-    const popup = window.open("", "_blank");
+    const knownWa = String((state.data.settings || {}).whatsapp || "").replace(/\D/g, "");
+    const popup = knownWa ? window.open("", "_blank") : null;
     state.boostSending = true;
     btn.disabled = true;
     const original = btn.textContent;
@@ -2400,10 +2384,16 @@ function bindPortal() {
         "E-mail da minha conta: " + (o.email || state.user.email) + "\n" +
         "Segue o comprovante do pagamento logo abaixo para conferência. Obrigado!";
       const url = "https://wa.me/" + digits + "?text=" + encodeURIComponent(msg);
-      state.boostWaFallback = url;
       toast("Pedido " + (o.id || "") + " salvo! Abrindo o WhatsApp…");
+      if (popup && !popup.closed) {
+        state.boostWaFallback = "";
+        try { popup.opener = null; } catch (e) {}
+        popup.location.href = url;
+      } else {
+        // Popup bloqueado: link discreto de reserva, só neste caso.
+        state.boostWaFallback = url;
+      }
       renderPortal();
-      if (popup && !popup.closed) { try { popup.opener = null; } catch (e) {} popup.location.href = url; }
     } catch (err) {
       if (popup && !popup.closed) popup.close();
       state.boostWaFallback = "";

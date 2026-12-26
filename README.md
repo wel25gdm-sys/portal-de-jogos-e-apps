@@ -4,12 +4,17 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
-- Impulsione: botão verde Enviar comprovante no WhatsApp salva primeiro
-  o pedido no ADM (Aguardando aprovação manual, ID curto MA-XXXXXX,
+- Impulsione: seção final limpa — anexar comprovante (imagem ou PDF),
+  frase curta de orientação e um único botão verde grande Enviar
+  comprovante no WhatsApp (sem botão azul de salvar nem texto repetitivo;
+  link de reserva só se o popup for bloqueado). O botão salva primeiro o
+  pedido no ADM (Aguardando aprovação manual, ID curto MA-XXXXXX,
   projeto/plano/valor/e-mail da conta/comprovante se houver, sem duplicar
   em toque repetido) e só depois abre o WhatsApp do ADM com a mensagem
   pronta (projeto, plano, valor, ID, e-mail e aviso do comprovante).
-  Sem campos manuais de link/ID ou contato; Pix mascarada com copiar real.
+  Aviso curto de ativação manual após a conferência. Sem campos manuais
+  de link/ID ou contato; Pix mascarada com copiar real. Cache
+  app.js?v=57 / service worker mundo-app-v57.
 
 - Rota inicial da Área do criador: login, cadastro, recuperação, menu
   Sou criador e aba Enviar (já logado) abrem sempre Meus Projetos (dados
