@@ -1311,7 +1311,7 @@ function featuredStatusText(it) {
   if (it.featuredActive && it.sponsored)
     return `✅ Destaque pago ativo${it.featuredUntil ? " até " + fmtDate(it.featuredUntil) : ""}.`;
   if (it.featuredRequest && it.featuredRequest.status === "aguardando_confirmacao_pix")
-    return `⏳ Pedido de Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias — <b>Aguardando aprovação manual</b> da administração. O destaque nunca ativa automaticamente.`;
+    return `⏳ Pedido ${it.featuredRequest.orderId ? "<b>" + esc(it.featuredRequest.orderId) + "</b> · " : ""}Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias — <b>Aguardando aprovação manual</b> da administração. O destaque nunca ativa automaticamente.`;
   if (it.featuredActive && !it.sponsored) return "⭐ Destaque editorial ativo (escolhido pela administração), sem campanha paga.";
   if ((it.plan === "d7" || it.plan === "d30") && it.pixConfirmed)
     return "Pix confirmado pela administração — aguardando entrar no carrossel.";
@@ -1341,10 +1341,6 @@ function renderCreatorPlans() {
       <span class="boost-plan-price">${esc(planPrice(value))}</span>
     </button>`;
   const waDigits = String(s.whatsapp || "").replace(/\D/g, "");
-  const waMsg = sel
-    ? `Olá! Quero impulsionar meu projeto "${sel.name}" no MUNDO APP com Destaque ${plan === "d30" ? "30" : "7"} dias (${planPrice(plan)}). Segue o comprovante do pagamento para conferência.`
-    : "";
-  const waUrl = waDigits && sel ? `https://wa.me/${waDigits}?text=${encodeURIComponent(waMsg)}` : "";
   const pixBox = (s.pixKey || s.pixInstruction)
     ? `<div class="boost-pix">
         <div><small>Pagamento do destaque · conferência manual da administração</small>
@@ -1377,15 +1373,12 @@ function renderCreatorPlans() {
     <form class="featured-request-form" data-project-id="${sel ? sel.id : ""}">
       <div id="featured-err-${sel ? sel.id : ""}"></div>
       ${sel ? uploadWidgetHtml("proof:" + sel.id, "proof") : ""}
-      <div class="field"><label class="lb">Ou cole o link/ID do comprovante <small>(só a administração vê)</small></label>
-        <input class="in" name="pixProof" maxlength="500" placeholder="Link ou ID do comprovante" value="${esc(sel ? sel.pixProof || "" : "")}"></div>
-      <div class="field"><label class="lb">Seu contato <small>(WhatsApp ou e-mail — só a administração vê)</small></label>
-        <input class="in" name="contact" maxlength="200" value="${esc((sel && sel.contact) || state.user.email)}"></div>
       <button class="btn" type="submit" style="width:100%;padding:15px">Salvar pedido — Aguardando aprovação manual</button>
-      ${waUrl
-        ? `<a class="btn boost-wa" href="${esc(waUrl)}" target="_blank" rel="noopener">Enviar comprovante no WhatsApp</a>`
+      ${waDigits
+        ? `<button type="button" class="btn boost-wa" data-boost-whatsapp>Enviar comprovante no WhatsApp</button>`
         : `<p style="color:var(--mut);font-size:13.5px;line-height:1.5">WhatsApp da administração ainda não configurado: salve o pedido aqui com o comprovante, que ele aparece no painel para conferência manual.</p>`}
-      <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao salvar, o pedido fica <b>Aguardando aprovação manual</b> no painel da administração. Seu projeto continua publicado normalmente e o destaque só ativa depois da aprovação.</p>
+      ${state.boostWaFallback ? `<p style="margin:12px 0 0"><a class="btn boost-wa" href="${esc(state.boostWaFallback)}" target="_blank" rel="noopener">Abrir WhatsApp com a mensagem pronta</a></p>` : ""}
+      <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao salvar — ou ao tocar no botão verde, que salva primeiro — o pedido fica <b>Aguardando aprovação manual</b> no painel da administração, com ID próprio. Seu projeto continua publicado normalmente e o destaque só ativa depois da aprovação.</p>
     </form>`
     : `<div class="empty">Você ainda não tem projeto aprovado para impulsionar.<br>Cadastre um jogo ou app, aguarde a aprovação da administração e volte aqui.</div>`}
     ${state.myProjects.some((i) => i.status !== "approved" || i.paused) ? `
@@ -2339,42 +2332,85 @@ function bindPortal() {
   });
   document.querySelectorAll("[data-boost-plan]").forEach((b) => b.onclick = () => {
     state.boostPlan = b.dataset.boostPlan;
+    state.boostRequestKey = null; state.boostWaFallback = "";
     renderPortal();
   });
   const boostProject = document.getElementById("boost-project");
   if (boostProject) boostProject.onchange = () => {
     state.boostProjectId = boostProject.value;
+    state.boostRequestKey = null; state.boostWaFallback = "";
     renderPortal();
   };
+  // Salva o pedido de destaque (comprovante anexado é opcional aqui: pode
+  // ir pelo WhatsApp). Chave por seleção evita duplicar em toque repetido.
+  async function saveBoostRequest(form) {
+    const id = form.dataset.projectId;
+    const proofEntry = state.proofImages[id] && state.proofImages[id].proof;
+    if (proofEntry && proofEntry.busy)
+      throw new Error("Aguarde o comprovante terminar de enviar.");
+    if (!state.boostRequestKey)
+      state.boostRequestKey = "bk-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+    const res = await api("/api/dev/project/featured-request", { method: "POST", body: JSON.stringify({
+      id, plan: state.boostPlan, clientKey: state.boostRequestKey,
+      pixProofImage: proofEntry ? proofEntry.url : "",
+    }) });
+    await loadMyProjects().catch(() => {});
+    return res;
+  }
   document.querySelectorAll(".featured-request-form").forEach((form) => form.onsubmit = async (e) => {
     e.preventDefault();
+    if (state.boostSending) return;
     const id = form.dataset.projectId;
-    const fd = new FormData(form);
     const errBox = document.getElementById("featured-err-" + id);
     const btn = form.querySelector("button[type=submit]"); btn.disabled = true;
-    const proofEntry = state.proofImages[id] && state.proofImages[id].proof;
-    if (proofEntry && proofEntry.busy) {
-      if (errBox) errBox.innerHTML = `<div class="err">Aguarde o comprovante terminar de enviar.</div>`;
-      btn.disabled = false;
-      return;
-    }
-    if (!String(fd.get("pixProof") || "").trim() && !(proofEntry && proofEntry.url)) {
-      if (errBox) errBox.innerHTML = `<div class="err">Anexe o comprovante do Pix (imagem, PDF ou link/ID) para a administração conferir.</div>`;
-      btn.disabled = false;
-      return;
-    }
+    state.boostSending = true;
     try {
-      await api("/api/dev/project/featured-request", { method: "POST", body: JSON.stringify({
-        id, plan: state.boostPlan, contact: fd.get("contact"), pixProof: fd.get("pixProof"),
-        pixProofImage: proofEntry ? proofEntry.url : "",
-      }) });
-      await loadMyProjects().catch(() => {});
-      toast("Pedido salvo! Aguardando aprovação manual da administração.");
+      const res = await saveBoostRequest(form);
+      toast("Pedido " + (res.order && res.order.id ? res.order.id + " " : "") + "salvo! Aguardando aprovação manual da administração.");
       renderPortal();
     } catch (err) {
       if (errBox) errBox.innerHTML = `<div class="err">${esc(err.message)}</div>`;
       btn.disabled = false;
-    }
+    } finally { state.boostSending = false; }
+  });
+  // Botão verde: 1) salva o pedido no ADM; 2) só então abre o WhatsApp com
+  // a mensagem pronta. A janela abre no toque (anti-bloqueio de popup) e
+  // navega após salvar; se o navegador bloquear, fica link visível.
+  document.querySelectorAll("[data-boost-whatsapp]").forEach((btn) => btn.onclick = async () => {
+    if (state.boostSending) return;
+    const form = btn.closest(".featured-request-form");
+    if (!form) return;
+    const id = form.dataset.projectId;
+    const errBox = document.getElementById("featured-err-" + id);
+    const popup = window.open("", "_blank");
+    state.boostSending = true;
+    btn.disabled = true;
+    const original = btn.textContent;
+    btn.textContent = "Salvando pedido…";
+    try {
+      const res = await saveBoostRequest(form);
+      const o = res.order || {};
+      const digits = String(o.whatsapp || state.data.settings.whatsapp || "").replace(/\D/g, "");
+      if (!digits) throw new Error("WhatsApp da administração ainda não configurado. Seu pedido já ficou salvo aguardando aprovação manual.");
+      const valor = o.price ? (/^r\$/i.test(o.price) ? o.price : "R$ " + o.price) : "valor a combinar";
+      const msg = "Olá! Quero impulsionar meu projeto \"" + (o.projectName || "") + "\" no MUNDO APP.\n" +
+        "Plano: Destaque " + (o.plan === "d30" ? "30" : "7") + " dias\n" +
+        "Valor: " + valor + "\n" +
+        "Pedido: " + (o.id || "") + "\n" +
+        "E-mail da minha conta: " + (o.email || state.user.email) + "\n" +
+        "Segue o comprovante do pagamento logo abaixo para conferência. Obrigado!";
+      const url = "https://wa.me/" + digits + "?text=" + encodeURIComponent(msg);
+      state.boostWaFallback = url;
+      toast("Pedido " + (o.id || "") + " salvo! Abrindo o WhatsApp…");
+      renderPortal();
+      if (popup && !popup.closed) { try { popup.opener = null; } catch (e) {} popup.location.href = url; }
+    } catch (err) {
+      if (popup && !popup.closed) popup.close();
+      state.boostWaFallback = "";
+      if (errBox) errBox.innerHTML = `<div class="err">${esc(err.message)}</div>`;
+      btn.disabled = false;
+      btn.textContent = original;
+    } finally { state.boostSending = false; }
   });
   document.querySelectorAll("[data-reply-open]").forEach((b) => b.onclick = () => {
     state.replyFor = state.replyFor === b.dataset.replyOpen ? null : b.dataset.replyOpen;
@@ -3104,7 +3140,7 @@ function admCard(it) {
       ${it.desc ? `<br><span>Descrição:</span> ${esc(it.desc)}` : ""}
       ${it.ownerName ? `<br><span>Desenvolvedor dono:</span> ${esc(it.ownerName)}${it.ownerEmail ? " · " + esc(it.ownerEmail) : ""}` : ""}
       ${it.contact ? `<br><span>Contato do criador:</span> ${esc(it.contact)}` : ""}
-      ${it.featuredRequest && it.featuredRequest.status === "aguardando_confirmacao_pix" ? `<br><span>Pedido de destaque:</span> <b>Aguardando aprovação manual</b> · Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias · ${it.featuredRequest.price ? "R$ " + esc(it.featuredRequest.price) : "valor a combinar"}` : ""}
+      ${it.featuredRequest && it.featuredRequest.status === "aguardando_confirmacao_pix" ? `<br><span>Pedido de destaque${it.featuredRequest.orderId ? " " + esc(it.featuredRequest.orderId) : ""}:</span> <b>Aguardando aprovação manual</b> · Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias · ${it.featuredRequest.price ? "R$ " + esc(it.featuredRequest.price) : "valor a combinar"}${it.featuredRequest.email ? " · " + esc(it.featuredRequest.email) : ""}` : ""}
       ${(it.pixProof || it.pixProofImage) ? `<br><span>Comprovante Pix (só você vê):</span> ${pixProofHtml(it)}` : ""}
       <br><span>Versão:</span> ${esc(it.version || "1.0.0")} · <span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0}
       <br><span>Enviado em:</span> ${fmtDate(it.createdAt)}

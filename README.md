@@ -4,6 +4,13 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- Impulsione: botão verde Enviar comprovante no WhatsApp salva primeiro
+  o pedido no ADM (Aguardando aprovação manual, ID curto MA-XXXXXX,
+  projeto/plano/valor/e-mail da conta/comprovante se houver, sem duplicar
+  em toque repetido) e só depois abre o WhatsApp do ADM com a mensagem
+  pronta (projeto, plano, valor, ID, e-mail e aviso do comprovante).
+  Sem campos manuais de link/ID ou contato; Pix mascarada com copiar real.
+
 - Rota inicial da Área do criador: login, cadastro, recuperação, menu
   Sou criador e aba Enviar (já logado) abrem sempre Meus Projetos (dados
   da conta, botão + Cadastrar Jogo ou App e Resumo dos meus projetos).

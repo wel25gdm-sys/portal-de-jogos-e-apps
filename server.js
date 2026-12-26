@@ -2356,17 +2356,37 @@ const server = http.createServer(async (req, res) => {
       if (!plan) return sendJson(res, 400, { error: "Escolha Destaque 7 dias ou Destaque 30 dias." });
       if (current.sponsored && featuredActive(current, now))
         return sendJson(res, 409, { error: "Este projeto já está em destaque pago ativo. Quando a validade acabar, você pode pedir de novo." });
-      const contact = clean(b.contact, 200) || current.contact || user.email;
-      const pixProof = clean(b.pixProof, 500);
+      // E-mail sempre da conta logada (servidor), nunca digitado; campos
+      // manuais de contato e link/ID do comprovante foram removidos.
+      const contact = user.email;
+      const pixProof = "";
       const pixProofImage = clean(b.pixProofImage, 500);
-      if (!pixProof && !pixProofImage)
-        return sendJson(res, 400, { error: "Envie o comprovante do Pix (imagem, PDF ou link/ID) para a administração conferir." });
       if (pixProofImage && !proofRefAllowed(pixProofImage, user))
         return sendJson(res, 400, { error: "O comprovante precisa ser uma imagem ou PDF enviado por você aqui. Envie de novo." });
+      // Toque repetido / reenvio do mesmo pedido não duplica: mesma chave
+      // do cliente devolve o pedido já salvo, com o mesmo ID curto.
+      const clientKey = clean(b.clientKey, 80);
+      const existing = current.featuredRequest;
+      if (clientKey && existing && existing.clientKey === clientKey &&
+          existing.status === "aguardando_confirmacao_pix" && existing.plan === plan) {
+        const { claimHash, claimSalt, ...own } = current;
+        return sendJson(res, 200, { ok: true, duplicate: true,
+          order: { id: existing.orderId || "", projectName: current.name, plan,
+            price: existing.price || "", email: existing.email || user.email,
+            whatsapp: data.settings.whatsapp || "" },
+          project: { ...own, stats: statsOf(current.id), featuredActive: featuredActive(current, now), rating: ratingOf(current.id) } });
+      }
+      // ID curto único do pedido (ex.: MA-7K2Q9X), visível no ADM e ao criador.
+      let orderId = "";
+      do {
+        orderId = "MA-" + Array.from({ length: 6 }, () =>
+          "ABCDEFGHJKMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 31)]).join("");
+      } while (allItems().some((x) => x.featuredRequest && x.featuredRequest.orderId === orderId));
       const it = {
         ...current, plan, contact, pixProof, pixProofImage,
         pixConfirmed: false,
         featuredRequest: {
+          orderId, clientKey, email: user.email,
           plan, status: "aguardando_confirmacao_pix",
           price: plan === "d30" ? (data.settings.price30 || "") : (data.settings.price7 || ""),
           requestedAt: now.toISOString(), pixProof, pixProofImage,
@@ -2380,6 +2400,9 @@ const server = http.createServer(async (req, res) => {
       await save();
       const { claimHash, claimSalt, ...own } = it;
       return sendJson(res, 200, { ok: true,
+        order: { id: orderId, projectName: it.name, plan,
+          price: it.featuredRequest.price || "", email: user.email,
+          whatsapp: data.settings.whatsapp || "" },
         project: { ...own, stats: statsOf(it.id), featuredActive: featuredActive(it, now), rating: ratingOf(it.id) } });
     }
 
