@@ -588,3 +588,12 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   respeitado, selo Patrocinado só pago. Selo Destaque na mesma
   linha/posição em todos os cards. Cache app.js?v=47 /
   SW mundo-app-v47.
+- Miniatura Recomendados proporção da capa (25/12 noite, v48): pelo
+  print do Daniel, o quadro 4:3 cortava as letras da capa da Raposa.
+  Miniatura virou paisagem 1200/630 (mesma proporção da capa, até
+  140px de largura conforme a tela), object-cover preenchendo o quadro
+  inteiro sem padding/borda/moldura/fundo e sem cortar nada das capas
+  atuais; ícone 1:1 próprio segue quadrado sem borda na mesma coluna.
+  Vale para Recomendados/Explorar/busca/Novos (mesmo componente);
+  carrossel superior e detalhes intactos. Cache app.js?v=48 /
+  SW mundo-app-v48.

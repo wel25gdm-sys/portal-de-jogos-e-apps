@@ -757,9 +757,9 @@ function rowCard(it) {
     ${badges(it)}
   </div>`;
 }
-// Linha estilo loja (Vitrine/busca/categoria): miniatura 4:3 sem
-// padding/moldura (object-cover ocupando o quadro inteiro), nome,
-// descrição curta e selo discreto. Tocar na linha abre a ficha.
+// Linha estilo loja (Vitrine/busca/categoria/Novos): miniatura paisagem
+// 1200/630, mesma proporção da capa, sem padding/moldura e sem cortar
+// nada das capas atuais; nome, descrição curta e selo discreto.
 // Ícone 1:1 próprio tem prioridade e vira quadro quadrado sem borda.
 function storeRow(it) {
   const desc = String(it.desc || "").replace(/\s+/g, " ").trim();
