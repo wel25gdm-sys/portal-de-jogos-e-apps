@@ -1,8 +1,8 @@
 // MUNDO APP — service worker.
 // Rede primeiro (vitrine sempre atualizada); cache só como reserva offline.
 // Push: visitante instalado só novidades públicas; criador logado só os próprios projetos (separação no servidor).
-const CACHE = "mundo-app-v48";
-const SHELL = ["/", "/app.js?v=48", "/logo-mundo-app.png?v=4", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg", "/capas/raposa-aventureira.jpg?v=1", "/capas/coroa-de-ouro.jpg?v=1"];
+const CACHE = "mundo-app-v49";
+const SHELL = ["/", "/app.js?v=49", "/logo-mundo-app.png?v=4", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg", "/capas/raposa-aventureira.jpg?v=1", "/capas/coroa-de-ouro.jpg?v=1"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -12,7 +12,7 @@ self.addEventListener("activate", (e) => {
 });
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname.startsWith("/img/") || url.pathname === "/adm") return;
+  if (e.request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname.startsWith("/img/") || url.pathname.startsWith("/vid/") || url.pathname === "/adm") return;
   const sameOrigin = url.origin === self.location.origin;
   // Estático versionado (?v=) e capas locais: cache primeiro, abre na hora.
   // A versão nova troca o nome do cache e o HTML (no-cache) aponta para ela,

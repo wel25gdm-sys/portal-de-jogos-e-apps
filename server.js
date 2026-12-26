@@ -14,6 +14,7 @@ const coverBase64 = require("./cover");
 const icons = require("./icons");
 const logoBase64 = require("./logo");
 const seedCovers = require("./seed-covers");
+const raposaMedia = require("./raposa-media");
 let webpush = null;
 try { webpush = require("web-push"); } catch (e) { webpush = null; }
 
@@ -50,6 +51,12 @@ const LOCAL_SEED_COVER = {
   "https://coroa-de-ouro.onrender.com/assets/capa-oficial-v25.jpg": "/capas/coroa-de-ouro.jpg?v=1",
 };
 const localSeedCover = (v) => LOCAL_SEED_COVER[String(v || "")] || v;
+// Imagem e vídeo que Daniel mandou em 25/12/2026 para a ficha da Raposa.
+// Assets próprios otimizados; a capa/miniatura aprovada não muda.
+const RAPOSA_GALLERY_IMAGE = "/midia/raposa-aventureira-voce-conhece-20261225.jpg?v=1";
+const RAPOSA_VIDEO = "/vid/raposa-aventureira-apresentacao-20261225.mp4";
+const raposaGalleryBuffer = Buffer.from(raposaMedia.image, "base64");
+const raposaVideoBuffer = Buffer.from(raposaMedia.video, "base64");
 
 // ---------- Catálogo inicial real (permanente) ----------
 const SEED = [
@@ -63,7 +70,9 @@ const SEED = [
     desc: "15 fases em 5 mundos, voo, chefões, medalhas, várias raposas jogáveis, modo online e Infinito. Direto no celular, sem baixar nada.",
     cover: "/capas/raposa-aventureira.jpg?v=1",
     icon: "", // ícone quadrado opcional (1:1); vazio = miniatura usa a capa inteira
-    gallery: ["/capas/raposa-aventureira.jpg?v=1"],
+    gallery: ["/capas/raposa-aventureira.jpg?v=1", RAPOSA_GALLERY_IMAGE],
+    videoUpload: RAPOSA_VIDEO,
+    raposaMedia20261225: true,
     priceType: "gratis",
     price: "",
     link: "https://jogo-raposinha.onrender.com/",
@@ -200,6 +209,20 @@ function claimDanielProjectsIn(state, user) {
 function claimDanielProjects(user) { return claimDanielProjectsIn(data, user); }
 let danielClaimNeedsSave = false; // migração feita na carga, gravar na subida
 function danielCreator() { return data.users.find((u) => isDanielCreator(u)) || null; }
+// Migração idempotente da mídia da Raposa enviada por Daniel (25/12/2026):
+// acrescenta imagem/vídeo ao registro já existente sem apagar galeria ou
+// vídeo anterior e sem tocar status/destaque/dono/métricas/avaliações.
+// A marca impede repor a mídia se um dia ela for removida no painel.
+function migrateRaposaMediaIn(state) {
+  const item = (state.items || []).find((i) => i && i.id === "raposa-aventureira");
+  if (!item || item.raposaMedia20261225) return false;
+  const gallery = Array.isArray(item.gallery) ? [...new Set(item.gallery.filter(Boolean))] : [];
+  if (!gallery.includes(RAPOSA_GALLERY_IMAGE)) gallery.push(RAPOSA_GALLERY_IMAGE);
+  item.gallery = gallery;
+  if (!item.videoUpload) item.videoUpload = RAPOSA_VIDEO;
+  item.raposaMedia20261225 = true;
+  return true;
+}
 function normalizeData(raw) {
   const base = defaultData();
   const out = Object.assign(base, raw && typeof raw === "object" ? raw : {});
@@ -270,6 +293,7 @@ function normalizeData(raw) {
   const danielUser = out.users.find((u) => u && typeof u === "object" &&
     String(u.email || "").trim().toLowerCase() === ADMIN_EMAIL);
   if (danielUser && claimDanielProjectsIn(out, danielUser)) danielClaimNeedsSave = true;
+  if (migrateRaposaMediaIn(out)) danielClaimNeedsSave = true;
   return out;
 }
 let data = defaultData();
@@ -1383,6 +1407,8 @@ function uploadOwnerBytes(ownerId) {
     .reduce((a, u) => a + (u.bytes || 0), 0);
 }
 function imageRefAllowed(ref, user, admin, current) {
+  if (ref === RAPOSA_GALLERY_IMAGE)
+    return !!(admin || (current && current.id === "raposa-aventureira"));
   const id = uploadIdOf(ref);
   if (!id) return isCoverUrl(ref);
   const up = (data.uploads || {})[id];
@@ -1456,6 +1482,8 @@ function parseUploadedVideo(dataUrl) {
   return { buf, mime, ext: isMov ? "mov" : "mp4", seconds: seconds ? Math.round(seconds) : null };
 }
 function videoRefAllowed(ref, user, admin, current) {
+  if (ref === RAPOSA_VIDEO)
+    return !!(admin || (current && current.id === "raposa-aventureira" && current.videoUpload === ref));
   const id = videoUploadIdOf(ref);
   if (!id) return !ref;
   const up = (data.uploads || {})[id];
@@ -1522,6 +1550,9 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, cover, "image/png", { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
     if (seedCoverBuffers[p])
       return send(res, 200, seedCoverBuffers[p], "image/jpeg",
+        { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
+    if (p === "/midia/raposa-aventureira-voce-conhece-20261225.jpg")
+      return send(res, 200, raposaGalleryBuffer, "image/jpeg",
         { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
     if (p === "/icon-192.png" || p === "/icon-512.png")
       return send(res, 200, p.includes("192") ? icon192 : icon512, "image/png", { cache: DAY_CACHE });
@@ -1593,6 +1624,31 @@ const server = http.createServer(async (req, res) => {
 
     // Vídeo da galeria: público só com projeto aprovado e ativo; antes
     // disso só o dono ou a administração. Range para o seek não travar.
+    if (p === RAPOSA_VIDEO && (req.method === "GET" || req.method === "HEAD")) {
+      const buf = raposaVideoBuffer;
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("Content-Type", "video/mp4");
+      res.setHeader("Cache-Control", LONG_CACHE);
+      const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ""));
+      if (range && (range[1] || range[2])) {
+        let start = range[1] ? parseInt(range[1], 10) : 0;
+        let end = range[2] ? parseInt(range[2], 10) : buf.length - 1;
+        if (!range[1]) { start = Math.max(0, buf.length - parseInt(range[2], 10)); end = buf.length - 1; }
+        if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= buf.length) {
+          res.setHeader("Content-Range", `bytes */${buf.length}`);
+          res.writeHead(416); return res.end();
+        }
+        end = Math.min(end, buf.length - 1);
+        res.setHeader("Content-Range", `bytes ${start}-${end}/${buf.length}`);
+        res.setHeader("Content-Length", end - start + 1);
+        res.writeHead(206);
+        return res.end(req.method === "HEAD" ? undefined : buf.subarray(start, end + 1));
+      }
+      res.setHeader("Content-Length", buf.length);
+      res.writeHead(200);
+      return res.end(req.method === "HEAD" ? undefined : buf);
+    }
     const vidRoute = p.match(/^\/vid\/([a-z0-9-]{8,60})\.(mp4|mov)$/);
     if (vidRoute && (req.method === "GET" || req.method === "HEAD")) {
       const up = (data.uploads || {})[vidRoute[1]];

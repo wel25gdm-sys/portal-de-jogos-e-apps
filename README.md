@@ -597,3 +597,11 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   Vale para Recomendados/Explorar/busca/Novos (mesmo componente);
   carrossel superior e detalhes intactos. Cache app.js?v=48 /
   SW mundo-app-v48.
+
+- Mídia da Raposa na ficha (25/12 noite, v49): imagem vertical e vídeo
+  enviados por Daniel cadastrados na galeria/vídeo curto da Raposa
+  Aventureira por migração idempotente, sem tirar da vitrine nem mudar
+  capa/miniatura aprovada. Assets otimizados servidos pelo próprio
+  MUNDO APP (imagem 800x1000; vídeo 720x1280 H.264/AAC faststart,
+  ~6,4 MB, range/cache); mídia vertical da ficha aparece inteira.
+  Cache app.js?v=49 / SW mundo-app-v49.

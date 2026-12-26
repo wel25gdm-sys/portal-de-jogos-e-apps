@@ -1878,7 +1878,7 @@ function renderDetail(it) {
   // Carrossel de mídia sob demanda: capa, vídeo (só carrega ao tocar) e
   // galeria. Nada de autoplay com som; poster é a capa do projeto.
   const videoSlide = it.videoUpload
-    ? `<div class="media-slide is-video"><video data-lazy-src="${esc(it.videoUpload)}" poster="${esc(it.cover)}" controls preload="none" playsinline></video>
+    ? `<div class="media-slide is-video"><video data-lazy-src="${esc(it.videoUpload)}" poster="${esc(it.cover)}" controls preload="none" playsinline onloadedmetadata="if(this.videoHeight>this.videoWidth)this.parentElement.classList.add('is-portrait')"></video>
         <button type="button" class="media-play" aria-label="Assistir ao vídeo de apresentação">▶<span>Vídeo de apresentação</span></button></div>`
     : it.videoEmbed
       ? (/\.mp4($|\?)/i.test(it.videoEmbed)
@@ -1890,7 +1890,7 @@ function renderDetail(it) {
   const mediaSlides = [
     `<div class="media-slide"><img src="${esc(gal[0])}" alt="Capa de ${esc(it.name)}" decoding="async" fetchpriority="high" data-lightbox="${esc(gal[0])}" onerror="this.src='/capa.png'"></div>`,
     ...(videoSlide ? [videoSlide] : []),
-    ...gal.slice(1).map((g) => `<div class="media-slide"><img src="${esc(g)}" alt="Imagem de ${esc(it.name)}" loading="lazy" decoding="async" data-lightbox="${esc(g)}" onerror="this.src='/capa.png'"></div>`),
+    ...gal.slice(1).map((g) => `<div class="media-slide"><img src="${esc(g)}" alt="Imagem de ${esc(it.name)}" loading="lazy" decoding="async" data-lightbox="${esc(g)}" onload="if(this.naturalHeight>this.naturalWidth)this.parentElement.classList.add('is-portrait')" onerror="this.src='/capa.png'"></div>`),
   ];
   const media = `<div class="media-carousel" id="media-carousel" aria-label="Imagens e vídeo de ${esc(it.name)}">${mediaSlides.join("")}</div>
     ${mediaSlides.length > 1 ? `<div class="media-dots" id="media-dots">${mediaSlides.map((_, i) => `<span class="${i === 0 ? "on" : ""}"></span>`).join("")}</div>
