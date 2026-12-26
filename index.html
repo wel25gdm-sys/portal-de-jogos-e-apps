@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="🎮📱 Descubra jogos grátis e apps úteis direto no celular! Vitrine rápida, lançamentos e destaques em um só lugar. ✨🚀">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=64" as="script">
+<link rel="preload" href="/app.js?v=65" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -180,7 +180,7 @@
   .proj-hero{margin:16px 0 0;border-radius:20px;overflow:hidden;background:#0b1e4b;box-shadow:0 10px 30px rgba(11,94,215,.22)}
   .proj-hero img{width:100%;aspect-ratio:1200/630;object-fit:contain;display:block}
   .proj-head{display:flex;gap:16px;align-items:flex-start;margin-top:20px}
-  .proj-icon{width:84px;height:84px;aspect-ratio:1/1;border-radius:16px;object-fit:contain;object-position:center;flex:none;background:var(--thumb-bg);box-shadow:0 6px 18px rgba(15,23,42,.16)}
+  .proj-icon{width:84px;height:84px;aspect-ratio:1/1;border-radius:16px;object-fit:cover;object-position:center;flex:none;background:var(--thumb-bg);box-shadow:0 6px 18px rgba(15,23,42,.16)}
   .proj-icon.has-icon{width:84px;height:84px;aspect-ratio:1/1;border-radius:20px;object-fit:cover;background:var(--soft)}
   .proj-title{flex:1;min-width:0}
   .proj-title h1{margin:0;font-size:clamp(24px,6vw,36px);line-height:1.15;word-break:break-word}
@@ -598,7 +598,7 @@
   .upload-drop-ic{font-size:30px;line-height:1}
   .upload-preview{position:relative;border-radius:18px;overflow:hidden;background:#0b1e4b;border:1px solid var(--line)}
   .upload-preview img{width:100%;display:block;object-fit:contain;object-position:center;background:#0b1e4b}
-  .upload-preview.is-cover img{aspect-ratio:1200/630}
+  .upload-preview.is-cover img{aspect-ratio:1200/630;object-fit:cover}
   .upload-preview.is-icon{width:132px}
   .upload-preview.is-icon img{aspect-ratio:1/1;object-fit:cover}
   .upload-preview.is-proof img{max-height:320px}
@@ -769,6 +769,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=64"></script>
+<script src="/app.js?v=65"></script>
 </body>
 </html>

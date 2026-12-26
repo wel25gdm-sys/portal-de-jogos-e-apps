@@ -392,7 +392,7 @@ function uploadStore(scope) {
   return null;
 }
 const UPLOAD_LABELS = {
-  cover: ["Capa do projeto *", "Da galeria do celular. Vira a miniatura dos cards, a primeira imagem da ficha e a capa do vídeo."],
+  cover: ["Capa do projeto *", "Da galeria do celular, em qualquer formato (deitada, quadrada ou em pé): o MUNDO APP monta a capa 1200×630 preenchendo o quadro, sem sobra lateral. A prévia abaixo é exatamente como ela fica nos cards e na ficha."],
   icon: ["Ícone quadrado (1:1)", "Opcional — miniatura ao lado do título. Sem ele, a miniatura usa a capa."],
   gallery: ["Galeria de imagens (opcional)", "Até 5 fotos extras da galeria para a ficha. Sem fotos extras, o envio funciona igual."],
   proof: ["Anexar comprovante (imagem ou PDF)", "Só a administração vê."],
@@ -497,7 +497,134 @@ function refreshProfilePreview(el) {
       : `<span class="dev-avatar small avatar-initial" data-preview-avatar aria-hidden="true">${esc(name.trim().charAt(0).toUpperCase() || "?")}</span>`;
   }
 }
-async function compressImageFile(file, field) {
+// Normalização automática de capa: qualquer formato (paisagem, quadrada,
+// vertical, print de celular, panorâmica) vira capa 1200×630 preenchendo
+// o quadro inteiro, sem sobra lateral/desfocada e sem cortar a arte.
+// - Proporção perto da capa: preenche com corte mínimo central.
+// - Quadrada/vertical: arte inteira em altura total à direita + painel
+//   desenhado à esquerda nas cores amostradas da própria arte, com o nome
+//   do projeto e a categoria.
+// - Panorâmica: arte inteira na largura + faixa desenhada embaixo com o nome.
+function sampleArtColors(bmp) {
+  const c = document.createElement("canvas"); c.width = c.height = 32;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.drawImage(bmp, 0, 0, 32, 32);
+  let data;
+  try { data = x.getImageData(0, 0, 32, 32).data; }
+  catch (e) { return { avg: [20, 32, 58], accent: [255, 196, 0] }; }
+  let r = 0, g = 0, b = 0, n = 0, accent = [255, 196, 0], best = -1;
+  for (let i = 0; i < data.length; i += 4) {
+    const R = data[i], G = data[i + 1], B = data[i + 2];
+    r += R; g += G; b += B; n++;
+    const mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+    const sat = mx ? (mx - mn) / mx : 0, lum = (0.2126 * R + 0.7152 * G + 0.0722 * B) / 255;
+    const score = sat * (1 - Math.abs(lum - 0.55));
+    if (score > best && lum > 0.12 && lum < 0.92) { best = score; accent = [R, G, B]; }
+  }
+  return { avg: [r / n, g / n, b / n], accent };
+}
+const rgbCss = (c, a) => `rgba(${c.map((v) => Math.round(Math.max(0, Math.min(255, v)))).join(",")},${a == null ? 1 : a})`;
+const shade = (c, f) => c.map((v) => v * f);
+const lumOf = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+function wrapCoverName(ctx, name, maxW, startSize) {
+  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return { lines: [], size: startSize };
+  for (let size = startSize; size >= 30; size -= 4) {
+    ctx.font = `800 ${size}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    const lines = []; let line = "";
+    for (const w of words) {
+      const t = line ? line + " " + w : w;
+      if (ctx.measureText(t).width <= maxW || !line) line = t;
+      else { lines.push(line); line = w; }
+    }
+    if (line) lines.push(line);
+    if (lines.length <= 3 && lines.every((l) => ctx.measureText(l).width <= maxW))
+      return { lines, size };
+  }
+  ctx.font = `800 30px system-ui, sans-serif`;
+  return { lines: words.slice(0, 3), size: 30 };
+}
+function drawNormalizedCover(ctx, bmp, opts) {
+  const W = 1200, H = 630, srcW = bmp.width, srcH = bmp.height;
+  const aspect = srcW / srcH, target = W / H;
+  const name = (opts && opts.name || "").trim();
+  const category = (opts && opts.category || "").trim();
+  if (aspect >= 1.42 && aspect <= 2.35) {
+    // Perto da proporção da capa: preenche o quadro com corte mínimo.
+    let sw = srcW, sh = srcH;
+    if (aspect > target) sw = Math.round(srcH * target);
+    else sh = Math.round(srcW / target);
+    const sx = Math.round((srcW - sw) / 2), sy = Math.round((srcH - sh) * 0.38);
+    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, W, H);
+    return;
+  }
+  const { avg, accent } = sampleArtColors(bmp);
+  const darkPanel = lumOf(avg) < 0.58;
+  const panelA = darkPanel ? shade(avg, 0.42) : shade(avg, 1.02);
+  const panelB = darkPanel ? shade(avg, 0.85) : shade(avg, 0.82);
+  const ink = darkPanel ? [255, 255, 255] : [16, 28, 48];
+  const paintPanel = (x0, y0, w, h) => {
+    const gr = ctx.createLinearGradient(x0, y0, x0 + w, y0 + h);
+    gr.addColorStop(0, rgbCss(panelA)); gr.addColorStop(1, rgbCss(panelB));
+    ctx.fillStyle = gr; ctx.fillRect(x0, y0, w, h);
+    // Pontinhos discretos na cor de destaque da arte.
+    ctx.fillStyle = rgbCss(accent, 0.35);
+    let seed = 42;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let i = 0; i < 90; i++) {
+      ctx.beginPath();
+      ctx.arc(x0 + rnd() * w, y0 + rnd() * h, 1 + rnd() * 2.2, 0, 7);
+      ctx.fill();
+    }
+  };
+  const drawNameBlock = (x0, y0, w, alignCenter) => {
+    let y = y0;
+    if (category) {
+      ctx.font = `700 25px system-ui, sans-serif`;
+      const label = category.toUpperCase();
+      const tw = Math.min(w, ctx.measureText(label).width + 44);
+      const px = alignCenter ? x0 + (w - tw) / 2 : x0;
+      ctx.strokeStyle = rgbCss(accent); ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(px, y, tw, 48, 24); ctx.stroke();
+      ctx.fillStyle = rgbCss(accent); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(label, px + tw / 2, y + 26, tw - 24);
+      y += 78;
+    }
+    const { lines, size } = wrapCoverName(ctx, name, w, w > 560 ? 82 : 64);
+    ctx.fillStyle = rgbCss(ink); ctx.textBaseline = "alphabetic";
+    ctx.textAlign = alignCenter ? "center" : "left";
+    ctx.font = `800 ${size}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    for (const line of lines) { y += size * 1.08; ctx.fillText(line, alignCenter ? x0 + w / 2 : x0, y, w); }
+    if (lines.length) {
+      y += 26;
+      ctx.fillStyle = rgbCss(accent);
+      const bx = alignCenter ? x0 + w / 2 - 90 : x0 + 2;
+      ctx.beginPath(); ctx.roundRect(bx, y, 180, 9, 5); ctx.fill();
+    }
+    ctx.textAlign = "left";
+    return y;
+  };
+  if (aspect > 2.35) {
+    // Panorâmica: arte inteira na largura, faixa desenhada embaixo.
+    const artH = Math.round(W / aspect);
+    paintPanel(0, artH, W, H - artH);
+    ctx.drawImage(bmp, 0, 0, W, artH);
+    drawNameBlock(64, artH + 34, W - 128, true);
+    return;
+  }
+  // Quadrada/vertical/print: arte inteira em altura total à direita,
+  // painel desenhado à esquerda. Nada cortado, nada de sobra.
+  const artW = Math.min(895, Math.round(H * aspect));
+  const panelW = W - artW;
+  paintPanel(0, 0, panelW + 90, H);
+  ctx.drawImage(bmp, panelW, 0, artW, H);
+  // Emenda suave entre painel e arte.
+  const seam = ctx.createLinearGradient(panelW, 0, panelW + 90, 0);
+  seam.addColorStop(0, rgbCss(panelB, 0.95)); seam.addColorStop(1, rgbCss(panelB, 0));
+  ctx.fillStyle = seam; ctx.fillRect(panelW, 0, 90, H);
+  drawNameBlock(56, 120, panelW - 96, false);
+}
+async function compressImageFile(file, field, opts) {
   if (!file || !/^image\//.test(file.type || ""))
     throw new Error("Escolha uma imagem da galeria do celular.");
   if (file.size > 25 * 1024 * 1024)
@@ -531,7 +658,16 @@ async function compressImageFile(file, field) {
     }
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    if (field === "cover") {
+      // Capa sempre 1200×630 preenchendo o quadro (ver drawNormalizedCover);
+      // nas tentativas seguintes só reduz a resolução para caber no limite.
+      const cs = Math.pow(0.85, attempt);
+      canvas.width = Math.round(1200 * cs); canvas.height = Math.round(630 * cs);
+      ctx.scale(cs, cs);
+      drawNormalizedCover(ctx, bmp, opts || {});
+    } else {
+      ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    }
     const quality = [0.85, 0.78, 0.7, 0.62, 0.54, 0.46][attempt];
     let blob = await new Promise((r) => canvas.toBlob(r, "image/webp", quality));
     if (!blob || blob.type !== "image/webp")
@@ -547,8 +683,8 @@ const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
   r.onerror = () => reject(new Error("Não consegui ler a imagem escolhida."));
   r.readAsDataURL(blob);
 });
-async function uploadImageFile(file, field, kind) {
-  const blob = await compressImageFile(file, field);
+async function uploadImageFile(file, field, kind, opts) {
+  const blob = await compressImageFile(file, field, opts);
   const dataUrl = await blobToDataUrl(blob);
   const r = await api("/api/upload", { method: "POST",
     body: JSON.stringify({ kind: kind || "project", dataUrl }) });
@@ -631,10 +767,16 @@ function bindOneUploadWidget(widget) {
           isPdf, name: files[0].name || "", busy: true };
         refreshUploadWidget(widget);
         try {
+          const formEl = widget.closest("form");
+          const coverOpts = field === "cover" && formEl ? {
+            name: (formEl.querySelector('[name="name"]') || {}).value || "",
+            category: (formEl.querySelector('[name="category"]') || {}).value || "",
+          } : null;
           const up = field === "video" ? await uploadVideoFile(files[0])
             : isPdf ? await uploadProofPdfFile(files[0])
             : await uploadImageFile(files[0], field,
-                field === "proof" ? "proof" : field === "avatar" || field === "banner" ? "profile" : "project");
+                field === "proof" ? "proof" : field === "avatar" || field === "banner" ? "profile" : "project",
+                coverOpts);
           store[field] = { ...up, busy: false };
         } catch (err) {
           store[field] = before;

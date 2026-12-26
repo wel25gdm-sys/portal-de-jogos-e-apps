@@ -4,6 +4,15 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- Capas sem sobra lateral (v65): normalização automática no cadastro
+  (criador e ADM) — qualquer formato vira capa 1200x630 preenchendo o
+  quadro: perto da proporção, corte mínimo; quadrada/vertical/print, arte
+  inteira em altura total + painel desenhado nas cores da arte com nome e
+  categoria; panorâmica, arte na largura + faixa com o nome. Prévia do
+  formulário mostra o resultado; ícone quadrado da ficha preenchido sem
+  faixas. BarberMaster Pro ganhou capa nova composta da arte dele (painel
+  preto/dourado + barbeiro em altura total) e ícone do rosto, por migração
+  idempotente. Cache app.js?v=65.
 - BarberMaster Pro cadastrado (26/12/2026): app do Daniel no Lovable
   (https://barbermasterpro.lovable.app), tipo App, Utilidades, plano Base,
   aprovado e vinculado à conta de criador dele pelo mesmo mecanismo dos

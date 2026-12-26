@@ -51,6 +51,7 @@ const seedCoverBuffers = {
   "/capas/raposa-aventureira.jpg": Buffer.from(seedCovers.raposaAventureira, "base64"),
   "/capas/coroa-de-ouro.jpg": Buffer.from(seedCovers.coroaDeOuro, "base64"),
   "/capas/barbermaster-pro.jpg": Buffer.from(barberMedia.cover, "base64"),
+  "/capas/barbermaster-pro-icon.jpg": Buffer.from(barberMedia.icon, "base64"),
 };
 const LOCAL_SEED_COVER = {
   "https://jogo-raposinha.onrender.com/og-cover.jpg": "/capas/raposa-aventureira.jpg?v=1",
@@ -149,9 +150,9 @@ const SEED = [
     ownerId: "admin",
     category: "Utilidades",
     desc: "Sistema completo para barbearias: agenda online, fila digital, gerenciamento de clientes, controle financeiro e fidelidade, direto no celular.",
-    cover: "/capas/barbermaster-pro.jpg?v=1",
-    icon: "",
-    gallery: ["/capas/barbermaster-pro.jpg?v=1", BARBER_GALLERY_IMAGE],
+    cover: "/capas/barbermaster-pro.jpg?v=2",
+    icon: "/capas/barbermaster-pro-icon.jpg?v=1",
+    gallery: ["/capas/barbermaster-pro.jpg?v=2", BARBER_GALLERY_IMAGE],
     videoUpload: BARBER_VIDEO,
     priceType: "gratis",
     price: "",
@@ -284,6 +285,21 @@ function migrateCoroaMediaIn(state) {
   item.coroaMedia20261225 = true;
   return true;
 }
+// Capa nova do BarberMaster Pro (26/12/2026): a composta anterior deixava
+// sobras laterais enormes com a arte vertical pequena no centro. Troca
+// capa/ícone/galeria no registro existente uma única vez (a marca impede
+// desfazer uma troca futura feita no painel), sem tocar dono/status/métricas.
+function migrateBarberCoverIn(state) {
+  const item = (state.items || []).find((i) => i && i.id === "barbermaster-pro");
+  if (!item || item.barberCover20261226v2) return false;
+  item.cover = "/capas/barbermaster-pro.jpg?v=2";
+  item.icon = "/capas/barbermaster-pro-icon.jpg?v=1";
+  const gallery = (Array.isArray(item.gallery) ? item.gallery : [])
+    .filter((g) => g && !/^\/capas\/barbermaster-pro\.jpg/.test(g));
+  item.gallery = [item.cover, ...new Set(gallery)];
+  item.barberCover20261226v2 = true;
+  return true;
+}
 function normalizeData(raw) {
   const base = defaultData();
   const out = Object.assign(base, raw && typeof raw === "object" ? raw : {});
@@ -356,6 +372,7 @@ function normalizeData(raw) {
   if (danielUser && claimDanielProjectsIn(out, danielUser)) danielClaimNeedsSave = true;
   if (migrateRaposaMediaIn(out)) danielClaimNeedsSave = true;
   if (migrateCoroaMediaIn(out)) danielClaimNeedsSave = true;
+  if (migrateBarberCoverIn(out)) danielClaimNeedsSave = true;
   return out;
 }
 let data = defaultData();
