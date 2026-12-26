@@ -277,7 +277,7 @@ function openExternal(it) {
   if (ok) window.open(it.link, "_blank", "noopener");
   return ok;
 }
-// Baixável/instalável (26/12/2026): botão Baixar só na ficha, nunca na
+// Baixável/instalável (26/12/2026): botão Baixar/Instalar só na ficha, nunca na
 // Vitrine/listas, e só quando o criador marcou Sim com link configurado.
 function hasDownload(it) {
   return !!(it && it.downloadable && /^https:\/\/[^\s]+\.[^\s]+/i.test(it.downloadLink || ""));
@@ -2160,7 +2160,7 @@ function renderProjectForm(it) {
           <button type="button" data-downloadable="nao" class="${v.downloadable ? "" : "on"}" aria-checked="${v.downloadable ? "false" : "true"}">Não</button>
           <button type="button" data-downloadable="sim" class="${v.downloadable ? "on" : ""}" aria-checked="${v.downloadable ? "true" : "false"}">Sim</button>
         </div>
-        <small style="display:block;margin-top:6px;color:var(--mut)">Se for Sim, o botão <b>Baixar</b> aparece só dentro da ficha do projeto — nunca na Vitrine.</small></div>
+        <small style="display:block;margin-top:6px;color:var(--mut)">Se for Sim, o botão <b>Baixar/Instalar</b> aparece só dentro da ficha do projeto — nunca na Vitrine.</small></div>
       <div class="field" id="download-link-field"${v.downloadable ? "" : " hidden"}><label class="lb">Link de download <small>(opcional — endereço https do arquivo ou da loja)</small></label>
         <input class="in" name="downloadLink" inputmode="url" maxlength="500" placeholder="https://..." value="${esc(v.downloadLink || "")}"></div>
       </fieldset>
@@ -2346,7 +2346,7 @@ function renderDetail(it) {
       </div>
       <div class="actions proj-actions${hasDownload(it) ? " has-download" : ""}">
         <button class="btn" data-play="${it.id}">${actionLabel(it)} agora</button>
-        ${hasDownload(it) ? `<button class="btn dl" data-download="${it.id}">⬇ Baixar</button>` : ""}
+        ${hasDownload(it) ? `<button class="btn dl" data-download="${it.id}">Baixar/Instalar</button>` : ""}
         <button class="btn ghost" id="share-btn">Compartilhar</button>
       </div>
       <h2 class="sec proj-sec">Mídia</h2>
@@ -3718,7 +3718,7 @@ function admAnalysis(it) {
       ${kv("Plano", planTxt + (it.plan !== "base" ? (it.pixConfirmed ? " · Pix confirmado ✓" : " · Pix NÃO confirmado") : ""))}
       ${kv("Comprovante Pix (só você vê)", pixProof)}
       ${kv("Tipo de link", linkTxt)}
-      ${kv("Baixável / instalável", it.downloadable ? (it.downloadLink ? "Sim — com link de download" : "Sim — sem link ainda (botão Baixar não aparece)") : "Não")}
+      ${kv("Baixável / instalável", it.downloadable ? (it.downloadLink ? "Sim — com link de download" : "Sim — sem link ainda (botão Baixar/Instalar não aparece)") : "Não")}
       ${kv("Orientação", esc(it.orientation || "—"))}
       ${kv("Requisitos", esc(it.requirements || "—"))}
       ${kv("Enviado em", fmtDateTime(it.createdAt))}
@@ -3734,7 +3734,7 @@ function admAnalysis(it) {
       ${it.plan !== "base" && !it.pixConfirmed ? `<button class="btn small ghost" data-act="confirmPix" data-id="${it.id}">Confirmar Pix recebido</button>` : ""}
     </div>
     <div class="info"><span>Link do projeto:</span> <a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.link)}</a></div>
-    ${it.downloadable && it.downloadLink ? `<div class="info"><span>Link de download (botão Baixar da ficha):</span> <a href="${esc(it.downloadLink)}" target="_blank" rel="noopener">${esc(it.downloadLink)}</a></div>` : ""}
+    ${it.downloadable && it.downloadLink ? `<div class="info"><span>Link de download (botão Baixar/Instalar da ficha):</span> <a href="${esc(it.downloadLink)}" target="_blank" rel="noopener">${esc(it.downloadLink)}</a></div>` : ""}
     ${it.videoUpload ? `<div class="info"><span>Vídeo de apresentação (galeria):</span> <a href="${esc(it.videoUpload)}" target="_blank" rel="noopener">abrir vídeo enviado</a></div>` : it.video ? `<div class="info"><span>Vídeo de apresentação:</span> <a href="${esc(it.video)}" target="_blank" rel="noopener">${esc(it.video)}</a></div>` : ""}
     ${it.decision && it.decision.reason
       ? `<div class="decision-box ${it.decision.type === "rejected" ? "rejected" : it.decision.type === "approved" ? "approved" : ""}"><b>Última decisão (${fmtDateTime(it.decision.at)}):</b><br>${esc(it.decision.reason)}</div>` : ""}
@@ -3957,7 +3957,7 @@ function admEditForm(it) {
         <select class="in" name="linkType"><option value="web"${sel("web", it.linkType)}>Web</option><option value="apk"${sel("apk", it.linkType)}>APK</option><option value="externo"${sel("externo", it.linkType)}>Externo</option></select></div>
       <div class="field"><label class="lb">Este projeto é baixável ou instalável no celular?</label>
         <select class="in" name="downloadable" id="adm-downloadable"><option value="nao"${sel("nao", it.downloadable ? "sim" : "nao")}>Não</option><option value="sim"${sel("sim", it.downloadable ? "sim" : "nao")}>Sim</option></select></div>
-      <div class="field" id="adm-download-link-field"${it.downloadable ? "" : " hidden"}><label class="lb">Link de download <small>(opcional — https; botão Baixar só na ficha)</small></label>
+      <div class="field" id="adm-download-link-field"${it.downloadable ? "" : " hidden"}><label class="lb">Link de download <small>(opcional — https; botão Baixar/Instalar só na ficha)</small></label>
         <input class="in" name="downloadLink" inputmode="url" maxlength="500" placeholder="https://..." value="${esc(it.downloadLink || "")}"></div>
       <div class="field"><label class="lb">Orientação</label>
         <select class="in" name="orientation"><option${sel("Em pé", it.orientation)}>Em pé</option><option${sel("Deitado", it.orientation)}>Deitado</option><option${sel("Deitado ou em pé", it.orientation)}>Deitado ou em pé</option></select></div>

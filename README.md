@@ -784,3 +784,14 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   antes; análise do ADM mostra a opção e o link. Arquivo de
   download não é hospedado — só link externo.
   Cache app.js?v=69 / SW mundo-app-v69.
+- Baixável por padrão nos já publicados (26/12, v70): migração
+  única (marca downloadableDefault20261226 no estado) marca Sim em
+  todos os projetos aprovados existentes, usando o link do próprio
+  projeto quando não há link de download separado válido; seeds já
+  nascem Sim com o próprio link. Botão da ficha virou
+  "Baixar/Instalar", compacto com Jogar/Abrir + Compartilhar;
+  Vitrine sem botão de baixar. Envios/edições futuras respeitam
+  estritamente o Sim/Não do criador (Sim sem link = sem botão;
+  Não oculta) e a migração nunca desfaz escolha futura. Projeto
+  enviado antes da pergunta existir (sem escolha registrada) entra
+  Sim ao ser aprovado. Cache app.js?v=70 / SW mundo-app-v70.

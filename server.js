@@ -95,6 +95,8 @@ const SEED = [
     price: "",
     link: "https://jogo-raposinha.onrender.com/",
     linkType: "web",
+    downloadable: true,
+    downloadLink: "https://jogo-raposinha.onrender.com/", // Sim por padrão (26/12): link do próprio projeto
     orientation: "Deitado ou em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -127,6 +129,8 @@ const SEED = [
     price: "",
     link: "https://coroa-de-ouro.onrender.com/",
     linkType: "web",
+    downloadable: true,
+    downloadLink: "https://coroa-de-ouro.onrender.com/", // Sim por padrão (26/12): link do próprio projeto
     orientation: "Em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -158,6 +162,8 @@ const SEED = [
     price: "",
     link: "https://barbermasterpro.lovable.app",
     linkType: "web",
+    downloadable: true,
+    downloadLink: "https://barbermasterpro.lovable.app", // Sim por padrão (26/12): link do próprio projeto
     orientation: "Em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -222,6 +228,7 @@ function defaultData() {
     pushEvents: [], // deduplicação de disparos push já enviados
     uploads: {}, // imagens enviadas da galeria (capa/ícone/galeria/comprovante), no banco permanente
     adminProfile: null, // etapa 11: perfil público do Daniel (editável no ADM)
+    downloadableDefault20261226: false, // migração única: publicados antigos viram Sim
     reports: [],
     settings: { price7: "", price30: "", pixKey: "", pixInstruction: "", whatsapp: "", vagas: 6 },
     admin: { passHash: null, salt: null, sessionVersion: 0 },
@@ -300,6 +307,23 @@ function migrateBarberCoverIn(state) {
   item.barberCover20261226v2 = true;
   return true;
 }
+// Migração única (26/12/2026, pedido do Daniel): projetos já
+// publicados/aprovados até aqui ficam baixáveis/instaláveis por padrão
+// (Sim), usando o link do próprio projeto quando não há link de
+// download separado válido. Roda uma vez só — a marca no estado impede
+// desfazer um Não escolhido depois em envio/edição futura.
+const HTTPS_LINK_RE = /^https:\/\/[^\s]+\.[^\s]+/i;
+function migrateDownloadableDefaultIn(state) {
+  if (state.downloadableDefault20261226) return false;
+  for (const it of state.items || []) {
+    if (!it || typeof it !== "object" || it.status !== "approved") continue;
+    it.downloadable = true;
+    if (!HTTPS_LINK_RE.test(it.downloadLink || ""))
+      it.downloadLink = HTTPS_LINK_RE.test(it.link || "") ? it.link : "";
+  }
+  state.downloadableDefault20261226 = true;
+  return true;
+}
 function normalizeData(raw) {
   const base = defaultData();
   const out = Object.assign(base, raw && typeof raw === "object" ? raw : {});
@@ -373,6 +397,7 @@ function normalizeData(raw) {
   if (migrateRaposaMediaIn(out)) danielClaimNeedsSave = true;
   if (migrateCoroaMediaIn(out)) danielClaimNeedsSave = true;
   if (migrateBarberCoverIn(out)) danielClaimNeedsSave = true;
+  if (migrateDownloadableDefaultIn(out)) danielClaimNeedsSave = true;
   return out;
 }
 let data = defaultData();
@@ -717,8 +742,8 @@ function publicItem(it, now) {
     gallery: Array.isArray(it.gallery) ? it.gallery : [],
     priceType: it.priceType, price: it.price, link: it.link,
     linkType: it.linkType, orientation: it.orientation,
-    downloadable: !!(it.downloadable && it.downloadLink),
-    downloadLink: it.downloadable && /^https:\/\/[^\s]+\.[^\s]+/i.test(it.downloadLink || "") ? it.downloadLink : "",
+    downloadable: !!(it.downloadable && HTTPS_LINK_RE.test(it.downloadLink || "")),
+    downloadLink: it.downloadable && HTTPS_LINK_RE.test(it.downloadLink || "") ? it.downloadLink : "",
     requirements: it.requirements, plan: it.plan,
     status: it.status, paused: !!it.paused,
     featured: !!it.featured, sponsored: !!it.sponsored,
@@ -3076,6 +3101,14 @@ const server = http.createServer(async (req, res) => {
           it.everPublished = true;
           it.publishedVersion = it.version || "1.0.0";
           it.status = "approved"; it.paused = false;
+          // Enviado antes da pergunta Sim/Não existir (sem escolha
+          // registrada): entra como Sim usando o link do projeto.
+          // Escolha registrada (Sim ou Não) nunca é alterada aqui.
+          if (it.downloadable === undefined) {
+            it.downloadable = true;
+            if (!HTTPS_LINK_RE.test(it.downloadLink || ""))
+              it.downloadLink = HTTPS_LINK_RE.test(it.link || "") ? it.link : "";
+          }
           it.decision = { type: "approved", reason, at: now.toISOString(), by: "administrador" };
           if (querDestaquePago) {
             const dias = it.plan === "d30" ? 30 : 7;
