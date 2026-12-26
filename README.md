@@ -4,6 +4,13 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- Padronização global de mídia (v67): miniaturas, banners, carrosséis,
+  galerias e posters mostram a arte inteira centralizada (contain) sobre
+  fundo harmonizado da própria arte — sem corte agressivo em logo/título
+  da base (ex.: BRGOL ONLINE, capa quadrada), sem esticar; capa 1200/630
+  continua preenchendo o quadro. Vídeo sem esticamento. Aviso curto no
+  envio do criador sobre a padronização automática e textos nas bordas.
+  Cache app.js?v=67.
 - Enquadramento padronizado das listas (v66): todas as miniaturas da
   Vitrine (Recomendados, Novos na Loja, busca/categoria/Explorar e demais
   listas) no mesmo quadro compacto 1200/630 com object-fit:cover e

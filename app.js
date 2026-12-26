@@ -392,7 +392,7 @@ function uploadStore(scope) {
   return null;
 }
 const UPLOAD_LABELS = {
-  cover: ["Capa do projeto *", "Da galeria do celular, em qualquer formato (deitada, quadrada ou em pé): o MUNDO APP monta a capa 1200×630 preenchendo o quadro, sem sobra lateral. A prévia abaixo é exatamente como ela fica nos cards e na ficha."],
+  cover: ["Capa do projeto *", "Da galeria do celular, em qualquer formato: o sistema padroniza o enquadramento automaticamente, sem distorcer. Evite textos colados nas bordas da imagem para o nome não ficar apertado. A prévia abaixo é exatamente como ela fica nos cards e na ficha."],
   icon: ["Ícone quadrado (1:1)", "Opcional — miniatura ao lado do título. Sem ele, a miniatura usa a capa."],
   gallery: ["Galeria de imagens (opcional)", "Até 5 fotos extras da galeria para a ficha. Sem fotos extras, o envio funciona igual."],
   proof: ["Anexar comprovante (imagem ou PDF)", "Só a administração vê."],
@@ -1032,8 +1032,17 @@ function creatorLink(it) {
 // O banner grande horizontal continua usando a capa como sempre.
 function thumbSrc(it) { return (it && it.cover) || (it && it.icon) || "/icon-192.png"; } // capa é a miniatura; ícone antigo só se não houver capa
 function thumbClass(it) { return it && it.cover ? "ic is-cover" : "ic has-icon"; }
+// Fundo harmonizado amostrado da própria arte: a mesma imagem ampliada e
+// escurecida atrás da arte inteira centralizada (object-contain). Capa
+// 1200/630 preenche o quadro igual; quadrada/vertical/panorâmica aparece
+// inteira, sem corte agressivo em logo/título da base e sem distorcer.
+function mediaBg(src) {
+  const u = String(src || "").replace(/["\\()\s]/g, "");
+  return u ? ` style="background-image:linear-gradient(rgba(6,16,34,.55),rgba(6,16,34,.55)),url('${esc(u)}')"` : "";
+}
 function thumbImg(it, attrs) {
-  return `<img class="${thumbClass(it)}" src="${esc(thumbSrc(it))}" alt="" decoding="async" ${attrs || ""} onerror="this.src='/icon-192.png'">`;
+  const src = thumbSrc(it);
+  return `<img class="${thumbClass(it)} harmonized" src="${esc(src)}" alt="" decoding="async" ${attrs || ""}${mediaBg(src)} onerror="this.src='/icon-192.png'">`;
 }
 function rowCard(it) {
   return `<div class="rowcard">
@@ -1057,7 +1066,7 @@ function storeRow(it) {
   const hasIcon = !(it && it.cover) && !!(it && it.icon);
   const src = thumbSrc(it);
   return `<div class="store-row" data-open="${it.id}" role="button" aria-label="Abrir ${esc(it.name)}">
-    <img class="store-ic ${hasIcon ? "has-icon" : "is-cover"}" src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
+    <img class="store-ic harmonized ${hasIcon ? "has-icon" : "is-cover"}" src="${esc(src)}" alt="" loading="lazy" decoding="async"${mediaBg(src)} onerror="this.src='/icon-192.png'">
     <div class="store-tt"><b>${esc(it.name)}</b>
       ${desc ? `<p>${esc(desc)}</p>` : ""}
       <span class="store-meta"><span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") + " (" + it.rating.count + ")" : "sem nota"}</span><em class="store-seal">${esc(seal)}</em></span>
@@ -1506,7 +1515,7 @@ function renderPortal() {
         <div class="carousel" id="feat-carousel">${featured.map((it, idx) => `
           <div class="feat" data-open="${it.id}" role="button" aria-label="Abrir ${esc(it.name)}">
             <div class="banner">
-              <img src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" decoding="async" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} onerror="this.src='/capa.png'">
+              <img class="harmonized" src="${esc(it.cover)}" alt="Capa de ${esc(it.name)}" decoding="async" ${idx === 0 ? 'fetchpriority="high"' : 'loading="lazy"'}${mediaBg(it.cover)} onerror="this.src='/capa.png'">
               ${it.sponsored && it.featuredActive ? `<span class="tag paid">⭐ Patrocinado</span>` : ""}
             </div>
             <div class="feat-info">
@@ -1527,7 +1536,7 @@ function renderPortal() {
     main = `${popularCatsSection(state.data.items)}
       <section><div class="wrap"><h2 class="sec">Tudo no MUNDO APP</h2>
       ${items.length ? `<div class="grid">${items.map((it) => `
-        <div class="gcard" data-open="${it.id}"><img src="${esc(it.cover)}" alt="" loading="lazy" decoding="async" onerror="this.src='/capa.png'">
+        <div class="gcard" data-open="${it.id}"><img class="harmonized" src="${esc(it.cover)}" alt="" loading="lazy" decoding="async"${mediaBg(it.cover)} onerror="this.src='/capa.png'">
         <b>${esc(it.name)}</b><span>${creatorLink(it)} · ${ratingText(it)}</span>${badges(it)}</div>`).join("")}</div>`
         : `<div class="empty">Nada por aqui ainda.</div>`}
       </div></section>`;
@@ -1684,7 +1693,7 @@ function renderCreatorPlans() {
         ${approved.map((it) => `<option value="${it.id}"${sel && sel.id === it.id ? " selected" : ""}>${esc(it.name)}</option>`).join("")}
       </select>
       ${sel ? `<div class="ck-proj">
-        <img src="${esc(thumbSrc(sel))}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
+        <img class="harmonized" src="${esc(thumbSrc(sel))}" alt="" loading="lazy" decoding="async"${mediaBg(thumbSrc(sel))} onerror="this.src='/icon-192.png'">
         <div class="ck-proj-tt"><b>${esc(sel.name)}</b>${boostBadge(sel)}</div>
       </div>` : ""}`
       : `<p class="ck-note">Nenhum projeto aprovado ainda. Cadastre um jogo ou app e aguarde a aprovação para impulsionar.</p>`}
@@ -1705,7 +1714,7 @@ function renderCreatorPlans() {
         <h3>Ainda não publicados</h3>
         ${unpublished.map((it) => `
           <div class="ck-proj ck-proj-row">
-            <img src="${esc(thumbSrc(it))}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
+            <img class="harmonized" src="${esc(thumbSrc(it))}" alt="" loading="lazy" decoding="async"${mediaBg(thumbSrc(it))} onerror="this.src='/icon-192.png'">
             <div class="ck-proj-tt"><b>${esc(it.name)}</b><span class="ck-row-badges">${statusBadge(it)}${boostBadge(it)}</span></div>
           </div>`).join("")}
         <p class="ck-note">Impulsionar libera quando o projeto estiver aprovado e na vitrine.</p>
@@ -1779,7 +1788,7 @@ function approvalBannersHtml() {
   return banners.map((n) => {
     const it = state.myProjects.find((p) => p.id === n.itemId);
     return `<div class="approval-banner" role="status">
-      <img src="${esc(it.cover || "/capa.png")}" alt="" loading="lazy" decoding="async" onerror="this.src='/capa.png'">
+      <img class="harmonized" src="${esc(it.cover || "/capa.png")}" alt="" loading="lazy" decoding="async"${mediaBg(it.cover || "/capa.png")} onerror="this.src='/capa.png'">
       <div class="approval-copy">
         <small>🎉 Projeto aprovado</small>
         <b>${esc(it.name)} já está no início do app!</b>
@@ -2018,7 +2027,7 @@ function renderEnviar() {
     return `<section><div class="wrap">
       <div class="submit-card">
         <div class="submit-cover">
-          <img src="${esc(c.cover || "/capa.png")}" alt="Capa de ${esc(c.name)}" onerror="this.src='/capa.png'">
+          <img class="harmonized" src="${esc(c.cover || "/capa.png")}" alt="Capa de ${esc(c.name)}"${mediaBg(c.cover || "/capa.png")} onerror="this.src='/capa.png'">
           <span class="submit-check" aria-hidden="true">✓</span>
         </div>
         <div class="submit-body">
@@ -2101,6 +2110,7 @@ function renderProjectForm(it) {
       <div class="field"><label class="lb">Descrição</label><textarea class="in" name="desc" maxlength="1200" placeholder="Conte o que é, como joga/usa, o que tem de legal...">${esc(v.desc || "")}</textarea></div>
       </fieldset>
       <fieldset class="form-sec"><legend>2 · Mídia e link</legend>
+      <div class="note" style="margin-bottom:14px">🖼️ O sistema padroniza o enquadramento de capa, imagens e vídeo automaticamente, sem distorcer. Para o nome e o logo aparecerem bem, evite textos colados nas bordas da imagem.</div>
       ${uploadWidgetHtml("form", "cover")}
       ${uploadWidgetHtml("form", "gallery")}
       ${uploadWidgetHtml("form", "video")}
@@ -2263,16 +2273,16 @@ function renderDetail(it) {
   const poster = gal[1] || gal[0];
   const playBtn = `<button type="button" class="media-play" aria-label="Assistir ao vídeo de apresentação"><i>▶</i><span>Vídeo de apresentação</span></button>`;
   const videoSlide = it.videoUpload
-    ? `<div class="media-slide is-video" data-ratio="0.5625" style="--ratio:0.5625"><video src="${esc(it.videoUpload)}" preload="metadata" playsinline></video><img class="media-poster" src="${esc(poster)}" alt="" decoding="async" onerror="this.remove()">${playBtn}</div>`
+    ? `<div class="media-slide is-video" data-ratio="0.5625" style="--ratio:0.5625"><video src="${esc(it.videoUpload)}" preload="metadata" playsinline></video><img class="media-poster harmonized" src="${esc(poster)}" alt="" decoding="async"${mediaBg(poster)} onerror="this.remove()">${playBtn}</div>`
     : it.videoEmbed
       ? (/\.mp4($|\?)/i.test(it.videoEmbed)
-        ? `<div class="media-slide is-video" data-ratio="0.5625" style="--ratio:0.5625"><video src="${esc(it.videoEmbed)}" preload="metadata" playsinline></video><img class="media-poster" src="${esc(poster)}" alt="" decoding="async" onerror="this.remove()">${playBtn}</div>`
-        : `<div class="media-slide is-video" data-ratio="1.7778" style="--ratio:1.7778"><iframe data-lazy-src="${esc(it.videoEmbed)}" title="Vídeo de apresentação de ${esc(it.name)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><img class="media-poster" src="${esc(poster)}" alt="" decoding="async" onerror="this.remove()">${playBtn}</div>`)
+        ? `<div class="media-slide is-video" data-ratio="0.5625" style="--ratio:0.5625"><video src="${esc(it.videoEmbed)}" preload="metadata" playsinline></video><img class="media-poster harmonized" src="${esc(poster)}" alt="" decoding="async"${mediaBg(poster)} onerror="this.remove()">${playBtn}</div>`
+        : `<div class="media-slide is-video" data-ratio="1.7778" style="--ratio:1.7778"><iframe data-lazy-src="${esc(it.videoEmbed)}" title="Vídeo de apresentação de ${esc(it.name)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><img class="media-poster harmonized" src="${esc(poster)}" alt="" decoding="async"${mediaBg(poster)} onerror="this.remove()">${playBtn}</div>`)
       : "";
   const mediaSlides = [
-    `<div class="media-slide" data-ratio="1.9048" style="--ratio:1.9048"><img src="${esc(gal[0])}" alt="Capa de ${esc(it.name)}" decoding="async" fetchpriority="high" data-lightbox="${esc(gal[0])}" onerror="this.src='/capa.png'"></div>`,
+    `<div class="media-slide" data-ratio="1.9048" style="--ratio:1.9048"><img class="harmonized" src="${esc(gal[0])}" alt="Capa de ${esc(it.name)}" decoding="async" fetchpriority="high" data-lightbox="${esc(gal[0])}"${mediaBg(gal[0])} onerror="this.src='/capa.png'"></div>`,
     ...(videoSlide ? [videoSlide] : []),
-    ...gal.slice(1).map((g) => `<div class="media-slide" data-ratio="0.8" style="--ratio:0.8"><img src="${esc(g)}" alt="Imagem de ${esc(it.name)}" loading="lazy" decoding="async" data-lightbox="${esc(g)}" onerror="this.src='/capa.png'"></div>`),
+    ...gal.slice(1).map((g) => `<div class="media-slide" data-ratio="0.8" style="--ratio:0.8"><img class="harmonized" src="${esc(g)}" alt="Imagem de ${esc(it.name)}" loading="lazy" decoding="async" data-lightbox="${esc(g)}"${mediaBg(g)} onerror="this.src='/capa.png'"></div>`),
   ];
   const media = `<div class="media-shell" id="media-shell"><div class="media-carousel${mediaSlides.length === 1 ? " is-single" : ""}" id="media-carousel" aria-label="Imagens e vídeo de ${esc(it.name)}">${mediaSlides.join("")}</div></div>
     ${mediaSlides.length > 1 ? `<div class="media-dots" id="media-dots">${mediaSlides.map((_, i) => `<button type="button" class="${i === 0 ? "on" : ""}" aria-label="Ver mídia ${i + 1} de ${mediaSlides.length}"></button>`).join("")}</div>
@@ -2282,7 +2292,7 @@ function renderDetail(it) {
       <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
     <div class="proj-wrap">
       <div class="proj-head">
-        <img class="proj-icon ${it.icon ? "has-icon" : "is-cover"}" src="${esc(it.icon || thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
+        <img class="proj-icon harmonized ${it.icon ? "has-icon" : "is-cover"}" src="${esc(it.icon || thumbSrc(it))}" alt=""${mediaBg(it.icon || thumbSrc(it))} onerror="this.src='/icon-192.png'">
         <div class="proj-title">
           <h1>${esc(it.name)}</h1>
           <p>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}${it.rating && it.rating.count ? ` · <button type="button" class="link-btn" id="goto-reviews" style="font-weight:800">💬 ver comentários</button>` : ""}</p>
@@ -3741,7 +3751,7 @@ function statsRanking(title, list, format) {
     ${list && list.length ? list.map((r, idx) => `
       <button class="rank-row" data-analyze="${r.id}">
         <span class="rank-pos">${idx + 1}º</span>
-        <img class="${r.cover ? "is-cover" : "has-icon"}" src="${esc(thumbSrc(r))}" alt="" onerror="this.src='/icon-192.png'">
+        <img class="harmonized ${r.cover ? "is-cover" : "has-icon"}" src="${esc(thumbSrc(r))}" alt=""${mediaBg(thumbSrc(r))} onerror="this.src='/icon-192.png'">
         <span class="rank-name"><b>${esc(r.name)}</b><small>${r.type === "app" ? "Aplicativo" : "Jogo"}${r.paused ? " · pausado" : r.status !== "approved" ? " · fora da vitrine" : ""}</small></span>
         <span class="rank-val">${format(r)}</span>
       </button>`).join("")
