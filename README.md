@@ -629,3 +629,8 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   1:5 a 5:1), limitando só largura (88% com espiada) e altura (~68vh),
   sem distorcer, sem cortar e sem espaço vazio; carrossel acompanha o
   slide ativo. Cache app.js?v=51 / SW mundo-app-v51.
+- Cabeçalho/filtros (25/12 noite, v52): logo+título centrados na
+  vertical, subtítulo espaçado abaixo numa linha, menu ⋮ compacto
+  40px sem círculo, respiro leve cabeçalho/busca/abas/chips; sticky
+  fina, claro/escuro. Carrossel/miniaturas/dados intactos.
+  Cache app.js?v=52 / SW mundo-app-v52.

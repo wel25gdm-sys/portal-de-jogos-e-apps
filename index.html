@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=51" as="script">
+<link rel="preload" href="/app.js?v=52" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -49,24 +49,24 @@
   input,select,textarea{font-family:inherit;font-size:16px}
   .wrap{max-width:720px;margin:0 auto;padding:0 12px}
   /* Topo */
-  header.top{background:linear-gradient(180deg,#eaf4ff,#fff);padding:10px 0 8px}
-  .brand{display:flex;align-items:center;gap:2px 10px;min-width:0;flex-wrap:wrap}
+  header.top{background:linear-gradient(180deg,#eaf4ff,#fff);padding:14px 0 12px}
+  .brand{display:flex;align-items:center;gap:8px 12px;min-width:0;flex-wrap:wrap}
   .brand h1{margin:0;line-height:0;flex:none}
   .brand img{width:96px;max-width:34vw;height:auto;display:block;border-radius:12px;box-shadow:0 3px 10px rgba(11,94,215,.3)}
   .brand-text{display:contents}
   .sou-criador{flex:none;margin-left:auto;border:1.5px solid var(--line);background:#fff;color:var(--blue-d);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;white-space:nowrap}
   .sou-criador:active{background:var(--soft)}
   .brand-text b{display:block;flex:1;min-width:0;color:var(--blue-d);font-size:20px;line-height:1.15;letter-spacing:.2px;white-space:nowrap}
-  .brand-text span{display:block;order:4;flex:1 1 100%;color:var(--mut);font-size:12.5px;line-height:1.35;white-space:nowrap}
+  .brand-text span{display:block;order:4;flex:1 1 100%;margin-top:2px;padding-left:2px;color:var(--mut);font-size:12.5px;line-height:1.4;letter-spacing:.1px;white-space:nowrap}
   /* Ao rolar, só esta barra fina fica travada (busca + filtros), sem cobrir os cards */
-  .sticky-tools{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.97);border-bottom:2px solid var(--yellow);padding:6px 0;box-shadow:0 4px 14px rgba(15,23,42,.06)}
-  .search{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:999px;padding:6px 14px}
+  .sticky-tools{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.97);border-bottom:2px solid var(--yellow);padding:9px 0 10px;box-shadow:0 4px 14px rgba(15,23,42,.06)}
+  .search{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:999px;padding:8px 14px}
   .search svg{flex:none}
   .search input{border:0;background:transparent;outline:0;width:100%;font-size:16px;color:var(--ink)}
-  .seg{margin-top:6px;display:flex;background:var(--soft);border-radius:999px;padding:3px}
-  .seg button{flex:1;border:0;background:transparent;padding:5px 4px;border-radius:999px;font-size:14.5px;font-weight:600;color:var(--mut);display:flex;align-items:center;justify-content:center;gap:6px}
+  .seg{margin-top:8px;display:flex;background:var(--soft);border-radius:999px;padding:4px}
+  .seg button{flex:1;border:0;background:transparent;padding:6px 4px;border-radius:999px;font-size:14.5px;font-weight:600;color:var(--mut);display:flex;align-items:center;justify-content:center;gap:6px}
   .seg button.on{background:#fff;color:var(--blue-d);box-shadow:0 2px 8px rgba(15,23,42,.12)}
-  .chips{display:flex;gap:8px;overflow-x:auto;padding:12px 12px 4px;scrollbar-width:none;max-width:720px;margin:0 auto}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:14px 12px 6px;scrollbar-width:none;max-width:720px;margin:0 auto}
   .chips::-webkit-scrollbar{display:none}
   .chips button{flex:none;border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:600;color:var(--ink)}
   .chips button.on{background:var(--blue);border-color:var(--blue);color:#fff}
@@ -398,7 +398,7 @@
 
   /* Menu ⋮ do topo + folhas (compartilhar/instalar/avaliar/regras) */
   .menu-wrap{position:relative;flex:none;margin-left:auto}
-  .dots-btn{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--line);background:#fff;color:var(--blue-d);font-size:24px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0 0 8px}
+  .dots-btn{width:40px;height:40px;border-radius:12px;border:0;background:transparent;color:var(--blue-d);font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0 0 6px}
   .dots-btn:active{background:var(--soft)}
   .dots-badge{position:absolute;top:-3px;right:-3px;background:var(--red);color:#fff;font-size:11px;font-weight:800;border-radius:999px;padding:1px 6px;min-width:20px;text-align:center;border:2px solid #fff}
   /* Menu ⋮ como bottom sheet (gaveta inferior profissional) */
@@ -475,7 +475,9 @@
   html[data-theme="dark"] .in{background:#2a2f39;color:#e8eef7;border-color:#454e5e}
   html[data-theme="dark"] .btn.ghost{background:#2a2f39;color:#cfe5ff}
   html[data-theme="dark"] .btn.gray{background:#333b49;color:#e8eef7}
-  html[data-theme="dark"] .dots-btn,html[data-theme="dark"] .bell-btn{background:#2a2f39;color:#cfe5ff}
+  html[data-theme="dark"] .dots-btn{background:transparent;color:#cfe5ff}
+  html[data-theme="dark"] .dots-btn:active{background:#333b49}
+  html[data-theme="dark"] .bell-btn{background:#2a2f39;color:#cfe5ff}
   html[data-theme="dark"] .empty,html[data-theme="dark"] .meta div,
   html[data-theme="dark"] .kv div,html[data-theme="dark"] .rating-summary{background:#2e333d}
   html[data-theme="dark"] .list .rowcard,html[data-theme="dark"] .hist-item{border-color:#3d4452}
@@ -669,6 +671,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=51"></script>
+<script src="/app.js?v=52"></script>
 </body>
 </html>
