@@ -2,7 +2,7 @@
 // Rede primeiro (vitrine sempre atualizada); cache só como reserva offline.
 // Push: visitante instalado só novidades públicas; criador logado só os próprios projetos (separação no servidor).
 const CACHE = "mundo-app-v70";
-const SHELL = ["/", "/app.js?v=69", "/logo-mundo-app.png?v=4", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg", "/capas/raposa-aventureira.jpg?v=1", "/capas/coroa-de-ouro.jpg?v=1"];
+const SHELL = ["/", "/app.js?v=70", "/logo-mundo-app.png?v=4", "/icon-192.png", "/icon-512.png", "/capa.png", "/favicon.svg", "/capas/raposa-aventureira.jpg?v=1", "/capas/coroa-de-ouro.jpg?v=1"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
