@@ -617,3 +617,10 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   preload metadata, pausa ao deslizar; swipe/snap/bolinhas sincronizados
   e toque amplia. Vitrine aprovada v48 intacta. Cache app.js?v=50 /
   SW mundo-app-v50.
+- Regra final de proporção da mídia (25/12 noite, v51): qualquer
+  proporção do criador fica perfeita — panorâmica, 16:9, 4:3, 1:1,
+  4:5, print 9:16/9:19.5, vertical extrema e vídeo paisagem/quadrado/
+  vertical. Quadro sempre na proporção real detectada (faixa aceita
+  1:5 a 5:1), limitando só largura (88% com espiada) e altura (~68vh),
+  sem distorcer, sem cortar e sem espaço vazio; carrossel acompanha o
+  slide ativo. Cache app.js?v=51 / SW mundo-app-v51.

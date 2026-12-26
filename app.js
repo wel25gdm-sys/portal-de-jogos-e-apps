@@ -2625,7 +2625,10 @@ function bindPortal() {
     const slides = [...mediaCarousel.querySelectorAll(".media-slide")];
     const dots = [...document.querySelectorAll("#media-dots button")];
     let active = 0, raf = 0, resizeTimer = 0;
-    const clampRatio = (r) => Math.min(2.6, Math.max(0.4, r || 1.9048));
+    // Sem corte em nenhuma proporção: panorâmica até 5:1 e vertical
+    // extrema até 1:5 mantêm o quadro na proporção real da mídia;
+    // só largura/altura máximas limitam o tamanho, nunca distorcem.
+    const clampRatio = (r) => Math.min(5, Math.max(0.2, r || 1.9048));
     const ratioOf = (slide) => clampRatio(parseFloat(slide.dataset.ratio));
     const centerLeft = (slide) => slide.offsetLeft - (mediaCarousel.clientWidth - slide.offsetWidth) / 2;
     const layout = (recenter) => {
