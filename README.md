@@ -678,3 +678,15 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   plano, valor). Sem WhatsApp/preço/chave: aviso honesto. Destaque
   nunca ativa automaticamente — só aprovação manual no ADM.
   Cache app.js?v=55 / SW mundo-app-v55.
+- Impulsione checkout (25/12 noite, v58): aba redesenhada como
+  checkout moderno — sem títulos numéricos nem textos corridos; 3
+  cartões limpos Plano (7/30 dias selecionáveis, preço em destaque,
+  sem explicação manual repetida), Projeto (seletor compacto +
+  miniatura paisagem inteira + badge curto de status/plano, sem
+  parágrafo longo do pedido) e Pagamento Pix (total do plano, chave
+  mascarada + Copiar chave Pix real). Banner azul/dourado, anexar
+  comprovante imagem/PDF, frase curta, único botão verde Enviar
+  comprovante no WhatsApp (salva pedido no ADM com ID/e-mail e abre
+  o WhatsApp) e aviso curto de ativação manual mantidos; lógica,
+  segurança e dados intactos. Claro/escuro grafite.
+  Cache app.js?v=58 / SW mundo-app-v58.

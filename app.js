@@ -1326,6 +1326,20 @@ function currentPlanText(it) {
     return `Destaque ${it.plan === "d30" ? "30" : "7"} dias${it.featuredUntil ? " (até " + fmtDate(it.featuredUntil) + ")" : ""}`;
   return "Base (grátis)";
 }
+function boostBadge(it) {
+  // Badge curto de status/plano do projeto escolhido (sem parágrafo longo).
+  if (it.featuredActive && it.sponsored)
+    return `<span class="ck-badge paid">⭐ Patrocinado${it.featuredUntil ? " até " + fmtDate(it.featuredUntil) : ""}</span>`;
+  if (it.featuredRequest && it.featuredRequest.status === "aguardando_confirmacao_pix")
+    return `<span class="ck-badge wait">⏳ ${it.featuredRequest.orderId ? esc(it.featuredRequest.orderId) + " · " : ""}Aguardando aprovação</span>`;
+  if (it.featuredActive && !it.sponsored)
+    return `<span class="ck-badge">⭐ Destaque editorial</span>`;
+  if ((it.plan === "d7" || it.plan === "d30") && it.pixConfirmed)
+    return `<span class="ck-badge wait">Pix confirmado</span>`;
+  if (it.plan === "d7" || it.plan === "d30")
+    return `<span class="ck-badge wait">⏳ Aguardando aprovação</span>`;
+  return `<span class="ck-badge base">Plano Base (grátis)</span>`;
+}
 function renderCreatorPlans() {
   const s = state.data.settings;
   const approved = state.myProjects.filter((i) => i.status === "approved" && !i.paused);
@@ -1333,59 +1347,71 @@ function renderCreatorPlans() {
     state.boostProjectId = approved.length ? approved[0].id : null;
   const sel = approved.find((i) => i.id === state.boostProjectId) || null;
   const plan = state.boostPlan === "d30" ? "d30" : "d7";
-  const planCard = (value, title, desc) => `
+  const planCard = (value, title) => `
     <button type="button" class="boost-plan${plan === value ? " on" : ""}" data-boost-plan="${value}"
       role="radio" aria-checked="${plan === value}">
       <span class="boost-check" aria-hidden="true">${plan === value ? "✓" : ""}</span>
-      <span class="boost-plan-txt"><b>${title}</b><small>${desc}</small></span>
+      <span class="boost-plan-txt"><b>${title}</b><small>Carrossel + selo Patrocinado</small></span>
       <span class="boost-plan-price">${esc(planPrice(value))}</span>
     </button>`;
   const waDigits = String(s.whatsapp || "").replace(/\D/g, "");
-  const pixBox = (s.pixKey || s.pixInstruction)
-    ? `<div class="boost-pix">
-        <div><small>Pagamento do destaque · conferência manual da administração</small>
-        ${s.pixKey ? `<b>${esc(maskPixKey(s.pixKey))}</b>` : `<b>Chave Pix a confirmar com a administração</b>`}
-        ${s.pixInstruction ? `<p style="margin:6px 0 0;line-height:1.5">${esc(s.pixInstruction)}</p>` : ""}</div>
-        ${s.pixKey ? `<button type="button" class="btn small" data-copy-text="${esc(s.pixKey)}">Copiar chave Pix</button>` : ""}
-        ${s.pixInstruction ? `<button type="button" class="btn small ghost" data-copy-text="${esc(s.pixInstruction)}">Copiar instrução</button>` : ""}
-      </div>`
-    : `<div class="note" style="margin-bottom:16px"><b>Pagamento ainda não configurado pela administração.</b> A chave Pix e a instrução de conferência manual aparecem aqui assim que a administração cadastrar em Ajustes. Sem cobrança automática e sem ativar destaque sozinho.</div>`;
+  const pixCard = `<div class="ck-card">
+      <h3>Pagamento Pix</h3>
+      <div class="ck-total"><span>Destaque ${plan === "d30" ? "30" : "7"} dias</span><b>${esc(planPrice(plan))}</b></div>
+      ${s.pixKey ? `<div class="ck-pixkey">
+          <span class="ck-key" aria-label="Chave Pix mascarada">${esc(maskPixKey(s.pixKey))}</span>
+          <button type="button" class="btn small" data-copy-text="${esc(s.pixKey)}">Copiar chave Pix</button>
+        </div>`
+      : `<p class="ck-note">Chave Pix ainda não configurada pela administração.</p>`}
+      ${s.pixInstruction ? `<p class="ck-note">${esc(s.pixInstruction)}</p>` : ""}
+    </div>`;
+  const unpublished = state.myProjects.filter((i) => i.status !== "approved" || i.paused);
   return `<div data-creator-section="planos" class="${state.creatorTab === "planos" ? "" : "hidden"}">
     <div class="boost-banner">
       <span class="boost-badge">Divulgação paga · Pix manual</span>
       <h2>🚀 Impulsione seu projeto</h2>
-      <p>Coloque seu jogo ou app no carrossel de destaques da tela inicial, com selo Patrocinado. Você escolhe o plano, faz o Pix, envia o comprovante aqui e a administração confere manualmente — <b>o destaque nunca ativa automaticamente</b>.</p>
+      <p>Carrossel de destaques da tela inicial, com selo Patrocinado.</p>
     </div>
-    <h2 class="sec">1 · Escolha o plano</h2>
-    <div class="boost-plan-list" role="radiogroup" aria-label="Plano de destaque">
-      ${planCard("d7", "Destaque 7 dias", "Carrossel + selo Patrocinado por 7 dias, após aprovação manual.")}
-      ${planCard("d30", "Destaque 30 dias", "Carrossel + selo Patrocinado por 30 dias, após aprovação manual.")}
+    <div class="ck-card">
+      <h3>Plano</h3>
+      <div class="boost-plan-list" role="radiogroup" aria-label="Plano de destaque">
+        ${planCard("d7", "Destaque 7 dias")}
+        ${planCard("d30", "Destaque 30 dias")}
+      </div>
     </div>
-    <h2 class="sec">2 · Escolha o projeto aprovado</h2>
-    ${approved.length ? `
-    <div class="field"><label class="lb">Projeto que você quer impulsionar</label>
-      <select class="in" id="boost-project" aria-label="Projeto aprovado para impulsionar">
+    <div class="ck-card">
+      <h3>Projeto</h3>
+      ${approved.length ? `
+      <select class="in ck-select" id="boost-project" aria-label="Projeto aprovado para impulsionar">
         ${approved.map((it) => `<option value="${it.id}"${sel && sel.id === it.id ? " selected" : ""}>${esc(it.name)}</option>`).join("")}
-      </select></div>
-    ${sel ? `<div class="info" style="margin-bottom:14px"><span>Plano atual:</span> ${currentPlanText(sel)}<br>${featuredStatusText(sel)}</div>` : ""}
-    <h2 class="sec">3 · Faça o Pix</h2>
-    ${pixBox}
+      </select>
+      ${sel ? `<div class="ck-proj">
+        <img src="${esc(thumbSrc(sel))}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
+        <div class="ck-proj-tt"><b>${esc(sel.name)}</b>${boostBadge(sel)}</div>
+      </div>` : ""}`
+      : `<p class="ck-note">Nenhum projeto aprovado ainda. Cadastre um jogo ou app e aguarde a aprovação para impulsionar.</p>`}
+    </div>
+    ${approved.length ? `
+    ${pixCard}
     <form class="featured-request-form" data-project-id="${sel ? sel.id : ""}">
       <div id="featured-err-${sel ? sel.id : ""}"></div>
       ${sel ? uploadWidgetHtml("proof:" + sel.id, "proof") : ""}
-      <p style="color:var(--mut);font-size:14px;line-height:1.55;margin:14px 0 0">Após fazer o Pix e anexar o comprovante, toque no botão abaixo para enviar a confirmação no WhatsApp da administração.</p>
-      <button type="button" class="btn boost-wa" data-boost-whatsapp style="padding:17px;font-size:16px">Enviar comprovante no WhatsApp</button>
-      ${waDigits ? "" : `<p style="color:var(--mut);font-size:13px;line-height:1.5;margin:10px 0 0">WhatsApp da administração ainda não configurado.</p>`}
-      ${state.boostWaFallback ? `<p style="margin:10px 0 0;text-align:center"><a href="${esc(state.boostWaFallback)}" target="_blank" rel="noopener" style="color:#128c4a;font-weight:700;font-size:13.5px">Abrir WhatsApp com a mensagem pronta</a></p>` : ""}
-      <p style="color:var(--mut);font-size:13px;line-height:1.5;margin:12px 0 0;text-align:center">O destaque é ativado manualmente após a conferência do pagamento.</p>
-    </form>`
-    : `<div class="empty">Você ainda não tem projeto aprovado para impulsionar.<br>Cadastre um jogo ou app, aguarde a aprovação da administração e volte aqui.</div>`}
-    ${state.myProjects.some((i) => i.status !== "approved" || i.paused) ? `
-      <h2 class="sec">Projetos ainda não publicados</h2>
-      ${state.myProjects.filter((i) => i.status !== "approved" || i.paused).map((it) => `
-        <div class="adm-card"><b>${esc(it.name)}</b> ${statusBadge(it)}
-          <div class="info"><span>Plano atual:</span> ${currentPlanText(it)}<br>${featuredStatusText(it)}<br>Impulsionar libera quando o projeto estiver aprovado e na vitrine.</div>
-        </div>`).join("")}` : ""}
+      <p class="ck-phrase">Após fazer o Pix e anexar o comprovante, toque no botão abaixo para enviar a confirmação no WhatsApp da administração.</p>
+      <button type="button" class="btn boost-wa" data-boost-whatsapp>Enviar comprovante no WhatsApp</button>
+      ${waDigits ? "" : `<p class="ck-note ck-center">WhatsApp da administração ainda não configurado.</p>`}
+      ${state.boostWaFallback ? `<p class="ck-center" style="margin:10px 0 0"><a href="${esc(state.boostWaFallback)}" target="_blank" rel="noopener" class="ck-fallback">Abrir WhatsApp com a mensagem pronta</a></p>` : ""}
+      <p class="ck-note ck-center" style="margin-top:12px">O destaque é ativado manualmente após a conferência do pagamento.</p>
+    </form>` : ""}
+    ${unpublished.length ? `
+      <div class="ck-card">
+        <h3>Ainda não publicados</h3>
+        ${unpublished.map((it) => `
+          <div class="ck-proj ck-proj-row">
+            <img src="${esc(thumbSrc(it))}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
+            <div class="ck-proj-tt"><b>${esc(it.name)}</b><span class="ck-row-badges">${statusBadge(it)}${boostBadge(it)}</span></div>
+          </div>`).join("")}
+        <p class="ck-note">Impulsionar libera quando o projeto estiver aprovado e na vitrine.</p>
+      </div>` : ""}
   </div>`;
 }
 function renderCreatorPerformance() {

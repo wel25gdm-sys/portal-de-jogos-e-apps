@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=57" as="script">
+<link rel="preload" href="/app.js?v=58" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -597,6 +597,40 @@
   html[data-theme="dark"] .boost-banner{background:linear-gradient(135deg,#173a63 0%,#14507e 62%,#6b5410 145%);box-shadow:0 14px 34px rgba(0,0,0,.4)}
   html[data-theme="dark"] .boost-pix{background:#3d3418;border-color:#6b5a1e}
   html[data-theme="dark"] .boost-pix small{color:#ffe9a8}
+  /* Impulsione checkout (25/12 noite): cartões limpos Plano/Projeto/Pix */
+  .ck-card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:14px;box-shadow:0 2px 10px rgba(10,37,64,.05)}
+  .ck-card h3{margin:0 0 14px;font-size:16px;letter-spacing:.1px}
+  .ck-card .boost-plan-list{margin-bottom:0}
+  .boost-plan-price{font-size:18px;font-weight:900}
+  .ck-select{padding:12px 14px;border-radius:14px;font-weight:600}
+  .ck-proj{display:flex;align-items:center;gap:12px;margin-top:14px;min-width:0}
+  .ck-proj img{flex:none;width:104px;height:auto;aspect-ratio:1200/630;object-fit:cover;object-position:center;border-radius:12px;display:block;background:transparent}
+  .ck-proj-tt{flex:1;min-width:0}
+  .ck-proj-tt b{display:block;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px}
+  .ck-badge{display:inline-block;font-size:12px;font-weight:800;border-radius:999px;padding:4px 10px;background:#dbeafe;color:var(--blue-d);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+  .ck-badge.paid{background:#fef3c7;color:#92400e}
+  .ck-badge.wait{background:#ffedd5;color:#9a3412}
+  .ck-badge.base{background:var(--soft);color:var(--mut)}
+  .ck-row-badges{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .ck-proj-row{margin-top:0;padding:10px 0}
+  .ck-proj-row+.ck-proj-row{border-top:1px solid var(--line)}
+  .ck-proj-row img{width:88px}
+  .ck-total{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px dashed var(--line)}
+  .ck-total span{color:var(--mut);font-size:14.5px;font-weight:600}
+  .ck-total b{font-size:20px;font-weight:900;color:var(--blue-d);white-space:nowrap}
+  .ck-pixkey{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .ck-key{flex:1;min-width:150px;background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:16px;font-weight:800;letter-spacing:.4px;word-break:break-all}
+  .ck-note{color:var(--mut);font-size:13.5px;line-height:1.5;margin:12px 0 0}
+  .ck-phrase{color:var(--mut);font-size:14px;line-height:1.55;margin:14px 0 0}
+  .ck-center{text-align:center}
+  .ck-fallback{color:#128c4a;font-weight:700;font-size:13.5px}
+  .boost-wa{padding:17px;font-size:16px}
+  html[data-theme="dark"] .ck-card{background:#2a2f38;box-shadow:none}
+  html[data-theme="dark"] .ck-badge{background:#2c3a52;color:#bcd7ff}
+  html[data-theme="dark"] .ck-badge.paid{background:#4a3a10;color:#ffe28a}
+  html[data-theme="dark"] .ck-badge.wait{background:#4a2c14;color:#ffcf9e}
+  html[data-theme="dark"] .ck-key{background:#23272f}
+  @media(max-width:360px){.ck-proj img{width:92px}.ck-proj-row img{width:80px}.ck-card{padding:16px}}
   /* Cabeçalho de navegação do formulário do criador */
   .form-nav{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 16px}
   .form-nav .btn{padding:11px 14px;font-size:14px}
@@ -688,6 +722,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=57"></script>
+<script src="/app.js?v=58"></script>
 </body>
 </html>
