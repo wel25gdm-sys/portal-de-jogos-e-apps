@@ -4,6 +4,15 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- Enquadramento padronizado das listas (v66): todas as miniaturas da
+  Vitrine (Recomendados, Novos na Loja, busca/categoria/Explorar e demais
+  listas) no mesmo quadro compacto 1200/630 com object-fit:cover e
+  object-position:top (rostos/topos preservados), capa com prioridade na
+  lista e ícone quadrado só na ficha — nenhuma linha gigante/estourada.
+  Barra fixa de busca/filtros opaca, sem resquício fantasma do conteúdo
+  por baixo ao rolar. Ficha com ícone quadrado/arredondado preenchido e
+  carrossel de mídia horizontal de bordas limpas, sem sombra vazando.
+  Cache app.js?v=66.
 - Capas sem sobra lateral (v65): normalização automática no cadastro
   (criador e ADM) — qualquer formato vira capa 1200x630 preenchendo o
   quadro: perto da proporção, corte mínimo; quadrada/vertical/print, arte

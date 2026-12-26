@@ -1047,13 +1047,15 @@ function rowCard(it) {
 // Linha estilo loja (Vitrine/busca/categoria/Novos): miniatura paisagem
 // 1200/630, mesma proporção da capa, sem padding/moldura e sem cortar
 // nada das capas atuais; nome, descrição curta e selo discreto.
-// Ícone 1:1 próprio tem prioridade e vira quadro quadrado sem borda.
+// Todas as miniaturas da lista têm o mesmo quadro paisagem compacto
+// (1200/630, object-cover + object-top no CSS): a capa manda na lista e
+// o ícone quadrado fica só na ficha, para nenhuma linha estourar.
 function storeRow(it) {
   const desc = String(it.desc || "").replace(/\s+/g, " ").trim();
   const seal = it.sponsored && it.featuredActive ? "⭐ Patrocinado"
     : it.featuredActive ? "⭐ Destaque" : priceLabel(it);
-  const hasIcon = !!(it && it.icon);
-  const src = hasIcon ? it.icon : thumbSrc(it);
+  const hasIcon = !(it && it.cover) && !!(it && it.icon);
+  const src = thumbSrc(it);
   return `<div class="store-row" data-open="${it.id}" role="button" aria-label="Abrir ${esc(it.name)}">
     <img class="store-ic ${hasIcon ? "has-icon" : "is-cover"}" src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
     <div class="store-tt"><b>${esc(it.name)}</b>
@@ -3092,14 +3094,14 @@ function bindPortal() {
       });
       mediaCarousel.style.paddingLeft = Math.max(0, (cw - slides[0].offsetWidth) / 2) + "px";
       mediaCarousel.style.paddingRight = Math.max(0, (cw - slides[slides.length - 1].offsetWidth) / 2) + "px";
-      if (shell) shell.style.height = slides[active].offsetHeight + "px";
+      if (shell) shell.style.height = (slides[active].offsetHeight + 14) + "px";
       if (recenter) mediaCarousel.scrollLeft = centerLeft(slides[active]);
     };
     const setActive = (idx) => {
       if (idx === active) return;
       active = idx;
       dots.forEach((d, i) => d.classList.toggle("on", i === active));
-      if (shell) shell.style.height = slides[active].offsetHeight + "px";
+      if (shell) shell.style.height = (slides[active].offsetHeight + 14) + "px";
       slides.forEach((slide, i) => {
         if (i !== active) slide.querySelectorAll("video").forEach((v) => { if (!v.paused) v.pause(); });
       });
