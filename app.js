@@ -3099,11 +3099,11 @@ async function bootPortal() {
 }
 
 /* ================= ADM PORTAL ================= */
-const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: null, images: null, ratingsFor: null, analyzing: null, profileFormOpen: false,
+const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: null, images: null, ratingsFor: null, analyzing: null, manageFor: null, profileFormOpen: false,
   statsPeriod: "30", statsGranularity: "day", statsData: null, statsLoading: false, statsError: "", statsBucket: null };
 const ADM_TABS = [
   ["inicio", "Início"], ["estatisticas", "Estatísticas"], ["pendente", "Pendente"], ["correcao", "Em correção"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
-  ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"],
+  ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"], ["pedidos-pix", "Pedidos Pix"],
   ["reportes", "Reportes"], ["comentarios", "Comentários"], ["avaliacoes-app", "Avaliações do app"], ["comunicados", "Comunicados"], ["desenvolvedores", "Desenvolvedores"], ["ajustes", "Ajustes"],
 ];
 function admFilter(items) {
@@ -3141,45 +3141,91 @@ function pixProofHtml(it) {
     : `<a href="${esc(it.pixProofImage)}" target="_blank" rel="noopener"><img src="${esc(it.pixProofImage)}" alt="Comprovante do Pix" style="display:block;max-width:220px;width:100%;border-radius:12px;margin-top:8px;border:1px solid var(--line)"></a>`);
   return parts.length ? parts.join("<br>") : "—";
 }
+function admManageDrawer(it) {
+  return `<div class="adm-drawer">
+    ${it.plan !== "base" && !it.pixConfirmed ? `<button class="btn small ghost" data-act="confirmPix" data-id="${it.id}">Confirmar Pix recebido</button>` : ""}
+    ${it.status === "approved" && !it.paused ? `<button class="btn small gray" data-act="pause" data-id="${it.id}">Pausar link quebrado</button>` : ""}
+    ${it.paused && it.status === "approved" ? `<button class="btn small" data-act="unpause" data-id="${it.id}">Reativar</button>` : ""}
+    ${it.status === "approved" ? `
+      <button class="btn small ghost" data-act="feature7" data-id="${it.id}">Destaque 7 dias</button>
+      <button class="btn small ghost" data-act="feature30" data-id="${it.id}">Destaque 30 dias</button>
+      <button class="btn small ghost" data-act="featureEditorial" data-id="${it.id}">Destaque editorial</button>
+      ${it.featuredActive ? `<button class="btn small gray" data-act="unfeature" data-id="${it.id}">Tirar destaque</button>` : ""}
+      <button class="btn small ${it.tested ? "" : "gray"}" data-act="tested" data-id="${it.id}" data-v="${it.tested ? "0" : "1"}">${it.tested ? "Testado pelo MUNDO APP ✓" : "Marcar Testado pelo MUNDO APP"}</button>` : ""}
+    <button class="btn small ghost" data-ratings="${it.id}">Avaliações (${it.rating ? it.rating.count : 0})</button>
+    <button class="btn small danger" data-act="delete" data-id="${it.id}">Excluir</button>
+  </div>`;
+}
 function admCard(it) {
-  const planTxt = it.plan === "d7" ? "Destaque 7 dias" : it.plan === "d30" ? "Destaque 30 dias" : "Base";
+  const pixPendente = it.featuredRequest && it.featuredRequest.status === "aguardando_confirmacao_pix";
   return `<div class="adm-card">
     <div class="rowcard">
       ${thumbImg(it)}
       <div class="tt"><b>${esc(it.name)}</b><span>${esc(it.creator)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
       ${statusBadge(it)}
     </div>
-    <div class="info">
-      <span>Plano:</span> ${planTxt}${it.plan !== "base" ? (it.pixConfirmed ? " · Pix confirmado ✓" : " · <b>Pix ainda não confirmado</b>") : ""}
-      ${it.featuredActive ? `<br><span>Destaque:</span> ${it.sponsored ? "Patrocinado até " + fmtDate(it.featuredUntil) : "Editorial (sem prazo)"}` : ""}
-      <br><span>Link:</span> <a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.link)}</a>
-      ${it.desc ? `<br><span>Descrição:</span> ${esc(it.desc)}` : ""}
-      ${it.ownerName ? `<br><span>Desenvolvedor dono:</span> ${esc(it.ownerName)}${it.ownerEmail ? " · " + esc(it.ownerEmail) : ""}` : ""}
-      ${it.contact ? `<br><span>Contato do criador:</span> ${esc(it.contact)}` : ""}
-      ${it.featuredRequest && it.featuredRequest.status === "aguardando_confirmacao_pix" ? `<br><span>Pedido de destaque${it.featuredRequest.orderId ? " " + esc(it.featuredRequest.orderId) : ""}:</span> <b>Aguardando aprovação manual</b> · Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias · ${it.featuredRequest.price ? "R$ " + esc(it.featuredRequest.price) : "valor a combinar"}${it.featuredRequest.email ? " · " + esc(it.featuredRequest.email) : ""}` : ""}
-      ${(it.pixProof || it.pixProofImage) ? `<br><span>Comprovante Pix (só você vê):</span> ${pixProofHtml(it)}` : ""}
-      <br><span>Versão:</span> ${esc(it.version || "1.0.0")} · <span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0}
-      <br><span>Enviado em:</span> ${fmtDate(it.createdAt)}
+    <div class="adm-meta">
+      ${it.ownerName ? `<span>👤 ${esc(it.ownerName)}</span>` : ""}
+      <span>v${esc(it.version || "1.0.0")}</span>
+      <span>👁 ${it.stats ? it.stats.views : 0}</span>
+      <span>🖱 ${it.stats ? it.stats.clicks : 0}</span>
+      <span>${fmtDate(it.createdAt)}</span>
+      ${it.featuredActive ? `<span class="ck-badge paid">⭐ ${it.sponsored ? "Patrocinado até " + fmtDate(it.featuredUntil) : "Destaque editorial"}</span>` : ""}
+      ${pixPendente ? `<span class="ck-badge wait">⏳ Pedido Pix ${esc(it.featuredRequest.orderId || "")} aguardando</span>` : ""}
     </div>
     ${it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
       ? `<div class="decision-box ${it.status === "rejected" ? "rejected" : ""}"><b>${it.status === "rejected" ? "Motivo da recusa" : "Alterações solicitadas"}:</b> ${esc(it.decision.reason)}</div>` : ""}
     <div class="adm-btns">
       <button class="btn small" data-analyze="${it.id}">🔎 Analisar projeto</button>
-      ${it.plan !== "base" && !it.pixConfirmed ? `<button class="btn small ghost" data-act="confirmPix" data-id="${it.id}">Confirmar Pix recebido</button>` : ""}
-      ${it.status === "approved" && !it.paused ? `<button class="btn small gray" data-act="pause" data-id="${it.id}">Pausar link quebrado</button>` : ""}
-      ${it.paused && it.status === "approved" ? `<button class="btn small" data-act="unpause" data-id="${it.id}">Reativar</button>` : ""}
-      ${it.status === "approved" ? `
-        <button class="btn small ghost" data-act="feature7" data-id="${it.id}">Destaque 7 dias</button>
-        <button class="btn small ghost" data-act="feature30" data-id="${it.id}">Destaque 30 dias</button>
-        <button class="btn small ghost" data-act="featureEditorial" data-id="${it.id}">Destaque editorial</button>
-        ${it.featuredActive ? `<button class="btn small gray" data-act="unfeature" data-id="${it.id}">Tirar destaque</button>` : ""}
-        <button class="btn small ${it.tested ? "" : "gray"}" data-act="tested" data-id="${it.id}" data-v="${it.tested ? "0" : "1"}">${it.tested ? "Testado pelo MUNDO APP ✓" : "Marcar Testado pelo MUNDO APP"}</button>` : ""}
-      <button class="btn small" data-edit-adm="${it.id}">Editar projeto</button>
-      <button class="btn small ghost" data-ratings="${it.id}">Avaliações (${it.rating ? it.rating.count : 0})</button>
-      <button class="btn small gray" data-act="price" data-id="${it.id}">Preço: ${esc(priceLabel(it))}</button>
-      <button class="btn small danger" data-act="delete" data-id="${it.id}">Excluir</button>
+      <button class="btn small ghost" data-edit-adm="${it.id}">Editar projeto</button>
+      <button class="btn small gray" data-manage="${it.id}" aria-expanded="${adm.manageFor === it.id}">${adm.manageFor === it.id ? "Fechar ▴" : "Gerenciar ▾"}</button>
     </div>
+    ${adm.manageFor === it.id ? admManageDrawer(it) : ""}
     ${adm.ratingsFor === it.id ? ratingsPanel(it) : ""}
+  </div>`;
+}
+function pixOrderStatus(it) {
+  const r = it.featuredRequest;
+  if (r && r.status === "aguardando_confirmacao_pix") return ["⏳ Pendente", "pending"];
+  if (r && r.status === "recusado") return ["✕ Recusado", "rejected"];
+  if (it.sponsored && it.featuredActive) return ["⭐ Ativo", "approved"];
+  if (it.sponsored || (r && r.status === "ativo")) return ["Expirado", "paused"];
+  return ["—", "paused"];
+}
+function pixOrders(items) {
+  return items.filter((i) => i.featuredRequest || i.sponsored)
+    .slice().sort((a, b) => {
+      const rank = (x) => x.featuredRequest && x.featuredRequest.status === "aguardando_confirmacao_pix" ? 0
+        : x.sponsored && x.featuredActive ? 1 : 2;
+      return rank(a) - rank(b) ||
+        String((b.featuredRequest || {}).requestedAt || b.createdAt || "").localeCompare(String((a.featuredRequest || {}).requestedAt || a.createdAt || ""));
+    });
+}
+function pixOrderCard(it) {
+  const r = it.featuredRequest || {};
+  const [label, cls] = pixOrderStatus(it);
+  const pendente = r.status === "aguardando_confirmacao_pix";
+  const proof = r.pixProofImage || it.pixProofImage || "";
+  const proofHtml = proof
+    ? `<a class="btn small ghost" href="${esc(proof)}" target="_blank" rel="noopener" style="text-decoration:none">🧾 Ver comprovante</a>`
+    : `<span class="ck-badge base">Sem comprovante anexado</span>`;
+  return `<div class="adm-card pix-order">
+    <div class="rowcard">
+      ${thumbImg(it)}
+      <div class="tt"><b>${esc(it.name)}</b><span>${esc(r.orderId || "Pedido antigo")} · Destaque ${(r.plan || it.plan) === "d30" ? "30" : "7"} dias · ${r.price ? "R$ " + esc(r.price) : "valor a combinar"}</span>
+      <span>${esc(it.ownerName || it.creator)}${r.email || it.ownerEmail ? " · " + esc(r.email || it.ownerEmail) : ""}</span></div>
+      <span class="status ${cls}">${label}</span>
+    </div>
+    <div class="adm-meta">
+      <span>Pedido em ${fmtDateTime(r.requestedAt || it.createdAt)}</span>
+      ${it.sponsored && it.featuredUntil ? `<span>Validade: ${fmtDate(it.featuredActivatedAt || r.activatedAt)} → ${fmtDate(it.featuredUntil)}</span>` : ""}
+      ${r.status === "recusado" && r.rejectReason ? `<span>Motivo: ${esc(r.rejectReason)}</span>` : ""}
+    </div>
+    <div class="adm-btns">
+      ${proofHtml}
+      ${pendente ? `<button class="btn small ok" data-pix-approve="${it.id}">✓ Aprovar e Ativar</button>
+      <button class="btn small danger" data-pix-reject="${it.id}">✕ Recusar</button>` : ""}
+    </div>
   </div>`;
 }
 function admReviewCard(r, showProject) {
@@ -3545,6 +3591,7 @@ function renderAdm() {
   const reps = d.reports.filter((r) => r.status === "aberto").length;
   const den = ((d.stats && d.stats.denunciasComentarios) || 0) + ((d.stats && d.stats.avaliacoesPendentes) || 0);
   const appPend = (d.stats && d.stats.avaliacoesAppPendentes) || 0;
+  const pixPend = d.items.filter((i) => i.featuredRequest && i.featuredRequest.status === "aguardando_confirmacao_pix").length;
   let main = "";
   if (adm.analyzing) {
     const it = d.items.find((i) => i.id === adm.analyzing);
@@ -3556,6 +3603,12 @@ function renderAdm() {
     main = admDashboard();
   } else if (adm.tab === "estatisticas") {
     main = admStatistics();
+  } else if (adm.tab === "pedidos-pix") {
+    const orders = pixOrders(d.items);
+    main = `<div class="adm-card"><b>Pedidos Pix 💳</b>
+      <div class="info">Destaque pago só ativa quando você tocar em <b>Aprovar e Ativar</b> depois de conferir o Pix. A validade de 7/30 dias começa na aprovação.</div></div>`
+      + (orders.length ? orders.map(pixOrderCard).join("")
+        : `<div class="empty">Nenhum pedido de destaque pago ainda. Quando um criador enviar pelo Impulsione, aparece aqui.</div>`);
   } else if (adm.tab === "reportes") {
     main = d.reports.length ? d.reports.slice().reverse().map((r) => `
       <div class="adm-card"><b>${esc(r.itemName)}</b> <span class="status ${r.status === "aberto" ? "pending" : "approved"}">${r.status}</span>
@@ -3708,7 +3761,7 @@ function renderAdm() {
     </div>
   </div></div>
   <div class="tabs">${ADM_TABS.map(([k, label]) =>
-    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}${k === "avaliacoes-app" && appPend ? `<span class="n">${appPend}</span>` : ""}</button>`).join("")}</div>
+    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}${k === "avaliacoes-app" && appPend ? `<span class="n">${appPend}</span>` : ""}${k === "pedidos-pix" && pixPend ? `<span class="n">${pixPend}</span>` : ""}</button>`).join("")}</div>
   <main><section><div class="wrap">${main}</div></section></main>`;
 
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; adm.analyzing = null; renderAdm(); if (adm.tab === "estatisticas") loadAdmStats(); });
@@ -3791,6 +3844,22 @@ function renderAdm() {
       window.scrollTo(0, 0);
     }
   };
+  document.querySelectorAll("[data-manage]").forEach((b) => b.onclick = () => {
+    adm.manageFor = adm.manageFor === b.dataset.manage ? null : b.dataset.manage;
+    renderAdm();
+  });
+  document.querySelectorAll("[data-pix-approve]").forEach((b) => b.onclick = async () => {
+    const it = adm.data.items.find((i) => i.id === b.dataset.pixApprove);
+    const dias = it && it.featuredRequest && it.featuredRequest.plan === "d30" ? 30 : 7;
+    if (!confirm(`Aprovar o Pix e ativar o destaque de "${it ? it.name : ""}" por ${dias} dias a partir de agora?`)) return;
+    await admAction(b.dataset.pixApprove, "approvePixOrder", {}, "Destaque ativado! ⭐ Já está no carrossel.");
+  });
+  document.querySelectorAll("[data-pix-reject]").forEach((b) => b.onclick = async () => {
+    const it = adm.data.items.find((i) => i.id === b.dataset.pixReject);
+    const reason = prompt(`Recusar o pedido de destaque de "${it ? it.name : ""}"? O destaque não ativa.\n\nMotivo (opcional, o criador recebe):`, "");
+    if (reason === null) return;
+    await admAction(b.dataset.pixReject, "rejectPixOrder", { reason: reason.trim() }, "Pedido recusado. O criador foi avisado.");
+  });
   document.querySelectorAll("[data-ratings]").forEach((b) => b.onclick = () => {
     adm.ratingsFor = adm.ratingsFor === b.dataset.ratings ? null : b.dataset.ratings;
     renderAdm();

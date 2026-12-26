@@ -2943,6 +2943,29 @@ const server = http.createServer(async (req, res) => {
             it.publishedVersion = it.version || "1.0.0";
           }
         }
+        else if (action === "approvePixOrder") {
+          const reqOrder = it.featuredRequest;
+          if (!reqOrder || reqOrder.status !== "aguardando_confirmacao_pix")
+            return sendJson(res, 400, { error: "Este pedido de destaque não está aguardando aprovação." });
+          if (it.status !== "approved" || it.paused)
+            return sendJson(res, 400, { error: "Só projeto aprovado e publicado pode ativar destaque pago." });
+          const dias = reqOrder.plan === "d30" ? 30 : 7;
+          it.plan = reqOrder.plan === "d30" ? "d30" : "d7";
+          it.pixConfirmed = true; it.sponsored = true; it.featured = false;
+          it.featuredActivatedAt = now.toISOString();
+          it.featuredUntil = new Date(Date.now() + dias * 86400000).toISOString();
+          it.featuredRequest = { ...reqOrder, status: "ativo",
+            confirmedAt: now.toISOString(), activatedAt: it.featuredActivatedAt,
+            expiresAt: it.featuredUntil };
+        }
+        else if (action === "rejectPixOrder") {
+          const reqOrder = it.featuredRequest;
+          if (!reqOrder || reqOrder.status !== "aguardando_confirmacao_pix")
+            return sendJson(res, 400, { error: "Este pedido de destaque não está aguardando aprovação." });
+          it.plan = "base"; it.pixConfirmed = false; it.sponsored = false; it.featuredUntil = null;
+          it.featuredRequest = { ...reqOrder, status: "recusado",
+            rejectReason: reason, rejectedAt: now.toISOString() };
+        }
         else if (action === "confirmPix") {
           it.pixConfirmed = true;
           if (it.status === "approved" && !it.paused && it.plan !== "base") {
@@ -3043,6 +3066,8 @@ const server = http.createServer(async (req, res) => {
           unfeature: ["destaque", "Destaque removido pelo Daniel.", null, null],
           edit: ["editado", "Projeto editado pelo Daniel (administrador).", null, null],
           confirmPix: ["pix", "Pix confirmado pelo Daniel.", "Pix confirmado ✓", `O Daniel confirmou o Pix do destaque de "${it.name}".`],
+          approvePixOrder: ["destaque", "Pedido Pix aprovado e destaque ativado pelo Daniel.", "Destaque ativado! ⭐", `Seu pedido de destaque de "${it.name}" foi aprovado e já está ativo no carrossel.`],
+          rejectPixOrder: ["destaque_recusado", "Pedido de destaque recusado pelo Daniel.", "Pedido de destaque recusado", `Seu pedido de destaque de "${it.name}" foi recusado pela administração.`],
         };
         const ev = EVENTOS[action];
         // Aprovar de novo quem já está aprovado/publicado não gera outro
@@ -3050,9 +3075,11 @@ const server = http.createServer(async (req, res) => {
         const jaAprovadoPublicado = current.status === "approved" && !current.paused;
         if (ev) {
           const decisionReason = ["approve", "reject", "requestChanges"].includes(action) ? reason : "";
-          addHistory(it, ev[0], ev[1], "administrador", decisionReason || undefined);
+          const evLabel = action === "rejectPixOrder" && reason ? ev[1] + ` Motivo: ${reason}` : ev[1];
+          const evText = action === "rejectPixOrder" && reason ? ev[3] + ` Motivo: ${reason}` : ev[3];
+          addHistory(it, ev[0], evLabel, "administrador", decisionReason || undefined);
           if (ev[2] && !(action === "approve" && jaAprovadoPublicado))
-            notifyOwner(it, ev[0], ev[2], ev[3], action === "approve" ? { force: true } : null);
+            notifyOwner(it, ev[0], ev[2], evText, action === "approve" ? { force: true } : null);
         }
         if (featuredActive(it, now) && !wasFeatured) it.featuredActivatedAt = now.toISOString();
         const idx = data.items.findIndex((i) => i.id === it.id);

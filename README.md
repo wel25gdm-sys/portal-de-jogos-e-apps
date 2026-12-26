@@ -14,7 +14,9 @@ Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
   pronta (projeto, plano, valor, ID, e-mail e aviso do comprovante).
   Aviso curto de ativação manual após a conferência. Sem campos manuais
   de link/ID ou contato; Pix mascarada com copiar real. Cache
-  app.js?v=57 / service worker mundo-app-v57.
+  app.js?v=59 / service worker mundo-app-v59.
+- 2026-12-25 (noite): ADM reorganizado — aba Pedidos Pix (aprovar/recusar com
+  validade automática), cards enxutos com gaveta Gerenciar, sem Preço: Grátis.
 
 - Rota inicial da Área do criador: login, cadastro, recuperação, menu
   Sou criador e aba Enviar (já logado) abrem sempre Meus Projetos (dados
