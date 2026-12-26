@@ -4,6 +4,14 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- SitePro AI cadastrado (26/12/2026): app do Daniel
+  (https://sitepro-ai.lovable.app), tipo App, Utilidades, plano Base,
+  aprovado, sem destaque, baixável/instalável Sim com o próprio link e
+  vinculado à conta de criador dele pelo mesmo mecanismo dos seeds.
+  Capa 1200x630 composta da 1ª arte que ele mandou (painel verde/preto
+  + arte inteira em altura total, sem sobra lateral), ícone quadrado do
+  logo S e as outras duas artes de divulgação na galeria da ficha
+  /projeto/sitepro-ai.
 - Manu Bomb — Palavra Quente cadastrado (26/12/2026): jogo do Daniel
   para a filha no Lovable
   (https://manu-bomb-palavra-quente.lovable.app), tipo Jogo, Infantil,
