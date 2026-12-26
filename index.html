@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="🎮📱 Descubra jogos grátis e apps úteis direto no celular! Vitrine rápida, lançamentos e destaques em um só lugar. ✨🚀">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=70" as="script">
+<link rel="preload" href="/app.js?v=71" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -185,7 +185,8 @@
   .proj-title{flex:1;min-width:0}
   .proj-title h1{margin:0;font-size:clamp(24px,6vw,36px);line-height:1.15;word-break:break-word}
   .proj-title p{margin:6px 0 0;color:var(--mut);font-size:15px;line-height:1.45}
-  .proj-actions{margin:20px 0 4px}
+  .proj-actions{margin:20px 0 4px;flex-wrap:nowrap}
+  .proj-actions .btn{min-width:0;white-space:nowrap}
   .proj-actions .btn:first-child{flex:2;background:linear-gradient(135deg,var(--blue),var(--sky));box-shadow:0 8px 20px rgba(11,94,215,.35)}
   /* Baixável (26/12/2026): Jogar/Abrir + Baixar + Compartilhar numa
      linha só, compactos e harmônicos até 320px, sem estourar. */
@@ -782,6 +783,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=70"></script>
+<script src="/app.js?v=71"></script>
 </body>
 </html>

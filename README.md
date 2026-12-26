@@ -812,3 +812,12 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   Não oculta) e a migração nunca desfaz escolha futura. Projeto
   enviado antes da pergunta existir (sem escolha registrada) entra
   Sim ao ser aprovado. Cache app.js?v=70 / SW mundo-app-v70.
+- Jogo sem baixar/instalar (26/12, v71): Baixar/Instalar é só de
+  aplicativo. Ficha de jogo só Jogar agora + Compartilhar (mesmo
+  com Sim gravado ou linkType apk); pergunta baixável só aparece
+  para App no envio/edição do criador e no ADM (trocar App→Jogo
+  remove, Jogo→App volta a perguntar); servidor força
+  downloadable=false e limpa o link em jogo no envio, nas edições,
+  na aprovação, na migração e na carga do banco/backup. Catálogo
+  público: jogos downloadable=false; apps (BarberMaster Pro,
+  SitePro AI) intactos. Cache app.js?v=71 / SW mundo-app-v71.

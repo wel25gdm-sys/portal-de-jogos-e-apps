@@ -247,8 +247,9 @@ document.addEventListener("click", (e) => {
   input.focus();
 });
 function actionLabel(it) {
-  if (it.linkType === "apk") return "Baixar";
-  return it.type === "app" ? "Abrir" : "Jogar";
+  // Jogo é sempre "Jogar agora" (26/12): sem baixar/instalar.
+  if (it.type !== "app") return "Jogar";
+  return it.linkType === "apk" ? "Baixar" : "Abrir";
 }
 function priceLabel(it) {
   if (it.priceType !== "pago") return "Grátis";
@@ -277,10 +278,11 @@ function openExternal(it) {
   if (ok) window.open(it.link, "_blank", "noopener");
   return ok;
 }
-// Baixável/instalável (26/12/2026): botão Baixar/Instalar só na ficha, nunca na
-// Vitrine/listas, e só quando o criador marcou Sim com link configurado.
+// Baixável/instalável (26/12/2026): botão Baixar/Instalar só na ficha de
+// APP, nunca na Vitrine/listas e nunca em jogo (jogo só Jogar agora +
+// Compartilhar), e só quando o criador marcou Sim com link configurado.
 function hasDownload(it) {
-  return !!(it && it.downloadable && /^https:\/\/[^\s]+\.[^\s]+/i.test(it.downloadLink || ""));
+  return !!(it && it.type === "app" && it.downloadable && /^https:\/\/[^\s]+\.[^\s]+/i.test(it.downloadLink || ""));
 }
 function openDownload(it) {
   const ok = confirm(`Você vai sair do MUNDO APP para baixar "${it.name}" em outro endereço. Continuar?`);
@@ -2155,14 +2157,16 @@ function renderProjectForm(it) {
       <div class="note" style="margin-bottom:16px">⚠️ O botão <b>Jogar/Baixar</b> abre esse endereço <b>fora do MUNDO APP</b> (link externo), e o visitante é avisado antes de sair. Confira se o link abre o seu jogo/app de verdade.</div>
       <div class="field"><label class="lb">Tipo de link</label>
         <select class="in" name="linkType"><option value="web"${sel("web", v.linkType)}>Web (abre no navegador)</option><option value="apk"${sel("apk", v.linkType)}>APK (baixar Android)</option><option value="externo"${sel("externo", v.linkType)}>Externo (loja/site)</option></select></div>
-      <div class="field"><label class="lb">Este projeto é baixável ou instalável no celular?</label>
-        <div class="seg" style="margin:0" role="radiogroup" aria-label="Projeto baixável ou instalável">
-          <button type="button" data-downloadable="nao" class="${v.downloadable ? "" : "on"}" aria-checked="${v.downloadable ? "false" : "true"}">Não</button>
-          <button type="button" data-downloadable="sim" class="${v.downloadable ? "on" : ""}" aria-checked="${v.downloadable ? "true" : "false"}">Sim</button>
+      <div id="downloadable-block"${type === "app" ? "" : " hidden"}>
+      <div class="field"><label class="lb">Este aplicativo é baixável ou instalável no celular?</label>
+        <div class="seg" style="margin:0" role="radiogroup" aria-label="Aplicativo baixável ou instalável">
+          <button type="button" data-downloadable="nao" class="${type === "app" && v.downloadable ? "" : "on"}" aria-checked="${type === "app" && v.downloadable ? "false" : "true"}">Não</button>
+          <button type="button" data-downloadable="sim" class="${type === "app" && v.downloadable ? "on" : ""}" aria-checked="${type === "app" && v.downloadable ? "true" : "false"}">Sim</button>
         </div>
-        <small style="display:block;margin-top:6px;color:var(--mut)">Se for Sim, o botão <b>Baixar/Instalar</b> aparece só dentro da ficha do projeto — nunca na Vitrine.</small></div>
-      <div class="field" id="download-link-field"${v.downloadable ? "" : " hidden"}><label class="lb">Link de download <small>(opcional — endereço https do arquivo ou da loja)</small></label>
-        <input class="in" name="downloadLink" inputmode="url" maxlength="500" placeholder="https://..." value="${esc(v.downloadLink || "")}"></div>
+        <small style="display:block;margin-top:6px;color:var(--mut)">Se for Sim, o botão <b>Baixar/Instalar</b> aparece só dentro da ficha do aplicativo — nunca na Vitrine. Jogo não tem essa opção: só Jogar agora e Compartilhar.</small></div>
+      <div class="field" id="download-link-field"${type === "app" && v.downloadable ? "" : " hidden"}><label class="lb">Link de download <small>(opcional — endereço https do arquivo ou da loja)</small></label>
+        <input class="in" name="downloadLink" inputmode="url" maxlength="500" placeholder="https://..." value="${esc(type === "app" ? (v.downloadLink || "") : "")}"></div>
+      </div>
       </fieldset>
       <details class="more-options"${it && (v.requirements || (v.orientation && v.orientation !== "Em pé") || (v.version && v.version !== "1.0.0")) ? " open" : ""}>
         <summary>3 · Mais opções (opcional)</summary>
@@ -3327,12 +3331,24 @@ function bindPortal() {
   const sf = $("#send-form");
   if (sf) {
     let type = sf.dataset.type || "jogo";
+    let downloadable = type === "app" && !!(state.editing && state.editing.downloadable);
+    const dlBlock = sf.querySelector("#downloadable-block");
+    const dlField = sf.querySelector("#download-link-field");
+    const syncDownloadable = () => {
+      if (dlBlock) dlBlock.hidden = type !== "app";
+      if (type !== "app") downloadable = false;
+      sf.querySelectorAll("[data-downloadable]").forEach((x) => {
+        const on = (x.dataset.downloadable === "sim") === downloadable;
+        x.classList.toggle("on", on);
+        x.setAttribute("aria-checked", on ? "true" : "false");
+      });
+      if (dlField) dlField.hidden = !(type === "app" && downloadable);
+    };
     sf.querySelectorAll("[data-type]").forEach((b) => b.onclick = () => {
       type = b.dataset.type;
       sf.querySelectorAll("[data-type]").forEach((x) => x.classList.toggle("on", x === b));
+      syncDownloadable();
     });
-    let downloadable = !!(state.editing && state.editing.downloadable);
-    const dlField = sf.querySelector("#download-link-field");
     sf.querySelectorAll("[data-downloadable]").forEach((b) => b.onclick = () => {
       downloadable = b.dataset.downloadable === "sim";
       sf.querySelectorAll("[data-downloadable]").forEach((x) => {
@@ -3364,7 +3380,7 @@ function bindPortal() {
         videoUpload: imgs.video && imgs.video.url ? imgs.video.url : "",
         gallery: imgs.gallery.map((e) => e.url).filter(Boolean),
         link: fd.get("link"), linkType: fd.get("linkType"),
-        downloadable, downloadLink: downloadable ? fd.get("downloadLink") : "",
+        downloadable: type === "app" && downloadable, downloadLink: type === "app" && downloadable ? fd.get("downloadLink") : "",
         orientation: fd.get("orientation"), requirements: fd.get("requirements"),
         contact: fd.get("contact"), website: fd.get("website"),
       };
@@ -3718,7 +3734,7 @@ function admAnalysis(it) {
       ${kv("Plano", planTxt + (it.plan !== "base" ? (it.pixConfirmed ? " · Pix confirmado ✓" : " · Pix NÃO confirmado") : ""))}
       ${kv("Comprovante Pix (só você vê)", pixProof)}
       ${kv("Tipo de link", linkTxt)}
-      ${kv("Baixável / instalável", it.downloadable ? (it.downloadLink ? "Sim — com link de download" : "Sim — sem link ainda (botão Baixar/Instalar não aparece)") : "Não")}
+      ${it.type === "app" ? kv("Baixável / instalável", it.downloadable ? (it.downloadLink ? "Sim — com link de download" : "Sim — sem link ainda (botão Baixar/Instalar não aparece)") : "Não") : kv("Baixável / instalável", "Não se aplica — jogo só tem Jogar agora e Compartilhar")}
       ${kv("Orientação", esc(it.orientation || "—"))}
       ${kv("Requisitos", esc(it.requirements || "—"))}
       ${kv("Enviado em", fmtDateTime(it.createdAt))}
@@ -3729,12 +3745,12 @@ function admAnalysis(it) {
     <b>Descrição</b>
     <div class="desc" style="margin-top:6px">${esc(it.desc || "Sem descrição.")}</div>
     <div class="adm-btns">
-      <a class="btn small" href="${esc(it.link)}" target="_blank" rel="noopener" style="text-decoration:none">▶ Testar link (${it.linkType === "apk" ? "baixar" : "jogar/abrir"})</a>
+      <a class="btn small" href="${esc(it.link)}" target="_blank" rel="noopener" style="text-decoration:none">▶ Testar link (${it.type === "app" && it.linkType === "apk" ? "baixar" : "jogar/abrir"})</a>
       <button class="btn small ghost" data-edit-adm="${it.id}">Editar projeto</button>
       ${it.plan !== "base" && !it.pixConfirmed ? `<button class="btn small ghost" data-act="confirmPix" data-id="${it.id}">Confirmar Pix recebido</button>` : ""}
     </div>
     <div class="info"><span>Link do projeto:</span> <a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.link)}</a></div>
-    ${it.downloadable && it.downloadLink ? `<div class="info"><span>Link de download (botão Baixar/Instalar da ficha):</span> <a href="${esc(it.downloadLink)}" target="_blank" rel="noopener">${esc(it.downloadLink)}</a></div>` : ""}
+    ${it.type === "app" && it.downloadable && it.downloadLink ? `<div class="info"><span>Link de download (botão Baixar/Instalar da ficha):</span> <a href="${esc(it.downloadLink)}" target="_blank" rel="noopener">${esc(it.downloadLink)}</a></div>` : ""}
     ${it.videoUpload ? `<div class="info"><span>Vídeo de apresentação (galeria):</span> <a href="${esc(it.videoUpload)}" target="_blank" rel="noopener">abrir vídeo enviado</a></div>` : it.video ? `<div class="info"><span>Vídeo de apresentação:</span> <a href="${esc(it.video)}" target="_blank" rel="noopener">${esc(it.video)}</a></div>` : ""}
     ${it.decision && it.decision.reason
       ? `<div class="decision-box ${it.decision.type === "rejected" ? "rejected" : it.decision.type === "approved" ? "approved" : ""}"><b>Última decisão (${fmtDateTime(it.decision.at)}):</b><br>${esc(it.decision.reason)}</div>` : ""}
@@ -3955,10 +3971,12 @@ function admEditForm(it) {
       <div class="field"><label class="lb">Link do jogo/app *</label><input class="in" name="link" required inputmode="url" value="${esc(it.link)}"></div>
       <div class="field"><label class="lb">Tipo de link</label>
         <select class="in" name="linkType"><option value="web"${sel("web", it.linkType)}>Web</option><option value="apk"${sel("apk", it.linkType)}>APK</option><option value="externo"${sel("externo", it.linkType)}>Externo</option></select></div>
-      <div class="field"><label class="lb">Este projeto é baixável ou instalável no celular?</label>
-        <select class="in" name="downloadable" id="adm-downloadable"><option value="nao"${sel("nao", it.downloadable ? "sim" : "nao")}>Não</option><option value="sim"${sel("sim", it.downloadable ? "sim" : "nao")}>Sim</option></select></div>
-      <div class="field" id="adm-download-link-field"${it.downloadable ? "" : " hidden"}><label class="lb">Link de download <small>(opcional — https; botão Baixar/Instalar só na ficha)</small></label>
-        <input class="in" name="downloadLink" inputmode="url" maxlength="500" placeholder="https://..." value="${esc(it.downloadLink || "")}"></div>
+      <div id="adm-downloadable-block"${it.type === "app" ? "" : " hidden"}>
+      <div class="field"><label class="lb">Este aplicativo é baixável ou instalável no celular?</label>
+        <select class="in" name="downloadable" id="adm-downloadable"><option value="nao"${sel("nao", it.type === "app" && it.downloadable ? "sim" : "nao")}>Não</option><option value="sim"${sel("sim", it.type === "app" && it.downloadable ? "sim" : "nao")}>Sim</option></select></div>
+      <div class="field" id="adm-download-link-field"${it.type === "app" && it.downloadable ? "" : " hidden"}><label class="lb">Link de download <small>(opcional — https; botão Baixar/Instalar só na ficha do aplicativo)</small></label>
+        <input class="in" name="downloadLink" inputmode="url" maxlength="500" placeholder="https://..." value="${esc(it.type === "app" ? (it.downloadLink || "") : "")}"></div>
+      </div>
       <div class="field"><label class="lb">Orientação</label>
         <select class="in" name="orientation"><option${sel("Em pé", it.orientation)}>Em pé</option><option${sel("Deitado", it.orientation)}>Deitado</option><option${sel("Deitado ou em pé", it.orientation)}>Deitado ou em pé</option></select></div>
       <div class="field"><label class="lb">Requisitos</label><input class="in" name="requirements" maxlength="200" value="${esc(it.requirements || "")}"></div>
@@ -4237,10 +4255,17 @@ function renderAdm() {
   if (editCancel) editCancel.onclick = () => { adm.editing = null; renderAdm(); };
   const editForm = $("#adm-edit-form");
   const admDlSel = $("#adm-downloadable");
-  if (admDlSel) admDlSel.onchange = () => {
+  const admTypeSel = editForm ? editForm.querySelector('select[name="type"]') : null;
+  const syncAdmDownloadable = () => {
+    const isApp = admTypeSel && admTypeSel.value === "app";
+    const block = $("#adm-downloadable-block");
+    if (block) block.hidden = !isApp;
+    if (!isApp && admDlSel) admDlSel.value = "nao";
     const f = $("#adm-download-link-field");
-    if (f) f.hidden = admDlSel.value !== "sim";
+    if (f) f.hidden = !(isApp && admDlSel && admDlSel.value === "sim");
   };
+  if (admDlSel) admDlSel.onchange = syncAdmDownloadable;
+  if (admTypeSel) admTypeSel.onchange = syncAdmDownloadable;
   if (editForm) editForm.onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(editForm);
@@ -4260,8 +4285,8 @@ function renderAdm() {
       version: fd.get("version"), video: fd.get("video"),
       gallery: adm.images.gallery.map((e) => e.url).filter(Boolean),
       priceType: fd.get("priceType"), price: fd.get("price"), link: fd.get("link"), linkType: fd.get("linkType"),
-      downloadable: fd.get("downloadable") === "sim",
-      downloadLink: fd.get("downloadable") === "sim" ? fd.get("downloadLink") : "",
+      downloadable: fd.get("type") === "app" && fd.get("downloadable") === "sim",
+      downloadLink: fd.get("type") === "app" && fd.get("downloadable") === "sim" ? fd.get("downloadLink") : "",
       orientation: fd.get("orientation"), requirements: fd.get("requirements"), plan: fd.get("plan"),
       contact: fd.get("contact"), pixProof: fd.get("pixProof"),
     };

@@ -111,8 +111,8 @@ const SEED = [
     price: "",
     link: "https://jogo-raposinha.onrender.com/",
     linkType: "web",
-    downloadable: true,
-    downloadLink: "https://jogo-raposinha.onrender.com/", // Sim por padrão (26/12): link do próprio projeto
+    downloadable: false, // jogo nunca é baixável (26/12): só Jogar agora + Compartilhar
+    downloadLink: "",
     orientation: "Deitado ou em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -145,8 +145,8 @@ const SEED = [
     price: "",
     link: "https://coroa-de-ouro.onrender.com/",
     linkType: "web",
-    downloadable: true,
-    downloadLink: "https://coroa-de-ouro.onrender.com/", // Sim por padrão (26/12): link do próprio projeto
+    downloadable: false, // jogo nunca é baixável (26/12): só Jogar agora + Compartilhar
+    downloadLink: "",
     orientation: "Em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -210,8 +210,8 @@ const SEED = [
     price: "",
     link: "https://manu-bomb-palavra-quente.lovable.app",
     linkType: "web",
-    downloadable: true,
-    downloadLink: "https://manu-bomb-palavra-quente.lovable.app", // Sim por padrão (26/12): link do próprio projeto
+    downloadable: false, // jogo nunca é baixável (26/12): só Jogar agora + Compartilhar
+    downloadLink: "",
     orientation: "Em pé",
     requirements: "Celular com navegador e internet",
     plan: "base",
@@ -397,6 +397,8 @@ function migrateDownloadableDefaultIn(state) {
   if (state.downloadableDefault20261226) return false;
   for (const it of state.items || []) {
     if (!it || typeof it !== "object" || it.status !== "approved") continue;
+    // Jogo nunca é baixável (26/12): só app entra Sim por padrão.
+    if (it.type !== "app") { it.downloadable = false; it.downloadLink = ""; continue; }
     it.downloadable = true;
     if (!HTTPS_LINK_RE.test(it.downloadLink || ""))
       it.downloadLink = HTTPS_LINK_RE.test(it.link || "") ? it.link : "";
@@ -478,6 +480,13 @@ function normalizeData(raw) {
   if (migrateCoroaMediaIn(out)) danielClaimNeedsSave = true;
   if (migrateBarberCoverIn(out)) danielClaimNeedsSave = true;
   if (migrateDownloadableDefaultIn(out)) danielClaimNeedsSave = true;
+  // Jogo nunca é baixável (26/12): limpa Sim/link gravados em jogos
+  // (banco ou backup antigo) sem tocar apps, métricas ou avaliações.
+  for (const it of out.items) {
+    if (it && typeof it === "object" && it.type !== "app" && (it.downloadable || it.downloadLink)) {
+      it.downloadable = false; it.downloadLink = ""; danielClaimNeedsSave = true;
+    }
+  }
   return out;
 }
 let data = defaultData();
@@ -592,6 +601,7 @@ function allItems() {
     if (typeof merged.icon !== "string") merged.icon = "";
     if (typeof merged.pixProofImage !== "string") merged.pixProofImage = "";
     if (!Array.isArray(merged.history)) merged.history = [];
+    if (merged.type !== "app") { merged.downloadable = false; merged.downloadLink = ""; }
     byId.set(it.id, merged);
   }
   return [...byId.values()];
@@ -822,8 +832,8 @@ function publicItem(it, now) {
     gallery: Array.isArray(it.gallery) ? it.gallery : [],
     priceType: it.priceType, price: it.price, link: it.link,
     linkType: it.linkType, orientation: it.orientation,
-    downloadable: !!(it.downloadable && HTTPS_LINK_RE.test(it.downloadLink || "")),
-    downloadLink: it.downloadable && HTTPS_LINK_RE.test(it.downloadLink || "") ? it.downloadLink : "",
+    downloadable: !!(it.type === "app" && it.downloadable && HTTPS_LINK_RE.test(it.downloadLink || "")),
+    downloadLink: it.type === "app" && it.downloadable && HTTPS_LINK_RE.test(it.downloadLink || "") ? it.downloadLink : "",
     requirements: it.requirements, plan: it.plan,
     status: it.status, paused: !!it.paused,
     featured: !!it.featured, sponsored: !!it.sponsored,
@@ -2450,10 +2460,10 @@ const server = http.createServer(async (req, res) => {
       priceType: "gratis", price: "", plan: "base", pixProof: "", pixProofImage: "",
       link: clean(b.link, 500),
       linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
-      // Baixável/instalável (26/12/2026): Sim guarda o link de download
-      // opcional; Não limpa e ignora qualquer link enviado.
-      downloadable: b.downloadable === true || b.downloadable === "sim",
-      downloadLink: (b.downloadable === true || b.downloadable === "sim") ? clean(b.downloadLink, 500) : "",
+      // Baixável/instalável (26/12/2026): só para App. Sim guarda o link
+      // de download opcional; Não (e todo jogo) limpa e ignora o link.
+      downloadable: b.type === "app" && (b.downloadable === true || b.downloadable === "sim"),
+      downloadLink: b.type === "app" && (b.downloadable === true || b.downloadable === "sim") ? clean(b.downloadLink, 500) : "",
       orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
       version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || "1.0.0",
       video: clean(b.video, 500), videoUpload: clean(b.videoUpload, 200),
@@ -3191,9 +3201,11 @@ const server = http.createServer(async (req, res) => {
           it.publishedVersion = it.version || "1.0.0";
           it.status = "approved"; it.paused = false;
           // Enviado antes da pergunta Sim/Não existir (sem escolha
-          // registrada): entra como Sim usando o link do projeto.
+          // registrada): app entra como Sim usando o link do projeto.
           // Escolha registrada (Sim ou Não) nunca é alterada aqui.
-          if (it.downloadable === undefined) {
+          // Jogo nunca é baixável: força Não e limpa o link.
+          if (it.type !== "app") { it.downloadable = false; it.downloadLink = ""; }
+          else if (it.downloadable === undefined) {
             it.downloadable = true;
             if (!HTTPS_LINK_RE.test(it.downloadLink || ""))
               it.downloadLink = HTTPS_LINK_RE.test(it.link || "") ? it.link : "";
@@ -3277,8 +3289,8 @@ const server = http.createServer(async (req, res) => {
             priceType: b.priceType === "pago" ? "pago" : "gratis",
             price: clean(b.price, 30), link: clean(b.link, 500),
             linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
-            downloadable: b.downloadable === true || b.downloadable === "sim",
-            downloadLink: (b.downloadable === true || b.downloadable === "sim") ? clean(b.downloadLink, 500) : "",
+            downloadable: b.type === "app" && (b.downloadable === true || b.downloadable === "sim"),
+            downloadLink: b.type === "app" && (b.downloadable === true || b.downloadable === "sim") ? clean(b.downloadLink, 500) : "",
             orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
             plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
             version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || it.version || "1.0.0",
