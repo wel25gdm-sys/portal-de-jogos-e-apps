@@ -286,7 +286,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, creatorTab: "projetos", performance: null, featuredFor: null, boostPlan: "d7", boostProjectId: null, replyFor: null,
+const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, creatorTab: "projetos", profileImages: {}, performance: null, featuredFor: null, boostPlan: "d7", boostProjectId: null, replyFor: null,
   menuOpen: false, modal: null, appReviews: null, appReviewStars: 0, pushOn: null, formImages: null, proofImages: {}, creatorTabsScroll: 0, mediaIndex: 0, creatorFormOpen: false };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
@@ -380,6 +380,10 @@ function ensureFormImages(it) {
 function uploadStore(scope) {
   if (scope === "form") return state.formImages;
   if (scope === "adm") return adm.images;
+  if (scope === "profile" || scope === "admprofile") {
+    if (!state.profileImages[scope]) state.profileImages[scope] = { avatar: null, banner: null };
+    return state.profileImages[scope];
+  }
   if (scope && scope.startsWith("proof:")) {
     const id = scope.slice(6);
     if (!state.proofImages[id]) state.proofImages[id] = { proof: null };
@@ -393,6 +397,8 @@ const UPLOAD_LABELS = {
   gallery: ["Galeria de imagens (opcional)", "Até 5 fotos extras da galeria para a ficha. Sem fotos extras, o envio funciona igual."],
   proof: ["Anexar comprovante (imagem ou PDF)", "Só a administração vê."],
   video: ["Vídeo curto de apresentação", "Opcional — MP4 ou MOV da galeria, até 60 segundos e 12 MB. Sem depender de YouTube."],
+  avatar: ["Foto do perfil (avatar)", "Opcional — da galeria do celular, recortada em círculo. Sem foto, aparece a inicial do nome."],
+  banner: ["Capa do perfil", "Opcional — imagem deitada da galeria. Sem capa, fica o degradê azul e amarelo do MUNDO APP."],
 };
 function uploadWidgetHtml(scope, field) {
   const store = uploadStore(scope);
@@ -444,7 +450,7 @@ function uploadWidgetHtml(scope, field) {
   return `<div class="field upload-field" data-upload-widget="${scope}:${field}">${head}
     ${e ? `${e.isPdf
         ? `<div class="proof-file"><span aria-hidden="true">📄</span><div><b>${esc(e.name || "comprovante.pdf")}</b><small>PDF anexado${e.busy ? " · enviando…" : ""}</small></div></div>`
-        : `<div class="upload-preview ${field === "icon" ? "is-icon" : isProof ? "is-proof" : "is-cover"}">
+        : `<div class="upload-preview ${field === "icon" || field === "avatar" ? "is-icon" : isProof ? "is-proof" : "is-cover"}">
         <img src="${esc(e.preview)}" alt="Prévia da imagem escolhida">
         ${e.busy ? `<span class="upload-busy">Otimizando e enviando…</span>` : ""}
       </div>`}
@@ -468,6 +474,28 @@ function refreshUploadWidget(widget) {
   const fresh = tmp.firstElementChild;
   widget.replaceWith(fresh);
   bindOneUploadWidget(fresh);
+  if (fullScope === "profile" || fullScope === "admprofile") refreshProfilePreview(fresh);
+}
+function refreshProfilePreview(el) {
+  const form = el.closest("form");
+  if (!form) return;
+  const scope = form.id === "adm-profile-form" ? "admprofile" : "profile";
+  const store = uploadStore(scope);
+  const bannerEl = form.querySelector("[data-preview-banner]");
+  if (bannerEl) {
+    const src = store.banner && store.banner.preview;
+    bannerEl.outerHTML = src
+      ? `<img class="dev-preview-banner" data-preview-banner src="${esc(src)}" alt="">`
+      : `<div class="dev-preview-banner dev-banner-default" data-preview-banner></div>`;
+  }
+  const avatarEl = form.querySelector("[data-preview-avatar]");
+  if (avatarEl) {
+    const src = store.avatar && store.avatar.preview;
+    const name = (form.querySelector('[name="displayName"]') || {}).value || "?";
+    avatarEl.outerHTML = src
+      ? `<img class="dev-avatar small" data-preview-avatar src="${esc(src)}" alt="">`
+      : `<span class="dev-avatar small avatar-initial" data-preview-avatar aria-hidden="true">${esc(name.trim().charAt(0).toUpperCase() || "?")}</span>`;
+  }
 }
 async function compressImageFile(file, field) {
   if (!file || !/^image\//.test(file.type || ""))
@@ -486,14 +514,14 @@ async function compressImageFile(file, field) {
     });
   }
   const srcW = bmp.width, srcH = bmp.height;
-  const limits = { cover: [1200, 900], icon: [512, 512], gallery: [1000, 1000], proof: [1200, 1600] };
+  const limits = { cover: [1200, 900], icon: [512, 512], gallery: [1000, 1000], proof: [1200, 1600], avatar: [512, 512], banner: [1200, 630] };
   const [maxW, maxH] = limits[field] || limits.gallery;
   let scale = Math.min(1, maxW / srcW, maxH / srcH);
-  if (field === "icon") scale = Math.min(1, 512 / Math.min(srcW, srcH));
+  if (field === "icon" || field === "avatar") scale = Math.min(1, 512 / Math.min(srcW, srcH));
   for (let attempt = 0; attempt < 6; attempt++) {
     const canvas = document.createElement("canvas");
     let sx = 0, sy = 0, sw = srcW, sh = srcH;
-    if (field === "icon") {
+    if (field === "icon" || field === "avatar") {
       const side = Math.min(srcW, srcH);
       sx = (srcW - side) / 2; sy = (srcH - side) / 2; sw = side; sh = side;
       canvas.width = canvas.height = Math.max(1, Math.round(side * scale));
@@ -605,7 +633,8 @@ function bindOneUploadWidget(widget) {
         try {
           const up = field === "video" ? await uploadVideoFile(files[0])
             : isPdf ? await uploadProofPdfFile(files[0])
-            : await uploadImageFile(files[0], field, field === "proof" ? "proof" : "project");
+            : await uploadImageFile(files[0], field,
+                field === "proof" ? "proof" : field === "avatar" || field === "banner" ? "profile" : "project");
           store[field] = { ...up, busy: false };
         } catch (err) {
           store[field] = before;
@@ -628,7 +657,7 @@ function bindImageUploads(root) {
 }
 function uploadsBusy(store) {
   if (!store) return false;
-  return [store.cover, store.icon, store.proof, store.video, ...(store.gallery || [])]
+  return [store.cover, store.icon, store.proof, store.video, store.avatar, store.banner, ...(store.gallery || [])]
     .some((e) => e && e.busy);
 }
 
@@ -984,42 +1013,44 @@ function renderDevUnavailable() {
 }
 function renderDevProfile(p) {
   const links = SOCIAL_META.filter(([k]) => p.links && p.links[k]);
-  const stat = (label, value) => `<div class="stat"><b>${value || 0}</b><span>${label}</span></div>`;
-  const followBtn = p.isMe
+  const fmtNum = (n) => Number(n || 0).toLocaleString("pt-BR");
+  const stat = (label, value) => `<div class="dev-metric"><b>${fmtNum(value)}</b><span>${label}</span></div>`;
+  const editBtn = p.isMe
     ? `<button class="btn ghost" id="dev-edit-mine">Editar meu perfil</button>` : "";
   return `<div class="detail" id="dev-detail">
     <div class="back"><button id="dev-close" aria-label="Voltar">←</button><b>${esc(p.name)}</b>
       <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
     <div class="proj-wrap">
       ${p.banner
-        ? `<div class="dev-banner"><img src="${esc(p.banner)}" alt="Banner de ${esc(p.name)}" onerror="this.parentElement.style.display='none'"></div>`
-        : `<div class="dev-banner dev-banner-default"><span>Descubra. Jogue. Explore.</span></div>`}
-      ${p.hidden ? `<div class="note" style="margin-top:14px">Este perfil está <b>oculto</b> pela moderação e não aparece para os visitantes. Só você e o Daniel veem esta prévia.</div>` : ""}
+        ? `<div class="dev-banner"><img src="${esc(p.banner)}" alt="Capa de ${esc(p.name)}" onerror="this.parentElement.classList.add('dev-banner-default');this.remove()"></div>`
+        : `<div class="dev-banner dev-banner-default" aria-hidden="true"></div>`}
+      ${p.hidden ? `<div class="note" style="margin-top:14px">Este perfil está <b>oculto</b> pela moderação e não aparece para os visitantes. Só você e a administração veem esta prévia.</div>` : ""}
       <div class="dev-head">
         ${profileAvatar(p, "dev-avatar")}
         <div class="dev-title">
           <h1>${esc(p.name)}</h1>
-          <p>${p.isAdminProfile ? "Criador do MUNDO APP" : "Desenvolvedor no MUNDO APP"}${p.memberSince ? " · desde " + fmtDate(p.memberSince) : ""}</p>
+          <p><span class="dev-badge">✓ ${p.isAdminProfile ? "Criador do MUNDO APP" : "Criador"}</span></p>
+          ${p.memberSince ? `<p class="dev-since">No MUNDO APP desde ${fmtDate(p.memberSince)}</p>` : ""}
           ${p.logo && p.photo ? `<img class="dev-logo" src="${esc(p.logo)}" alt="Logotipo de ${esc(p.name)}" onerror="this.style.display='none'">` : ""}
         </div>
       </div>
-      ${p.bio ? `<p class="desc" style="margin-top:14px">${esc(p.bio)}</p>`
-        : `<p class="desc" style="margin-top:14px;color:var(--mut)">${p.isMe ? "Você ainda não escreveu sua apresentação. Toque em Editar meu perfil para contar quem você é." : "Este desenvolvedor ainda não escreveu uma apresentação."}</p>`}
+      ${p.bio ? `<p class="desc dev-bio">${esc(p.bio)}</p>`
+        : p.isMe ? `<p class="desc dev-bio" style="color:var(--mut)">Você ainda não escreveu sua apresentação. Toque em Editar meu perfil para contar quem você é.</p>` : ""}
       ${links.length ? `<div class="dev-links">${links.map(([k, label]) =>
         `<button type="button" class="chip-btn" data-social="${esc(p.links[k])}" data-social-name="${label}">${label} ↗</button>`).join("")}</div>` : ""}
       <div class="actions proj-actions">
-        ${followBtn}
-        <button class="btn ghost" id="dev-share">Compartilhar perfil</button>
+        <button class="btn" id="dev-share">Compartilhar perfil</button>
+        ${editBtn}
       </div>
-      <div class="stats" style="margin-top:18px">
-        ${stat(p.projectsCount === 1 ? "Projeto publicado" : "Projetos publicados", p.projectsCount)}
-        ${stat("Visualizações dos projetos", p.totalViews)}
-        ${stat("Cliques em Jogar/Abrir/Baixar", p.totalClicks)}
+      <div class="dev-metrics">
+        ${stat(p.projectsCount === 1 ? "Projeto" : "Projetos", p.projectsCount)}
+        ${stat("Visualizações", p.totalViews)}
+        ${stat("Cliques", p.totalClicks)}
       </div>
       <h2 class="sec proj-sec">Jogos e aplicativos de ${esc(p.name)}</h2>
       ${p.projects && p.projects.length
         ? `<div class="list">${p.projects.map(rowCard).join("")}</div>`
-        : `<div class="empty">Ainda sem projetos publicados por aqui.<br>${p.isMe ? "Quando o Daniel aprovar seu primeiro projeto, ele aparece nesta página automaticamente." : "Quando ele publicar o primeiro projeto aprovado, aparece aqui."}</div>`}
+        : `<div class="empty">Ainda sem projetos publicados por aqui.<br>${p.isMe ? "Quando a administração aprovar seu primeiro projeto, ele aparece nesta página automaticamente." : "Quando publicar o primeiro projeto aprovado, aparece aqui."}</div>`}
     </div>
   </div>`;
 }
@@ -1027,25 +1058,38 @@ function renderDevProfile(p) {
 function profileFormHtml(formId, p, errId) {
   const v = p || {};
   const links = v.links || {};
+  const scope = formId === "adm-profile-form" ? "admprofile" : "profile";
+  // Inicializa os uploads com o que já está salvo (sem apagar troca em andamento).
+  const store = uploadStore(scope);
+  const imgEntry = (url) => url ? { url, preview: url } : null;
+  if (!store.initFor || store.initFor !== (v.slug || formId)) {
+    store.avatar = imgEntry(v.photo);
+    store.banner = imgEntry(v.banner);
+    store.initFor = v.slug || formId;
+  }
   const field = (label, name, value, ph) => `<div class="field"><label class="lb">${label}</label>
     <input class="in" name="${name}" inputmode="url" maxlength="500" placeholder="${ph}" value="${esc(value || "")}"></div>`;
+  const avatarSrc = store.avatar && store.avatar.preview;
+  const bannerSrc = store.banner && store.banner.preview;
   return `<div id="${errId}"></div>
   <form id="${formId}" style="margin-top:6px">
     <div class="dev-preview" data-profile-preview>
-      ${v.banner ? `<img class="dev-preview-banner" src="${esc(v.banner)}" alt="" onerror="this.style.display='none'">` : `<div class="dev-preview-banner dev-banner-default"><span>Descubra. Jogue. Explore.</span></div>`}
+      ${bannerSrc ? `<img class="dev-preview-banner" data-preview-banner src="${esc(bannerSrc)}" alt="">`
+        : `<div class="dev-preview-banner dev-banner-default" data-preview-banner></div>`}
       <div class="dev-preview-head">
-        ${profileAvatar({ name: v.displayName || v.name || "?", photo: v.photo, logo: v.logo }, "dev-avatar small")}
+        ${avatarSrc ? `<img class="dev-avatar small" data-preview-avatar src="${esc(avatarSrc)}" alt="">`
+          : `<span class="dev-avatar small avatar-initial" data-preview-avatar aria-hidden="true">${esc((v.displayName || v.name || "?").trim().charAt(0).toUpperCase() || "?")}</span>`}
         <div><b data-preview-name>${esc(v.displayName || v.name || "")}</b>
         <span data-preview-bio>${esc(v.bio || "Sua apresentação aparece aqui.")}</span></div>
       </div>
     </div>
+    ${uploadWidgetHtml(scope, "avatar")}
+    ${uploadWidgetHtml(scope, "banner")}
     <div class="field"><label class="lb">Nome de exibição / estúdio *</label>
       <input class="in" name="displayName" required maxlength="60" value="${esc(v.displayName || v.name || "")}" placeholder="Nome que aparece no seu perfil e nos projetos"></div>
-    <div class="field"><label class="lb">Apresentação <small>(até 600 caracteres)</small></label>
+    <div class="field"><label class="lb">Apresentação curta <small>(até 600 caracteres)</small></label>
       <textarea class="in" name="bio" maxlength="600" placeholder="Conte quem você é, o que cria e o que vem por aí...">${esc(v.bio || "")}</textarea></div>
-    ${field("Foto <small>(link da imagem https — opcional)</small>", "photo", v.photo, "https://.../foto.jpg")}
-    ${field("Logotipo <small>(link da imagem https — opcional)</small>", "logo", v.logo, "https://.../logo.png")}
-    ${field("Banner <small>(link da imagem https, deitada — opcional)</small>", "banner", v.banner, "https://.../banner.jpg")}
+    <input type="hidden" name="logo" value="${esc(v.logo || "")}">
     <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin:0 0 14px">Redes sociais: cole o link completo ou só o @usuário. Deixe vazio o que não tiver. Seu e-mail e contato <b>nunca</b> aparecem no perfil público.</p>
     ${SOCIAL_META.map(([k, label]) => field(label, "link_" + k, links[k],
       k === "site" ? "https://seusite.com.br" : "@seuusuario ou https://...")).join("")}
@@ -1056,9 +1100,14 @@ function profilePayloadFromForm(form) {
   const fd = new FormData(form);
   const links = {};
   for (const [k] of SOCIAL_META) links[k] = fd.get("link_" + k);
+  const scope = form.id === "adm-profile-form" ? "admprofile" : "profile";
+  const store = uploadStore(scope);
   return {
     displayName: fd.get("displayName"), bio: fd.get("bio"),
-    photo: fd.get("photo"), logo: fd.get("logo"), banner: fd.get("banner"), links,
+    photo: store.avatar ? store.avatar.url || "" : "",
+    logo: fd.get("logo"),
+    banner: store.banner ? store.banner.url || "" : "",
+    links,
   };
 }
 function bindProfilePreview(form) {
@@ -2794,14 +2843,16 @@ function bindPortal() {
   const profileForm = $("#profile-form");
   if (profileForm) {
     bindProfilePreview(profileForm);
+    bindImageUploads(profileForm);
     profileForm.onsubmit = async (e) => {
       e.preventDefault();
       try {
+        if (uploadsBusy(uploadStore("profile"))) throw new Error("Aguarde a foto ou a capa terminar de enviar.");
         const r = await api("/api/dev/profile", { method: "POST",
           body: JSON.stringify(profilePayloadFromForm(profileForm)) });
         state.myProfile = r.profile;
         if (state.user) { state.user.profileName = r.profile.displayName; state.user.profileSlug = r.profile.slug; }
-        state.profileFormOpen = false;
+        state.profileFormOpen = false; state.profileImages.profile = null;
         await loadCatalog().catch(() => {});
         toast("Perfil público salvo! 👤");
         rerenderKeepScroll();
@@ -4100,13 +4151,15 @@ function renderAdm() {
   const admProfileForm = $("#adm-profile-form");
   if (admProfileForm) {
     bindProfilePreview(admProfileForm);
+    bindImageUploads(admProfileForm);
     admProfileForm.onsubmit = async (e) => {
       e.preventDefault();
       try {
+        if (uploadsBusy(uploadStore("admprofile"))) throw new Error("Aguarde a foto ou a capa terminar de enviar.");
         const r = await api("/api/admin/profile", { method: "POST",
           body: JSON.stringify({ slug: "daniel", ...profilePayloadFromForm(admProfileForm) }) });
         adm.data.adminProfile = r.profile;
-        adm.profileFormOpen = false;
+        adm.profileFormOpen = false; state.profileImages.admprofile = null;
         toast("Seu perfil público foi salvo! 👤");
         renderAdm();
       } catch (err) {

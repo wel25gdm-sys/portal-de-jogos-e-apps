@@ -848,15 +848,29 @@ function socialLink(kind, raw) {
   const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
   return SOCIAL_DOMAINS[kind].includes(host) ? url : null;
 }
-function profileFieldsFrom(b, fallbackName) {
+function profileFieldsFrom(b, fallbackName, ctx) {
   const displayName = clean(b.displayName, 60) || fallbackName;
   if (displayName.length < 2) return { error: "Escreva o nome de exibição do perfil (pelo menos 2 letras)." };
   const fields = { displayName, bio: clean(b.bio, 600), links: {} };
+  const current = (ctx && ctx.current) || {};
   for (const img of ["photo", "logo", "banner"]) {
-    const v = httpsUrlOrEmpty(b[img]);
+    const raw = clean(b[img], 500);
+    // Imagem enviada da galeria (/img/...): só vale se for upload de perfil
+    // do próprio criador (ou do ADM no perfil dele) ou a que já estava salva.
+    const upId = uploadIdOf(raw);
+    if (upId) {
+      const up = (data.uploads || {})[upId];
+      const ok = up && up.kind === "profile" &&
+        ((ctx && ctx.admin) || (ctx && ctx.user && up.ownerId === ctx.user.id) ||
+         current[img] === raw);
+      if (!ok) return { error: "Essa imagem não pertence ao seu perfil. Envie a foto ou a capa de novo pela galeria." };
+      fields[img] = raw;
+      continue;
+    }
+    const v = httpsUrlOrEmpty(raw);
     if (v === null) {
-      const label = img === "photo" ? "foto" : img === "logo" ? "logotipo" : "banner";
-      return { error: `O link da ${label} precisa ser um endereço https:// válido, ou deixe vazio.` };
+      const label = img === "photo" ? "foto" : img === "logo" ? "logotipo" : "capa";
+      return { error: `Envie a ${label} pela galeria do celular, ou deixe vazio.` };
     }
     fields[img] = v;
   }
@@ -1477,7 +1491,15 @@ function normalizeWhatsapp(value) {
 }
 function uploadedImageIsPublic(id) {
   const ref = (data.uploads || {})[id];
-  if (!ref || ref.kind !== "project") return false;
+  if (!ref) return false;
+  if (ref.kind === "profile") {
+    // Avatar/capa de perfil visível é público; perfil oculto/bloqueado, não.
+    const inProfile = (p) => p && [p.photo, p.logo, p.banner].some((r) => uploadIdOf(r) === id);
+    if (inProfile(data.adminProfile)) return true;
+    return data.users.some((u) => !u.blocked && !(u.profile && u.profile.hidden) &&
+      inProfile(profileOf(u)));
+  }
+  if (ref.kind !== "project") return false;
   return allItems().some((it) => it.status === "approved" && !it.paused &&
     [it.cover, it.icon, ...(it.gallery || [])].some((r) => uploadIdOf(r) === id));
 }
@@ -1700,7 +1722,7 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req, 7_500_000);
       if (b._tooLarge)
         return sendJson(res, 413, { error: "Esse arquivo é grande demais. Envie uma imagem menor ou PDF de até 5 MB." });
-      const kind = b.kind === "proof" ? "proof" : "project";
+      const kind = b.kind === "proof" ? "proof" : b.kind === "profile" ? "profile" : "project";
       if (kind === "proof" && !user)
         return sendJson(res, 401, { error: "Entre na sua conta de criador para enviar o comprovante." });
       const ownerId = user ? user.id : "admin";
@@ -2096,7 +2118,7 @@ const server = http.createServer(async (req, res) => {
       // Só o próprio perfil: tentar salvar com o slug de outro é recusado.
       if (b.slug && clean(b.slug, 60).toLowerCase() !== slugOf(user))
         return sendJson(res, 403, { error: "Você só pode editar o seu próprio perfil." });
-      const { fields, error } = profileFieldsFrom(b, user.name);
+      const { fields, error } = profileFieldsFrom(b, user.name, { user, current: profileOf(user) });
       if (error) return sendJson(res, 400, { error });
       user.profile = { ...(user.profile || {}), ...fields,
         slug: slugOf(user), updatedAt: now.toISOString() };
@@ -3156,7 +3178,7 @@ const server = http.createServer(async (req, res) => {
         const b = await readBody(req);
         const slug = clean(b.slug, 60).toLowerCase() || ADMIN_SLUG;
         if (slug === ADMIN_SLUG) {
-          const { fields, error } = profileFieldsFrom(b, "Daniel");
+          const { fields, error } = profileFieldsFrom(b, "Daniel", { admin: true, current: adminProfile() });
           if (error) return sendJson(res, 400, { error });
           data.adminProfile = { ...fields, slug: ADMIN_SLUG, updatedAt: now.toISOString() };
           const daniel = danielCreator();
@@ -3429,7 +3451,8 @@ const server = http.createServer(async (req, res) => {
             desc: String(prof.bio || ("Jogos e aplicativos de " + prof.displayName + " no MUNDO APP. Descubra. Jogue. Explore."))
               .replace(/\s+/g, " ").trim().slice(0, 200),
             pageUrl: origin + "/dev/" + encodeURIComponent(prof.slug),
-            image: [prof.banner, prof.photo, prof.logo].find((v) => isUrl(v)) || (origin + "/capa.png"),
+            image: (() => { const v = [prof.banner, prof.photo, prof.logo].find((x) => isUrl(x) || uploadIdOf(x));
+              return !v ? origin + "/capa.png" : isUrl(v) ? v : origin + v; })(),
           };
         }
       }
