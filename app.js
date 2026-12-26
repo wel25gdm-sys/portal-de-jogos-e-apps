@@ -947,6 +947,26 @@ function sectionHtml(title, sub, list) {
     ${sub ? `<p class="sec-sub">${sub}</p>` : ""}
     <div class="list">${list.map(storeRow).join("")}</div></div></section>`;
 }
+// Novos na Loja em faixa horizontal compacta (aprovado por Daniel na
+// demonstração de 26/12): cards lado a lado com deslize e snap, próximo
+// card aparecendo na borda, capa deitada 1200/630 inteira no padrão
+// harmonizado, título curto e categoria/nota. Toque abre a ficha.
+function novosCard(it) {
+  const src = thumbSrc(it);
+  const nota = it.rating && it.rating.count
+    ? "★ " + String(it.rating.avg).replace(".", ",") + " (" + it.rating.count + ")" : "sem nota";
+  return `<div class="novos-card" data-open="${it.id}" role="button" aria-label="Abrir ${esc(it.name)}">
+    <img class="novos-ic harmonized" src="${esc(src)}" alt="" loading="lazy" decoding="async"${mediaBg(src)} onerror="this.src='/icon-192.png'">
+    <b>${esc(it.name)}</b>
+    <span>${esc(catLabel(it.category))} · ${nota}</span>
+  </div>`;
+}
+function novosSection(list) {
+  if (!list.length) return "";
+  return `<section><div class="wrap"><h2 class="sec">Novos na Loja</h2>
+    <p class="sec-sub">Lançamentos recém-aprovados, para você conhecer primeiro. Deslize para o lado.</p>
+    <div class="novos-rail">${list.map(novosCard).join("")}</div></div></section>`;
+}
 function popularCategories(items) {
   const byCat = new Map();
   for (const it of items) {
@@ -1038,7 +1058,7 @@ function catalogSections(items) {
     : [];
   return [
     sectionHtml("Recomendados", "Todos os jogos e apps aprovados da loja, para você conhecer.", recomendados),
-    sectionHtml("Novos na Loja", "Lançamentos recém-aprovados, para você conhecer primeiro.", novos),
+    novosSection(novos),
     sectionHtml("Em alta", anyRecent
       ? "Visualizações e cliques reais, com os últimos 7 dias pesando mais."
       : "Visualizações e cliques reais dos projetos.", emAlta),

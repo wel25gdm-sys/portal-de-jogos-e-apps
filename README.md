@@ -828,3 +828,11 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   na aprovação, na migração e na carga do banco/backup. Catálogo
   público: jogos downloadable=false; apps (BarberMaster Pro,
   SitePro AI) intactos. Cache app.js?v=71 / SW mundo-app-v71.
+- Novos na Loja horizontal (26/12, v73): só essa seção virou faixa
+  de rolagem horizontal compacta (demonstração aprovada por Daniel
+  antes de mexer, regra nova dele). Cards com capa deitada 1200/630
+  inteira no padrão harmonizado, título curto, categoria/nota,
+  próximo card na borda, deslize com snap, toque abre a ficha.
+  Carrossel do topo, Recomendados em lista vertical, Em alta e
+  categorias intactos; anti-duplicação mantida (3+ aprovados,
+  recentes de 30 dias). Cache app.js?v=73 / SW mundo-app-v73.

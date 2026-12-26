@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="🎮📱 Descubra jogos grátis e apps úteis direto no celular! Vitrine rápida, lançamentos e destaques em um só lugar. ✨🚀">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=72" as="script">
+<link rel="preload" href="/app.js?v=73" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -765,6 +765,15 @@
   .store-seal{justify-self:end;text-align:right;white-space:nowrap;font-style:normal;font-weight:800;color:var(--blue-d,#0b5ed7)}
   html[data-theme="dark"] .list .store-row{border-color:#3d4452}
   html[data-theme="dark"] .store-seal{color:#7cc4ff}
+  /* Novos na Loja: faixa horizontal compacta (26/12, demonstração
+     aprovada). Cards deitados lado a lado, próximo aparecendo na
+     borda direita, deslize suave com snap; capa 1200/630 inteira. */
+  .novos-rail{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-padding-left:2px;padding:2px 2px 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+  .novos-rail::-webkit-scrollbar{display:none}
+  .novos-card{flex:0 0 min(150px,42vw);scroll-snap-align:start;cursor:pointer;min-width:0}
+  .novos-ic{width:100%;height:auto;aspect-ratio:1200/630;border-radius:14px;border:0;padding:0;margin:0;display:block;background:transparent}
+  .novos-card b{display:block;margin-top:8px;font-size:14.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .novos-card span{display:block;margin-top:2px;color:var(--mut);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
   /* Padronização global de mídia (26/12): arte inteira centralizada
      (contain) sobre fundo harmonizado da própria arte; sem corte
@@ -778,6 +787,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=72"></script>
+<script src="/app.js?v=73"></script>
 </body>
 </html>
