@@ -18,6 +18,7 @@ const seedCovers = require("./seed-covers");
 const raposaMedia = require("./raposa-media");
 const coroaMedia = require("./coroa-media");
 const barberMedia = require("./barber-media");
+const manuMedia = require("./manu-media");
 let webpush = null;
 try { webpush = require("web-push"); } catch (e) { webpush = null; }
 
@@ -52,6 +53,8 @@ const seedCoverBuffers = {
   "/capas/coroa-de-ouro.jpg": Buffer.from(seedCovers.coroaDeOuro, "base64"),
   "/capas/barbermaster-pro.jpg": Buffer.from(barberMedia.cover, "base64"),
   "/capas/barbermaster-pro-icon.jpg": Buffer.from(barberMedia.icon, "base64"),
+  "/capas/manu-bomb-palavra-quente.jpg": Buffer.from(manuMedia.cover, "base64"),
+  "/capas/manu-bomb-palavra-quente-icon.jpg": Buffer.from(manuMedia.icon, "base64"),
 };
 const LOCAL_SEED_COVER = {
   "https://jogo-raposinha.onrender.com/og-cover.jpg": "/capas/raposa-aventureira.jpg?v=1",
@@ -75,6 +78,10 @@ const BARBER_GALLERY_IMAGE = "/midia/barbermaster-pro-moderna-lucrativa-20261226
 const BARBER_VIDEO = "/vid/barbermaster-pro-apresentacao-20261226.mp4";
 const barberGalleryBuffer = Buffer.from(barberMedia.gallery, "base64");
 const barberVideoBuffer = Buffer.from(barberMedia.video, "base64");
+// Manu Bomb — Palavra Quente: jogo do Daniel para a filha no Lovable,
+// cadastrado em 26/12/2026 com a arte quadrada que ele mandou.
+const MANU_GALLERY_IMAGE = "/midia/manu-bomb-palavra-quente-arte-20261226.jpg?v=1";
+const manuGalleryBuffer = Buffer.from(manuMedia.gallery, "base64");
 
 // ---------- Catálogo inicial real (permanente) ----------
 const SEED = [
@@ -178,6 +185,38 @@ const SEED = [
     pixConfirmed: false,
     tested: false,
     createdAt: "2026-12-26T12:27:00.000Z",
+  },
+  {
+    id: "manu-bomb-palavra-quente",
+    type: "jogo",
+    name: "Manu Bomb — Palavra Quente",
+    creator: "Daniel",
+    ownerId: "admin",
+    category: "Infantil",
+    desc: "Jogo de palavras rápido para jogar em grupo: pense rápido, responda certo e fale a palavra antes que o tempo da bomba acabe! Com missões do dia e skins para personalizar a bomba, direto no celular.",
+    cover: "/capas/manu-bomb-palavra-quente.jpg?v=1",
+    icon: "/capas/manu-bomb-palavra-quente-icon.jpg?v=1",
+    gallery: ["/capas/manu-bomb-palavra-quente.jpg?v=1", MANU_GALLERY_IMAGE],
+    priceType: "gratis",
+    price: "",
+    link: "https://manu-bomb-palavra-quente.lovable.app",
+    linkType: "web",
+    downloadable: true,
+    downloadLink: "https://manu-bomb-palavra-quente.lovable.app", // Sim por padrão (26/12): link do próprio projeto
+    orientation: "Em pé",
+    requirements: "Celular com navegador e internet",
+    plan: "base",
+    version: "1.0.0",
+    publishedVersion: "1.0.0",
+    everPublished: true,
+    status: "approved",
+    paused: false,
+    featured: false,
+    featuredUntil: null,
+    sponsored: false,
+    pixConfirmed: false,
+    tested: false,
+    createdAt: "2026-12-26T13:49:00.000Z",
   },
 ];
 
@@ -1751,6 +1790,9 @@ const server = http.createServer(async (req, res) => {
         { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
     if (p === "/midia/barbermaster-pro-moderna-lucrativa-20261226.jpg")
       return send(res, 200, barberGalleryBuffer, "image/jpeg",
+        { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
+    if (p === "/midia/manu-bomb-palavra-quente-arte-20261226.jpg")
+      return send(res, 200, manuGalleryBuffer, "image/jpeg",
         { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
     if (p === "/icon-192.png" || p === "/icon-512.png")
       return send(res, 200, p.includes("192") ? icon192 : icon512, "image/png", { cache: DAY_CACHE });

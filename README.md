@@ -4,6 +4,15 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- Manu Bomb — Palavra Quente cadastrado (26/12/2026): jogo do Daniel
+  para a filha no Lovable
+  (https://manu-bomb-palavra-quente.lovable.app), tipo Jogo, Infantil,
+  plano Base, aprovado, baixável/instalável Sim com o próprio link e
+  vinculado à conta de criador dele pelo mesmo mecanismo dos seeds.
+  Capa 1200x630 composta da arte quadrada que ele mandou (painel
+  rosa/roxo + arte inteira em altura total, sem sobra lateral), ícone
+  quadrado da bomba e arte original na galeria da ficha
+  /projeto/manu-bomb-palavra-quente.
 - Validações leves de upload (v68): imagem de capa/ícone/galeria/perfil
   só JPG, PNG ou WEBP, arquivo original até 5 MB, com aviso amigável
   (nome/tamanho/limite) sem perder o formulário; otimização atual
