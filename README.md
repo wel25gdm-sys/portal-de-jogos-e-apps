@@ -4,6 +4,15 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- Validações leves de upload (v68): imagem de capa/ícone/galeria/perfil
+  só JPG, PNG ou WEBP, arquivo original até 5 MB, com aviso amigável
+  (nome/tamanho/limite) sem perder o formulário; otimização atual
+  continua e o servidor confere o tipo real e o limite original. Vídeo
+  MP4, WEBM ou MOV até 25 MB e 60 segundos (tipo real pela assinatura
+  no servidor), player centralizado com fundo neutro sem esticar.
+  Quota por conta subiu de 30 MB para 60 MB para caber o vídeo de
+  25 MB + imagens. Vitrine/carrossel/enquadramento e aprovação manual
+  intactos. Cache app.js?v=68.
 - Padronização global de mídia (v67): miniaturas, banners, carrosséis,
   galerias e posters mostram a arte inteira centralizada (contain) sobre
   fundo harmonizado da própria arte — sem corte agressivo em logo/título

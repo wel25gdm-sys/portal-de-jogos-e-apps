@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="🎮📱 Descubra jogos grátis e apps úteis direto no celular! Vitrine rápida, lançamentos e destaques em um só lugar. ✨🚀">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=67" as="script">
+<link rel="preload" href="/app.js?v=68" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -694,8 +694,8 @@
   html[data-theme="dark"] .gal-count.ok{color:#4ade80}
   .compact-fields .compact-wide{grid-column:1/-1}
   @media(max-width:360px){.compact-fields{grid-template-columns:1fr}}
-  .upload-preview.is-video{background:#000}
-  .upload-preview.is-video video{width:100%;aspect-ratio:16/9;display:block;background:#000}
+  .upload-preview.is-video{background:#111827}
+  .upload-preview.is-video video{width:100%;aspect-ratio:16/9;display:block;object-fit:contain;object-position:center;background:#111827}
   /* Mídia adaptativa da ficha: cada slide tem a proporção real da mídia;
      a altura acompanha o slide ativo, sem fundo vazio nem faixas. */
   .media-shell{margin:12px 0 0;padding:4px 0 10px;overflow:hidden;transition:height .38s ease}
@@ -768,13 +768,13 @@
      agressivo em logo/título da base, sem esticar. Capa 1200/630
      continua preenchendo o quadro inteiro. */
   img.harmonized{object-fit:contain!important;object-position:center!important;background-size:cover;background-position:center;background-repeat:no-repeat;background-color:#0b1e4b}
-  .media-slide video{object-fit:contain;object-position:center;background:#000}
+  .media-slide video{object-fit:contain;object-position:center;background:#111827}
   .upload-thumb img{object-fit:contain;object-position:center;background:#0b1e4b}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=67"></script>
+<script src="/app.js?v=68"></script>
 </body>
 </html>

@@ -327,7 +327,7 @@ function normalizeData(raw) {
   if (!out.uploads || typeof out.uploads !== "object" || Array.isArray(out.uploads)) out.uploads = {};
   for (const [id, up] of Object.entries(out.uploads)) {
     if (!up || typeof up !== "object" || typeof up.data !== "string" ||
-        !["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime"].includes(up.mime)) delete out.uploads[id];
+        !["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime"].includes(up.mime)) delete out.uploads[id];
   }
   if (!Array.isArray(out.announcements)) out.announcements = [];
   out.announcements = out.announcements.filter((a) => a && typeof a === "object" && a.id);
@@ -724,7 +724,7 @@ function publicItem(it, now) {
     featuredActivatedAt: it.featuredActivatedAt || null, tested: !!it.tested,
     createdAt: it.createdAt, updatedAt: it.updatedAt || null,
     version: it.version || "1.0.0", video: embed ? it.video : "",
-    videoUpload: /^\/vid\/[a-z0-9-]{8,60}\.(mp4|mov)$/.test(it.videoUpload || "") ? it.videoUpload : "",
+    videoUpload: /^\/vid\/[a-z0-9-]{8,60}\.(mp4|webm|mov)$/.test(it.videoUpload || "") ? it.videoUpload : "",
     devSlug: dev.slug, devName: dev.name,
     videoEmbed: embed || "", lastUpdate: lastUpdateOf(it), publishedAt,
     isNew: !!publishedAt && (now - new Date(publishedAt)) >= 0 && (now - new Date(publishedAt)) <= 30 * 86400000,
@@ -1438,9 +1438,15 @@ const isCoverUrl = (v) => isUrl(v) || /^\/capas\/[a-z0-9-]+\.jpg(\?v=\d+)?$/.tes
 // a imagem pertence a projeto aprovado e ativo; pendente/pausado só o dono
 // ou a administração veem. Comprovante Pix nunca é público.
 const UPLOAD_MAX_BYTES = 900 * 1024;
-const UPLOAD_OWNER_MAX_BYTES = 30 * 1024 * 1024;
+// Arquivo original da imagem (antes da otimização no aparelho): até 5 MB,
+// só JPG/PNG/WEBP. O servidor confere o tipo real do que foi guardado e
+// o tamanho/formato originais declarados pelo cliente.
+const IMAGE_ORIGINAL_MAX_BYTES = 5 * 1024 * 1024;
+// Quota por conta: 60 MB (subiu de 30 MB para caber um vídeo de até
+// 25 MB + capa/galeria/perfil; o banco permanente é o limite real).
+const UPLOAD_OWNER_MAX_BYTES = 60 * 1024 * 1024;
 function uploadIdOf(ref) {
-  const m = String(ref || "").match(/^\/(?:img|vid|proof)\/([a-z0-9-]{8,60})\.(jpg|png|webp|mp4|mov|pdf)$/);
+  const m = String(ref || "").match(/^\/(?:img|vid|proof)\/([a-z0-9-]{8,60})\.(jpg|png|webp|mp4|webm|mov|pdf)$/);
   return m ? m[1] : "";
 }
 function imageKindOf(buf) {
@@ -1560,14 +1566,14 @@ function uploadedImageIsPublic(id) {
     [it.cover, it.icon, ...(it.gallery || [])].some((r) => uploadIdOf(r) === id));
 }
 
-// ---------- Vídeo curto enviado da galeria (MP4/MOV) ----------
+// ---------- Vídeo curto enviado da galeria (MP4/WEBM/MOV) ----------
 // Sem depender de YouTube: o criador escolhe o vídeo no celular e ele fica
-// no banco permanente, servido em /vid/<id> com range (seek). Limites do
-// plano grátis: até 60 segundos e 12 MB; pendente só o dono/administração.
-const VIDEO_MAX_BYTES = 12 * 1024 * 1024;
+// no banco permanente, servido em /vid/<id> com range (seek). Limites:
+// até 60 segundos e 25 MB; pendente só o dono/administração.
+const VIDEO_MAX_BYTES = 25 * 1024 * 1024;
 const VIDEO_MAX_SECONDS = 60;
 function videoUploadIdOf(ref) {
-  const m = String(ref || "").match(/^\/vid\/([a-z0-9-]{8,60})\.(mp4|mov)$/);
+  const m = String(ref || "").match(/^\/vid\/([a-z0-9-]{8,60})\.(mp4|webm|mov)$/);
   return m ? m[1] : "";
 }
 function videoDurationSeconds(buf) {
@@ -1588,20 +1594,29 @@ function videoDurationSeconds(buf) {
   } catch (e) { return null; }
 }
 function parseUploadedVideo(dataUrl) {
-  const m = String(dataUrl || "").match(/^data:(video\/(?:mp4|quicktime));base64,([A-Za-z0-9+/=\s]+)$/);
-  if (!m) return { error: "Escolha um vídeo MP4 ou MOV da galeria do celular." };
+  const m = String(dataUrl || "").match(/^data:(video\/(?:mp4|webm|quicktime));base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!m) return { error: "Escolha um vídeo MP4, WEBM ou MOV da galeria do celular." };
   let buf;
   try { buf = Buffer.from(m[2].replace(/\s/g, ""), "base64"); } catch (e) { buf = Buffer.alloc(0); }
   if (!buf.length) return { error: "Não consegui ler esse vídeo. Tente outro da galeria." };
   if (buf.length > VIDEO_MAX_BYTES)
-    return { error: "Esse vídeo passou de 12 MB. Grave ou escolha um vídeo mais curto (até 60 segundos) ou em qualidade menor." };
+    return { error: "Esse vídeo passou do limite de 25 MB. Grave ou escolha um vídeo mais curto (até 60 segundos) ou em qualidade menor.", status: 413 };
+  // Tipo real pela assinatura do arquivo, não só pela extensão/declarado:
+  // WEBM começa com o cabeçalho EBML; MP4/MOV com a caixa ftyp.
+  const isWebm = buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+  if (isWebm) {
+    if (m[1] !== "video/webm")
+      return { error: "Esse arquivo não é um vídeo MP4, WEBM ou MOV válido. Escolha um vídeo da galeria." };
+    // Duração do WEBM é conferida no aparelho; aqui vale o tamanho.
+    return { buf, mime: "video/webm", ext: "webm", seconds: null };
+  }
   if (buf.length < 16 || buf.subarray(4, 8).toString("ascii") !== "ftyp")
-    return { error: "Esse arquivo não é um vídeo MP4 ou MOV válido. Escolha um vídeo da galeria." };
+    return { error: "Esse arquivo não é um vídeo MP4, WEBM ou MOV válido. Escolha um vídeo da galeria." };
   const brand = buf.subarray(8, 12).toString("ascii");
   const isMov = brand.startsWith("qt");
   const isMp4 = ["isom", "iso2", "iso5", "iso6", "avc1", "mp41", "mp42", "M4V ", "M4VP", "dash", "MSNV", "3gp"].some((b) => brand.startsWith(b.trim()));
   if (!isMov && !isMp4)
-    return { error: "Esse arquivo não é um vídeo MP4 ou MOV válido. Escolha um vídeo da galeria." };
+    return { error: "Esse arquivo não é um vídeo MP4, WEBM ou MOV válido. Escolha um vídeo da galeria." };
   const seconds = videoDurationSeconds(buf);
   if (seconds && seconds > VIDEO_MAX_SECONDS + 2)
     return { error: "Esse vídeo passa de 60 segundos. Escolha um vídeo mais curto para a apresentação." };
@@ -1792,10 +1807,22 @@ const server = http.createServer(async (req, res) => {
       if (tries.length >= 60)
         return sendJson(res, 429, { error: "Muitas imagens enviadas seguidas. Aguarde um pouco e tente de novo." });
       const isPdfProof = kind === "proof" && String(b.dataUrl || "").startsWith("data:application/pdf");
+      if (!isPdfProof) {
+        // Limite do arquivo original (antes de otimizar): JPG/PNG/WEBP
+        // até 5 MB. O tipo real do guardado é conferido em parseUploadedImage.
+        const origBytes = Number(b.originalBytes) || 0;
+        const origType = String(b.originalType || "");
+        const origName = clean(b.originalName, 120);
+        if (origBytes > IMAGE_ORIGINAL_MAX_BYTES)
+          return sendJson(res, 413, { error: `A imagem ${origName ? `"${origName}" ` : ""}passou do limite de 5 MB. Escolha uma foto menor.` });
+        if ((origType && !/^image\/(jpeg|png|webp)$/i.test(origType)) ||
+            (origName && !/\.(jpe?g|png|webp)$/i.test(origName)))
+          return sendJson(res, 400, { error: "Esse arquivo não é uma imagem JPG, PNG ou WEBP. Escolha uma foto nesses formatos." });
+      }
       const parsed = isPdfProof ? parseUploadedProofPdf(b.dataUrl) : parseUploadedImage(b.dataUrl);
       if (parsed.error) return sendJson(res, 400, { error: parsed.error });
       if (uploadOwnerBytes(ownerId) + parsed.buf.length > UPLOAD_OWNER_MAX_BYTES)
-        return sendJson(res, 413, { error: "Você atingiu o limite de imagens guardadas nesta conta. Remova imagens de projetos antigos ou fale com a administração." });
+        return sendJson(res, 413, { error: "Você atingiu o limite de arquivos guardados nesta conta (60 MB). Remova imagens de projetos antigos ou fale com a administração." });
       const id = (isPdfProof ? "proof-" : "img-") + Date.now().toString(36) + crypto.randomBytes(6).toString("hex");
       data.uploads[id] = {
         id, ownerId, kind, mime: parsed.mime, bytes: parsed.buf.length,
@@ -1835,7 +1862,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200);
       return res.end(req.method === "HEAD" ? undefined : buf);
     }
-    const vidRoute = p.match(/^\/vid\/([a-z0-9-]{8,60})\.(mp4|mov)$/);
+    const vidRoute = p.match(/^\/vid\/([a-z0-9-]{8,60})\.(mp4|webm|mov)$/);
     if (vidRoute && (req.method === "GET" || req.method === "HEAD")) {
       const up = (data.uploads || {})[vidRoute[1]];
       if (!up || up.kind !== "video") return send(res, 404, "Vídeo não encontrado.");
@@ -1872,18 +1899,19 @@ const server = http.createServer(async (req, res) => {
       const admin = isAdmin(req);
       if (!user && !admin)
         return sendJson(res, 401, { error: "Entre na sua conta de criador para enviar o vídeo." });
-      const b = await readBody(req, 17_500_000);
+      // 25 MB em base64 viram ~33,4 MB de JSON; margem para o envelope.
+      const b = await readBody(req, 36_000_000);
       if (b._tooLarge)
-        return sendJson(res, 413, { error: "Esse vídeo passou de 12 MB. Escolha um vídeo mais curto (até 60 segundos) ou em qualidade menor." });
+        return sendJson(res, 413, { error: "Esse vídeo passou do limite de 25 MB. Escolha um vídeo mais curto (até 60 segundos) ou em qualidade menor." });
       const ownerId = user ? user.id : "admin";
       const key = "upload-video:" + ownerId;
       const tries = (loginTries.get(key) || []).filter((t) => Date.now() - t < 60 * 60 * 1000);
       if (tries.length >= 20)
         return sendJson(res, 429, { error: "Muitos vídeos enviados seguidos. Aguarde um pouco e tente de novo." });
       const parsed = parseUploadedVideo(b.dataUrl);
-      if (parsed.error) return sendJson(res, 400, { error: parsed.error });
+      if (parsed.error) return sendJson(res, parsed.status || 400, { error: parsed.error });
       if (uploadOwnerBytes(ownerId) + parsed.buf.length > UPLOAD_OWNER_MAX_BYTES)
-        return sendJson(res, 413, { error: "Você atingiu o limite de arquivos guardados nesta conta (30 MB). Remova vídeos/imagens de projetos antigos ou fale com a administração." });
+        return sendJson(res, 413, { error: "Você atingiu o limite de arquivos guardados nesta conta (60 MB). Remova vídeos/imagens de projetos antigos ou fale com a administração." });
       const id = "vid-" + Date.now().toString(36) + crypto.randomBytes(6).toString("hex");
       data.uploads[id] = {
         id, ownerId, kind: "video", mime: parsed.mime, bytes: parsed.buf.length,

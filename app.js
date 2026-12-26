@@ -396,7 +396,7 @@ const UPLOAD_LABELS = {
   icon: ["Ícone quadrado (1:1)", "Opcional — miniatura ao lado do título. Sem ele, a miniatura usa a capa."],
   gallery: ["Galeria de imagens (opcional)", "Até 5 fotos extras da galeria para a ficha. Sem fotos extras, o envio funciona igual."],
   proof: ["Anexar comprovante (imagem ou PDF)", "Só a administração vê."],
-  video: ["Vídeo curto de apresentação", "Opcional — MP4 ou MOV da galeria, até 60 segundos e 12 MB. Sem depender de YouTube."],
+  video: ["Vídeo curto de apresentação", "Opcional — MP4, WEBM ou MOV da galeria, até 60 segundos e 25 MB. Sem depender de YouTube."],
   avatar: ["Foto do perfil (avatar)", "Opcional — da galeria do celular, recortada em círculo. Sem foto, aparece a inicial do nome."],
   banner: ["Capa do perfil", "Opcional — imagem deitada da galeria. Sem capa, fica o degradê azul e amarelo do MUNDO APP."],
 };
@@ -422,9 +422,9 @@ function uploadWidgetHtml(scope, field) {
         </div>`
       : `<button type="button" class="upload-drop" data-upload-pick>
           <span class="upload-drop-ic" aria-hidden="true">🎬</span>
-          <b>Escolher vídeo da galeria</b><small>MP4 ou MOV · até 60 segundos · até 12 MB</small>
+          <b>Escolher vídeo da galeria</b><small>MP4, WEBM ou MOV · até 60 segundos · até 25 MB</small>
         </button>`}
-      <input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" hidden data-upload-input>
+      <input type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" hidden data-upload-input>
       <div class="upload-err"></div></div>`;
   }
   if (field === "gallery") {
@@ -442,7 +442,7 @@ function uploadWidgetHtml(scope, field) {
         </div>`).join("")}
         ${items.length < 5 ? `<button type="button" class="upload-add" data-upload-pick>+<span>Adicionar<br>imagem</span></button>` : ""}
       </div>
-      <input type="file" accept="image/*" multiple hidden data-upload-input>
+      <input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple hidden data-upload-input>
       <div class="upload-err"></div></div>`;
   }
   const e = store ? store[field] : null;
@@ -460,9 +460,9 @@ function uploadWidgetHtml(scope, field) {
       </div>`
     : `<button type="button" class="upload-drop" data-upload-pick>
         <span class="upload-drop-ic" aria-hidden="true">${isProof ? "🧾" : "🖼️"}</span>
-        <b>${isProof ? "Escolher comprovante" : "Escolher da galeria"}</b><small>${isProof ? "Imagem ou PDF de até 5 MB" : "Toque para abrir as fotos do celular"}</small>
+        <b>${isProof ? "Escolher comprovante" : "Escolher da galeria"}</b><small>${isProof ? "Imagem ou PDF de até 5 MB" : "JPG, PNG ou WEBP · até 5 MB"}</small>
       </button>`}
-    <input type="file" accept="${isProof ? "image/*,application/pdf,.pdf" : "image/*"}" hidden data-upload-input>
+    <input type="file" accept="${isProof ? "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,application/pdf,.pdf" : "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"}" hidden data-upload-input>
     <div class="upload-err"></div></div>`;
 }
 function refreshUploadWidget(widget) {
@@ -624,11 +624,34 @@ function drawNormalizedCover(ctx, bmp, opts) {
   ctx.fillStyle = seam; ctx.fillRect(panelW, 0, 90, H);
   drawNameBlock(56, 120, panelW - 96, false);
 }
+// Validações leves de upload (cliente; o servidor confere o tipo real):
+// imagem JPG/PNG/WEBP até 5 MB no arquivo original; vídeo MP4/WEBM/MOV
+// até 25 MB e 60 segundos. Aviso amigável com nome, tamanho e limite,
+// sem apagar o restante do formulário.
+const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const VIDEO_MAX_BYTES = 25 * 1024 * 1024;
+const fmtFileSize = (n) => n >= 1024 * 1024
+  ? (n / (1024 * 1024)).toFixed(1).replace(".", ",") + " MB"
+  : Math.max(1, Math.round(n / 1024)) + " KB";
+const fileLabel = (file) => `"${(file && file.name) || "arquivo"}" (${fmtFileSize((file && file.size) || 0)})`;
+function validateImageFile(file) {
+  const typeOk = /^image\/(jpeg|png|webp)$/i.test((file && file.type) || "");
+  const extOk = /\.(jpe?g|png|webp)$/i.test((file && file.name) || "");
+  if (!file || (!typeOk && !extOk))
+    throw new Error(`Esse arquivo ${fileLabel(file)} não é uma imagem JPG, PNG ou WEBP. Escolha uma foto nesses formatos — o restante do formulário continua como está.`);
+  if (file.size > IMAGE_MAX_BYTES)
+    throw new Error(`A imagem ${fileLabel(file)} passou do limite de 5 MB. Escolha uma foto menor — o restante do formulário continua como está.`);
+}
+function validateVideoFile(file) {
+  const typeOk = /^video\/(mp4|webm|quicktime)$/i.test((file && file.type) || "");
+  const extOk = /\.(mp4|webm|mov)$/i.test((file && file.name) || "");
+  if (!file || (!typeOk && !extOk))
+    throw new Error(`Esse arquivo ${fileLabel(file)} não é um vídeo MP4, WEBM ou MOV. Escolha um vídeo nesses formatos — o restante do formulário continua como está.`);
+  if (file.size > VIDEO_MAX_BYTES)
+    throw new Error(`O vídeo ${fileLabel(file)} passou do limite de 25 MB. Escolha um vídeo mais curto ou em qualidade menor — o restante do formulário continua como está.`);
+}
 async function compressImageFile(file, field, opts) {
-  if (!file || !/^image\//.test(file.type || ""))
-    throw new Error("Escolha uma imagem da galeria do celular.");
-  if (file.size > 25 * 1024 * 1024)
-    throw new Error("Essa imagem é grande demais (mais de 25 MB). Escolha outra foto.");
+  validateImageFile(file);
   let bmp = null;
   try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
   catch (e) {
@@ -687,24 +710,23 @@ async function uploadImageFile(file, field, kind, opts) {
   const blob = await compressImageFile(file, field, opts);
   const dataUrl = await blobToDataUrl(blob);
   const r = await api("/api/upload", { method: "POST",
-    body: JSON.stringify({ kind: kind || "project", dataUrl }) });
+    body: JSON.stringify({ kind: kind || "project", dataUrl,
+      originalName: file.name || "", originalType: file.type || "",
+      originalBytes: file.size || 0 }) });
   return { url: r.url, preview: dataUrl };
 }
 async function uploadProofPdfFile(file) {
   if (!file || !(/pdf/i.test(file.type || "") || /\.pdf$/i.test(file.name || "")))
-    throw new Error("Escolha o comprovante em imagem ou PDF.");
+    throw new Error(`Esse arquivo ${fileLabel(file)} não é um PDF. Envie o comprovante em imagem (JPG, PNG ou WEBP) ou PDF.`);
   if (file.size > 5 * 1024 * 1024)
-    throw new Error("Esse PDF passou de 5 MB. Envie um comprovante menor, em imagem ou PDF.");
+    throw new Error(`O PDF ${fileLabel(file)} passou do limite de 5 MB. Envie um comprovante menor, em imagem ou PDF.`);
   const dataUrl = await blobToDataUrl(file);
   const r = await api("/api/upload", { method: "POST",
     body: JSON.stringify({ kind: "proof", name: file.name || "comprovante.pdf", dataUrl }) });
   return { url: r.url, preview: "", isPdf: true, name: file.name || "comprovante.pdf" };
 }
 async function uploadVideoFile(file) {
-  if (!file || !/^(video\/(mp4|quicktime)|.*\.(mp4|mov))$/i.test(file.type || file.name || ""))
-    throw new Error("Escolha um vídeo MP4 ou MOV da galeria do celular.");
-  if (file.size > 12 * 1024 * 1024)
-    throw new Error("Esse vídeo passou de 12 MB. Escolha um vídeo mais curto (até 60 segundos) ou em qualidade menor.");
+  validateVideoFile(file);
   const seconds = await new Promise((resolve) => {
     const v = document.createElement("video");
     const url = URL.createObjectURL(file);
@@ -714,7 +736,7 @@ async function uploadVideoFile(file) {
     v.src = url;
   });
   if (seconds && seconds > 62)
-    throw new Error("Esse vídeo passa de 60 segundos. Escolha um vídeo mais curto para a apresentação.");
+    throw new Error(`O vídeo ${fileLabel(file)} tem ${Math.round(seconds)} segundos e passa do limite de 60 segundos. Escolha um vídeo mais curto para a apresentação.`);
   const dataUrl = await blobToDataUrl(file);
   const r = await api("/api/upload-video", { method: "POST", body: JSON.stringify({ dataUrl }) });
   return { url: r.url, preview: URL.createObjectURL(file) };
@@ -746,6 +768,7 @@ function bindOneUploadWidget(widget) {
       if (field === "gallery") {
         for (const file of files) {
           if (store.gallery.length >= 5) { showErr("A galeria guarda até 5 imagens. Remova uma para trocar."); break; }
+          validateImageFile(file);
           const entry = { url: "", preview: URL.createObjectURL(file), busy: true };
           store.gallery.push(entry);
           refreshUploadWidget(widget);
@@ -763,6 +786,10 @@ function bindOneUploadWidget(widget) {
       } else {
         const before = store[field];
         const isPdf = field === "proof" && (/pdf/i.test(files[0].type || "") || /\.pdf$/i.test(files[0].name || ""));
+        // Valida antes de trocar a prévia: arquivo inválido/pesado não
+        // apaga a imagem/vídeo atual nem o restante do formulário.
+        if (field === "video") validateVideoFile(files[0]);
+        else if (!isPdf) validateImageFile(files[0]);
         store[field] = { url: "", preview: isPdf ? "" : URL.createObjectURL(files[0]),
           isPdf, name: files[0].name || "", busy: true };
         refreshUploadWidget(widget);
