@@ -180,7 +180,7 @@ function defaultData() {
     uploads: {}, // imagens enviadas da galeria (capa/ícone/galeria/comprovante), no banco permanente
     adminProfile: null, // etapa 11: perfil público do Daniel (editável no ADM)
     reports: [],
-    settings: { price7: "", price30: "", pixKey: "", pixInstruction: "", vagas: 6 },
+    settings: { price7: "", price30: "", pixKey: "", pixInstruction: "", whatsapp: "", vagas: 6 },
     admin: { passHash: null, salt: null, sessionVersion: 0 },
     secret: crypto.randomBytes(32).toString("hex"),
   };
@@ -1367,7 +1367,7 @@ const isCoverUrl = (v) => isUrl(v) || /^\/capas\/[a-z0-9-]+\.jpg(\?v=\d+)?$/.tes
 const UPLOAD_MAX_BYTES = 900 * 1024;
 const UPLOAD_OWNER_MAX_BYTES = 30 * 1024 * 1024;
 function uploadIdOf(ref) {
-  const m = String(ref || "").match(/^\/(?:img|vid)\/([a-z0-9-]{8,60})\.(jpg|png|webp|mp4|mov)$/);
+  const m = String(ref || "").match(/^\/(?:img|vid|proof)\/([a-z0-9-]{8,60})\.(jpg|png|webp|mp4|mov|pdf)$/);
   return m ? m[1] : "";
 }
 function imageKindOf(buf) {
@@ -1445,6 +1445,32 @@ function proofRefAllowed(ref, user) {
   if (!id) return !ref;
   const up = (data.uploads || {})[id];
   return !!(up && up.kind === "proof" && user && up.ownerId === user.id);
+}
+// Comprovante em PDF: só imagem ou PDF de verdade (assinatura %PDF-),
+ // até 5 MB, guardado privado (só dono/administração abrem em /proof/).
+const PROOF_PDF_MAX_BYTES = 5 * 1024 * 1024;
+function parseUploadedProofPdf(dataUrl) {
+  const m = String(dataUrl || "").match(/^data:application\/pdf;base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!m) return { error: "Escolha o comprovante em imagem (JPG/PNG/WebP) ou PDF." };
+  let buf;
+  try { buf = Buffer.from(m[1].replace(/\s/g, ""), "base64"); } catch (e) { buf = Buffer.alloc(0); }
+  if (!buf.length || buf.subarray(0, 5).toString("ascii") !== "%PDF-")
+    return { error: "Esse arquivo não é um PDF válido. Envie o comprovante em imagem ou PDF." };
+  if (buf.length > PROOF_PDF_MAX_BYTES)
+    return { error: "Esse PDF passou de 5 MB. Envie um comprovante menor, em imagem ou PDF." };
+  return { buf, mime: "application/pdf", ext: "pdf" };
+}
+// WhatsApp do ADM (só ele edita): aceita DDD + número, com ou sem 55,
+// e guarda só dígitos com código do país para o botão wa.me do criador.
+function normalizeWhatsapp(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!digits) return "";
+  const local = digits.startsWith("55") && digits.length >= 12 ? digits.slice(2) : digits;
+  if (!/^\d{10,11}$/.test(local)) return null;
+  const ddd = Number(local.slice(0, 2));
+  if (ddd < 11 || ddd > 99) return null;
+  if (local.length === 11 && local[2] !== "9") return null;
+  return "55" + local;
 }
 function uploadedImageIsPublic(id) {
   const ref = (data.uploads || {})[id];
@@ -1615,14 +1641,28 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, Buffer.from(up.data, "base64"), up.mime,
         { cache: isPublic ? LONG_CACHE : "private, no-store" });
     }
+    // Comprovante em PDF: privado sempre — só o dono ou a administração.
+    const proofRoute = p.match(/^\/proof\/([a-z0-9-]{8,60})\.pdf$/);
+    if (proofRoute && (req.method === "GET" || req.method === "HEAD")) {
+      const up = (data.uploads || {})[proofRoute[1]];
+      if (!up || up.kind !== "proof" || up.mime !== "application/pdf")
+        return send(res, 404, "Comprovante não encontrado.");
+      const user = currentDeveloper(req);
+      if (!isAdmin(req) && !(user && up.ownerId === user.id))
+        return send(res, 404, "Comprovante não encontrado.");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Disposition", `inline; filename="${String(up.name || "comprovante.pdf").replace(/[^a-zA-Z0-9._-]/g, "_")}"`);
+      return send(res, 200, Buffer.from(up.data, "base64"), "application/pdf",
+        { cache: "private, no-store" });
+    }
     if (p === "/api/upload" && req.method === "POST") {
       const user = currentDeveloper(req);
       const admin = isAdmin(req);
       if (!user && !admin)
         return sendJson(res, 401, { error: "Entre na sua conta de criador para enviar imagens." });
-      const b = await readBody(req, 1_700_000);
+      const b = await readBody(req, 7_500_000);
       if (b._tooLarge)
-        return sendJson(res, 413, { error: "Essa imagem é grande demais. Escolha uma foto menor da galeria." });
+        return sendJson(res, 413, { error: "Esse arquivo é grande demais. Envie uma imagem menor ou PDF de até 5 MB." });
       const kind = b.kind === "proof" ? "proof" : "project";
       if (kind === "proof" && !user)
         return sendJson(res, 401, { error: "Entre na sua conta de criador para enviar o comprovante." });
@@ -1631,18 +1671,21 @@ const server = http.createServer(async (req, res) => {
       const tries = (loginTries.get(key) || []).filter((t) => Date.now() - t < 60 * 60 * 1000);
       if (tries.length >= 60)
         return sendJson(res, 429, { error: "Muitas imagens enviadas seguidas. Aguarde um pouco e tente de novo." });
-      const parsed = parseUploadedImage(b.dataUrl);
+      const isPdfProof = kind === "proof" && String(b.dataUrl || "").startsWith("data:application/pdf");
+      const parsed = isPdfProof ? parseUploadedProofPdf(b.dataUrl) : parseUploadedImage(b.dataUrl);
       if (parsed.error) return sendJson(res, 400, { error: parsed.error });
       if (uploadOwnerBytes(ownerId) + parsed.buf.length > UPLOAD_OWNER_MAX_BYTES)
         return sendJson(res, 413, { error: "Você atingiu o limite de imagens guardadas nesta conta. Remova imagens de projetos antigos ou fale com a administração." });
-      const id = "img-" + Date.now().toString(36) + crypto.randomBytes(6).toString("hex");
+      const id = (isPdfProof ? "proof-" : "img-") + Date.now().toString(36) + crypto.randomBytes(6).toString("hex");
       data.uploads[id] = {
         id, ownerId, kind, mime: parsed.mime, bytes: parsed.buf.length,
+        name: isPdfProof ? clean(b.name, 120) || "comprovante.pdf" : "",
         data: parsed.buf.toString("base64"), createdAt: now.toISOString(),
       };
       tries.push(Date.now()); loginTries.set(key, tries);
       await save();
-      return sendJson(res, 200, { ok: true, url: `/img/${id}.${parsed.ext}`, bytes: parsed.buf.length });
+      return sendJson(res, 200, { ok: true,
+        url: isPdfProof ? `/proof/${id}.pdf` : `/img/${id}.${parsed.ext}`, bytes: parsed.buf.length });
     }
 
     // Vídeo da galeria: público só com projeto aprovado e ativo; antes
@@ -2230,7 +2273,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { user: publicUser(user), projects, dashboard, performance, notifications,
         profile: profileOf(user),
         settings: { price7: data.settings.price7, price30: data.settings.price30,
-          pixKey: data.settings.pixKey, pixInstruction: data.settings.pixInstruction || "", vagas: data.settings.vagas },
+          pixKey: data.settings.pixKey, pixInstruction: data.settings.pixInstruction || "",
+          whatsapp: data.settings.whatsapp || "", vagas: data.settings.vagas },
         unread: unreadCountOf(user.id) });
     }
     if ((p === "/api/dev/project/update" || p === "/api/dev/project/delete") && req.method === "POST") {
@@ -2316,20 +2360,21 @@ const server = http.createServer(async (req, res) => {
       const pixProof = clean(b.pixProof, 500);
       const pixProofImage = clean(b.pixProofImage, 500);
       if (!pixProof && !pixProofImage)
-        return sendJson(res, 400, { error: "Envie o comprovante do Pix (imagem da galeria ou link/ID) para a administração conferir." });
+        return sendJson(res, 400, { error: "Envie o comprovante do Pix (imagem, PDF ou link/ID) para a administração conferir." });
       if (pixProofImage && !proofRefAllowed(pixProofImage, user))
-        return sendJson(res, 400, { error: "O comprovante precisa ser uma imagem enviada da sua galeria. Envie de novo." });
+        return sendJson(res, 400, { error: "O comprovante precisa ser uma imagem ou PDF enviado por você aqui. Envie de novo." });
       const it = {
         ...current, plan, contact, pixProof, pixProofImage,
         pixConfirmed: false,
         featuredRequest: {
           plan, status: "aguardando_confirmacao_pix",
+          price: plan === "d30" ? (data.settings.price30 || "") : (data.settings.price7 || ""),
           requestedAt: now.toISOString(), pixProof, pixProofImage,
         },
         updatedAt: now.toISOString(),
       };
       addHistory(it, "destaque_pedido",
-        `Pedido de Destaque ${plan === "d30" ? "30" : "7"} dias enviado. Aguardando confirmação manual do Pix pela administração.`,
+        `Pedido de Destaque ${plan === "d30" ? "30" : "7"} dias enviado. Aguardando aprovação manual da administração (destaque nunca ativa automaticamente).`,
         "desenvolvedor");
       data.items[idx] = it;
       await save();
@@ -3092,6 +3137,12 @@ const server = http.createServer(async (req, res) => {
         data.settings.price30 = clean(b.price30, 30);
         data.settings.pixKey = clean(b.pixKey, 200);
         data.settings.pixInstruction = clean(b.pixInstruction, 500);
+        if (b.whatsapp !== undefined) {
+          const whatsapp = normalizeWhatsapp(b.whatsapp);
+          if (whatsapp === null)
+            return sendJson(res, 400, { error: "Número do WhatsApp inválido. Digite DDD + número, ex.: 11 99999-9999." });
+          data.settings.whatsapp = whatsapp;
+        }
         const vagas = Math.round(Number(b.vagas));
         if (vagas >= 1 && vagas <= 50) data.settings.vagas = vagas;
         await save();

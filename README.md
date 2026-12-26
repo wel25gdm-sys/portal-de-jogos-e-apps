@@ -648,3 +648,21 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   o mesmo bottom sheet com badge de avisos, claro/escuro.
   Carrossel/miniaturas/dados/permissões intactos.
   Cache app.js?v=53 / SW mundo-app-v53.
+- Rota do criador (25/12 noite, v54): login/cadastro/recuperação/menu
+  Sou criador/Enviar já logado abrem Meus Projetos; formulário só por
+  toque explícito no botão + ou na aba Cadastrar. Cache app.js?v=54 /
+  SW mundo-app-v54.
+- Impulsione + pagamento ADM (25/12 noite, v55): ADM Ajustes ganha
+  "Número do WhatsApp (com DDD)" ao lado de Chave Pix e valores 7/30
+  (validado/normalizado com 55, persistente, só ADM edita; número e
+  chave Pix nunca no catálogo público, só criador logado). Impulsione
+  mantém banner azul/dourado; cards Destaque 7/30 clicáveis com borda
+  + check (um por vez) e seletor dos projetos aprovados do próprio
+  criador logo abaixo. Chave Pix mascarada na tela (início+final),
+  Copiar copia a chave real. Comprovante imagem ou PDF (PDF real até
+  5 MB, privado em /proof/, só dono/ADM) salvo como "Aguardando
+  aprovação manual" com projeto/plano/valor no ADM; botão Enviar
+  comprovante no WhatsApp abre wa.me com mensagem pronta (projeto,
+  plano, valor). Sem WhatsApp/preço/chave: aviso honesto. Destaque
+  nunca ativa automaticamente — só aprovação manual no ADM.
+  Cache app.js?v=55 / SW mundo-app-v55.

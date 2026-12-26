@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir! Criado por Daniel.">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=54" as="script">
+<link rel="preload" href="/app.js?v=55" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -573,6 +573,22 @@
   .boost-plans div{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);border-radius:16px;padding:14px}
   .boost-plans b{display:block;font-size:15px}
   .boost-plans span{display:block;font-size:19px;font-weight:900;color:#ffe28a;margin-top:4px}
+  .boost-plan-list{display:grid;gap:10px;margin-bottom:6px}
+  .boost-plan{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1.5px solid var(--line);border-radius:16px;padding:14px 16px;background:var(--card,#fff);cursor:pointer;font:inherit;color:inherit}
+  .boost-plan.on{border-color:var(--blue);background:#eff6ff;box-shadow:0 0 0 1px var(--blue)}
+  .boost-check{flex:0 0 auto;width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff;font-size:14px}
+  .boost-plan.on .boost-check{background:var(--blue);border-color:var(--blue)}
+  .boost-plan-txt{flex:1;min-width:0}
+  .boost-plan-txt b{display:block;font-size:15.5px}
+  .boost-plan-txt small{display:block;margin-top:3px;color:var(--mut);font-size:13.5px;line-height:1.45}
+  .boost-plan-price{font-weight:800;color:var(--blue-d);white-space:nowrap}
+  .boost-wa{display:block;width:100%;padding:15px;margin-top:10px;background:#25d366;color:#06351a;text-align:center;text-decoration:none;border-radius:14px;font-weight:800}
+  .proof-file{display:flex;align-items:center;gap:12px;border:1.5px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px}
+  .proof-file span{font-size:28px}
+  .proof-file b{display:block;word-break:break-all}
+  .proof-file small{color:var(--mut)}
+  html[data-theme="dark"] .boost-plan{background:#2a2f38}
+  html[data-theme="dark"] .boost-plan.on{background:#2c3a52}
   .boost-pix{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1.5px solid #fde68a;background:#fffbeb;border-radius:18px;padding:15px 16px;margin-bottom:18px}
   .boost-pix div{flex:1;min-width:180px}
   .boost-pix small{display:block;color:#713f12;font-weight:700;font-size:12.5px}
@@ -672,6 +688,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=54"></script>
+<script src="/app.js?v=55"></script>
 </body>
 </html>

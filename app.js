@@ -212,7 +212,7 @@ function trackEvent(it, kind) {
 }
 
 /* ================= PORTAL PÚBLICO ================= */
-const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, creatorTab: "projetos", performance: null, featuredFor: null, replyFor: null,
+const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, creatorTab: "projetos", performance: null, featuredFor: null, boostPlan: "d7", boostProjectId: null, replyFor: null,
   menuOpen: false, modal: null, appReviews: null, appReviewStars: 0, pushOn: null, formImages: null, proofImages: {}, creatorTabsScroll: 0, mediaIndex: 0, creatorFormOpen: false };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
@@ -317,7 +317,7 @@ const UPLOAD_LABELS = {
   cover: ["Capa do projeto *", "Da galeria do celular. Vira a miniatura dos cards, a primeira imagem da ficha e a capa do vídeo."],
   icon: ["Ícone quadrado (1:1)", "Opcional — miniatura ao lado do título. Sem ele, a miniatura usa a capa."],
   gallery: ["Galeria de imagens (opcional)", "Até 5 fotos extras da galeria para a ficha. Sem fotos extras, o envio funciona igual."],
-  proof: ["Comprovante do Pix (imagem)", "Print ou foto do comprovante, direto da galeria. Só a administração vê."],
+  proof: ["Comprovante do pagamento (imagem ou PDF)", "Print, foto ou PDF do comprovante. Só a administração vê."],
   video: ["Vídeo curto de apresentação", "Opcional — MP4 ou MOV da galeria, até 60 segundos e 12 MB. Sem depender de YouTube."],
 };
 function uploadWidgetHtml(scope, field) {
@@ -366,20 +366,23 @@ function uploadWidgetHtml(scope, field) {
       <div class="upload-err"></div></div>`;
   }
   const e = store ? store[field] : null;
+  const isProof = field === "proof";
   return `<div class="field upload-field" data-upload-widget="${scope}:${field}">${head}
-    ${e ? `<div class="upload-preview ${field === "icon" ? "is-icon" : field === "proof" ? "is-proof" : "is-cover"}">
+    ${e ? `${e.isPdf
+        ? `<div class="proof-file"><span aria-hidden="true">📄</span><div><b>${esc(e.name || "comprovante.pdf")}</b><small>PDF anexado${e.busy ? " · enviando…" : ""}</small></div></div>`
+        : `<div class="upload-preview ${field === "icon" ? "is-icon" : isProof ? "is-proof" : "is-cover"}">
         <img src="${esc(e.preview)}" alt="Prévia da imagem escolhida">
         ${e.busy ? `<span class="upload-busy">Otimizando e enviando…</span>` : ""}
-      </div>
+      </div>`}
       <div class="upload-actions">
-        <button type="button" class="btn small ghost" data-upload-pick>Trocar imagem</button>
+        <button type="button" class="btn small ghost" data-upload-pick>${isProof ? "Trocar comprovante" : "Trocar imagem"}</button>
         <button type="button" class="btn small gray" data-upload-remove>Remover</button>
       </div>`
     : `<button type="button" class="upload-drop" data-upload-pick>
-        <span class="upload-drop-ic" aria-hidden="true">🖼️</span>
-        <b>Escolher da galeria</b><small>Toque para abrir as fotos do celular</small>
+        <span class="upload-drop-ic" aria-hidden="true">${isProof ? "🧾" : "🖼️"}</span>
+        <b>${isProof ? "Anexar comprovante" : "Escolher da galeria"}</b><small>${isProof ? "Imagem ou PDF de até 5 MB" : "Toque para abrir as fotos do celular"}</small>
       </button>`}
-    <input type="file" accept="image/*" hidden data-upload-input>
+    <input type="file" accept="${isProof ? "image/*,application/pdf,.pdf" : "image/*"}" hidden data-upload-input>
     <div class="upload-err"></div></div>`;
 }
 function refreshUploadWidget(widget) {
@@ -449,6 +452,16 @@ async function uploadImageFile(file, field, kind) {
     body: JSON.stringify({ kind: kind || "project", dataUrl }) });
   return { url: r.url, preview: dataUrl };
 }
+async function uploadProofPdfFile(file) {
+  if (!file || !(/pdf/i.test(file.type || "") || /\.pdf$/i.test(file.name || "")))
+    throw new Error("Escolha o comprovante em imagem ou PDF.");
+  if (file.size > 5 * 1024 * 1024)
+    throw new Error("Esse PDF passou de 5 MB. Envie um comprovante menor, em imagem ou PDF.");
+  const dataUrl = await blobToDataUrl(file);
+  const r = await api("/api/upload", { method: "POST",
+    body: JSON.stringify({ kind: "proof", name: file.name || "comprovante.pdf", dataUrl }) });
+  return { url: r.url, preview: "", isPdf: true, name: file.name || "comprovante.pdf" };
+}
 async function uploadVideoFile(file) {
   if (!file || !/^(video\/(mp4|quicktime)|.*\.(mp4|mov))$/i.test(file.type || file.name || ""))
     throw new Error("Escolha um vídeo MP4 ou MOV da galeria do celular.");
@@ -511,10 +524,13 @@ function bindOneUploadWidget(widget) {
         }
       } else {
         const before = store[field];
-        store[field] = { url: "", preview: URL.createObjectURL(files[0]), busy: true };
+        const isPdf = field === "proof" && (/pdf/i.test(files[0].type || "") || /\.pdf$/i.test(files[0].name || ""));
+        store[field] = { url: "", preview: isPdf ? "" : URL.createObjectURL(files[0]),
+          isPdf, name: files[0].name || "", busy: true };
         refreshUploadWidget(widget);
         try {
           const up = field === "video" ? await uploadVideoFile(files[0])
+            : isPdf ? await uploadProofPdfFile(files[0])
             : await uploadImageFile(files[0], field, field === "proof" ? "proof" : "project");
           store[field] = { ...up, busy: false };
         } catch (err) {
@@ -1258,6 +1274,21 @@ function renderPortal() {
   bindPortal();
 }
 
+// Chave Pix mascarada na tela (início + final); o botão Copiar usa a
+// chave real, que só chega para criador logado.
+function maskPixKey(key) {
+  const k = String(key || "").trim();
+  if (!k) return "";
+  if (k.includes("@")) {
+    const [local, domain] = k.split("@");
+    return local.slice(0, 2) + "•••@" + domain;
+  }
+  const digits = k.replace(/\D/g, "");
+  if (digits.length >= 10 && digits.length === k.replace(/[\s()+.-]/g, "").length)
+    return digits.slice(0, 2) + "•••••" + digits.slice(-4);
+  if (k.length > 8) return k.slice(0, 4) + "••••" + k.slice(-4);
+  return k.slice(0, 2) + "••••";
+}
 function planPrice(plan) {
   const s = state.data.settings;
   const v = plan === "d7" ? s.price7 : plan === "d30" ? s.price30 : "";
@@ -1280,12 +1311,12 @@ function featuredStatusText(it) {
   if (it.featuredActive && it.sponsored)
     return `✅ Destaque pago ativo${it.featuredUntil ? " até " + fmtDate(it.featuredUntil) : ""}.`;
   if (it.featuredRequest && it.featuredRequest.status === "aguardando_confirmacao_pix")
-    return `⏳ Pedido de Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias — Aguardando pagamento / conferência manual do Pix pela administração. O destaque nunca ativa sozinho.`;
+    return `⏳ Pedido de Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias — <b>Aguardando aprovação manual</b> da administração. O destaque nunca ativa automaticamente.`;
   if (it.featuredActive && !it.sponsored) return "⭐ Destaque editorial ativo (escolhido pela administração), sem campanha paga.";
   if ((it.plan === "d7" || it.plan === "d30") && it.pixConfirmed)
     return "Pix confirmado pela administração — aguardando entrar no carrossel.";
   if (it.plan === "d7" || it.plan === "d30")
-    return "⏳ Pedido enviado — Aguardando pagamento / conferência manual do Pix pela administração. O destaque nunca ativa sozinho.";
+    return "⏳ Pedido enviado — <b>Aguardando aprovação manual</b> da administração. O destaque nunca ativa automaticamente.";
   return "Sem campanha paga ativa.";
 }
 function currentPlanText(it) {
@@ -1298,67 +1329,65 @@ function currentPlanText(it) {
 function renderCreatorPlans() {
   const s = state.data.settings;
   const approved = state.myProjects.filter((i) => i.status === "approved" && !i.paused);
+  if (!approved.some((i) => i.id === state.boostProjectId))
+    state.boostProjectId = approved.length ? approved[0].id : null;
+  const sel = approved.find((i) => i.id === state.boostProjectId) || null;
+  const plan = state.boostPlan === "d30" ? "d30" : "d7";
+  const planCard = (value, title, desc) => `
+    <button type="button" class="boost-plan${plan === value ? " on" : ""}" data-boost-plan="${value}"
+      role="radio" aria-checked="${plan === value}">
+      <span class="boost-check" aria-hidden="true">${plan === value ? "✓" : ""}</span>
+      <span class="boost-plan-txt"><b>${title}</b><small>${desc}</small></span>
+      <span class="boost-plan-price">${esc(planPrice(value))}</span>
+    </button>`;
+  const waDigits = String(s.whatsapp || "").replace(/\D/g, "");
+  const waMsg = sel
+    ? `Olá! Quero impulsionar meu projeto "${sel.name}" no MUNDO APP com Destaque ${plan === "d30" ? "30" : "7"} dias (${planPrice(plan)}). Segue o comprovante do pagamento para conferência.`
+    : "";
+  const waUrl = waDigits && sel ? `https://wa.me/${waDigits}?text=${encodeURIComponent(waMsg)}` : "";
   const pixBox = (s.pixKey || s.pixInstruction)
     ? `<div class="boost-pix">
         <div><small>Pagamento do destaque · conferência manual da administração</small>
-        ${s.pixKey ? `<b>${esc(s.pixKey)}</b>` : `<b>Chave Pix a confirmar com a administração</b>`}
+        ${s.pixKey ? `<b>${esc(maskPixKey(s.pixKey))}</b>` : `<b>Chave Pix a confirmar com a administração</b>`}
         ${s.pixInstruction ? `<p style="margin:6px 0 0;line-height:1.5">${esc(s.pixInstruction)}</p>` : ""}</div>
         ${s.pixKey ? `<button type="button" class="btn small" data-copy-text="${esc(s.pixKey)}">Copiar chave Pix</button>` : ""}
         ${s.pixInstruction ? `<button type="button" class="btn small ghost" data-copy-text="${esc(s.pixInstruction)}">Copiar instrução</button>` : ""}
       </div>`
-    : `<div class="note" style="margin-bottom:16px"><b>Pagamento ainda não configurado pela administração.</b> A chave Pix e a instrução de conferência manual aparecem aqui assim que a administração cadastrar em Ajustes. Você já pode enviar o pedido com seu contato — sem cobrança automática e sem ativar destaque sozinho.</div>`;
+    : `<div class="note" style="margin-bottom:16px"><b>Pagamento ainda não configurado pela administração.</b> A chave Pix e a instrução de conferência manual aparecem aqui assim que a administração cadastrar em Ajustes. Sem cobrança automática e sem ativar destaque sozinho.</div>`;
   return `<div data-creator-section="planos" class="${state.creatorTab === "planos" ? "" : "hidden"}">
     <div class="boost-banner">
       <span class="boost-badge">Divulgação paga · Pix manual</span>
       <h2>🚀 Impulsione seu projeto</h2>
       <p>Coloque seu jogo ou app no carrossel de destaques da tela inicial, com selo Patrocinado. Você escolhe o plano, faz o Pix, envia o comprovante aqui e a administração confere manualmente — <b>o destaque nunca ativa automaticamente</b>.</p>
-      <div class="boost-plans">
-        <div><b>Destaque 7 dias</b><span>${esc(planPrice("d7"))}</span></div>
-        <div><b>Destaque 30 dias</b><span>${esc(planPrice("d30"))}</span></div>
-      </div>
     </div>
+    <h2 class="sec">1 · Escolha o plano</h2>
+    <div class="boost-plan-list" role="radiogroup" aria-label="Plano de destaque">
+      ${planCard("d7", "Destaque 7 dias", "Carrossel + selo Patrocinado por 7 dias, após aprovação manual.")}
+      ${planCard("d30", "Destaque 30 dias", "Carrossel + selo Patrocinado por 30 dias, após aprovação manual.")}
+    </div>
+    <h2 class="sec">2 · Escolha o projeto aprovado</h2>
+    ${approved.length ? `
+    <div class="field"><label class="lb">Projeto que você quer impulsionar</label>
+      <select class="in" id="boost-project" aria-label="Projeto aprovado para impulsionar">
+        ${approved.map((it) => `<option value="${it.id}"${sel && sel.id === it.id ? " selected" : ""}>${esc(it.name)}</option>`).join("")}
+      </select></div>
+    ${sel ? `<div class="info" style="margin-bottom:14px"><span>Plano atual:</span> ${currentPlanText(sel)}<br>${featuredStatusText(sel)}</div>` : ""}
+    <h2 class="sec">3 · Faça o Pix</h2>
     ${pixBox}
-    <h2 class="sec">Escolha um projeto aprovado para impulsionar</h2>
-    ${approved.length ? approved.map((it) => {
-      const proof = state.proofImages[it.id] && state.proofImages[it.id].proof;
-      const payText = (plan) => `MUNDO APP — Destaque ${plan === "d30" ? "30" : "7"} dias do projeto "${it.name}"${s.pixKey ? " · Chave Pix: " + s.pixKey : ""} · Valor: ${planPrice(plan)}`;
-      return `
-      <div class="adm-card">
-        <div class="rowcard">
-          ${thumbImg(it)}
-          <div class="tt"><b>${esc(it.name)}</b><span>${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
-          ${statusBadge(it)}
-        </div>
-        <div class="info"><span>Plano atual:</span> ${currentPlanText(it)}<br>${featuredStatusText(it)}</div>
-        <div class="adm-btns">
-          <button class="btn small" data-featured-open="${it.id}">${state.featuredFor === it.id ? "Fechar pedido" : "🚀 Impulsionar este projeto"}</button>
-        </div>
-        ${state.featuredFor === it.id ? `
-        <form class="featured-request-form" data-project-id="${it.id}" style="margin-top:16px">
-          <div id="featured-err-${it.id}"></div>
-          <div class="field"><label class="lb">1 · Escolha o plano</label>
-            <div class="planos">
-              <label class="plano"><input type="radio" name="plan" value="d7" checked><div><b>Destaque 7 dias</b><p>Carrossel + selo Patrocinado por 7 dias, após conferência manual do Pix.</p></div><span class="pr">${esc(planPrice("d7"))}</span></label>
-              <label class="plano"><input type="radio" name="plan" value="d30"><div><b>Destaque 30 dias</b><p>Carrossel + selo Patrocinado por 30 dias, após conferência manual do Pix.</p></div><span class="pr">${esc(planPrice("d30"))}</span></label>
-            </div></div>
-          <div class="field"><label class="lb">2 · Faça o Pix e copie os dados do pagamento</label>
-            <div class="upload-actions">
-              <button type="button" class="btn small ghost" data-copy-text="${esc(payText("d7"))}">Copiar pagamento 7 dias</button>
-              <button type="button" class="btn small ghost" data-copy-text="${esc(payText("d30"))}">Copiar pagamento 30 dias</button>
-              ${s.pixKey ? `<button type="button" class="btn small" data-copy-text="${esc(s.pixKey)}">Copiar chave Pix</button>` : ""}
-            </div>
-            ${s.pixKey ? "" : `<p style="color:var(--mut);font-size:13.5px;line-height:1.5">Chave Pix ainda não cadastrada: a administração confirma valor e chave pelo seu contato antes de qualquer pagamento.</p>`}
-          </div>
-          ${uploadWidgetHtml("proof:" + it.id, "proof")}
-          <div class="field"><label class="lb">Ou cole o link/ID do comprovante <small>(só a administração vê)</small></label>
-            <input class="in" name="pixProof" maxlength="500" placeholder="Link ou ID do comprovante" value="${esc(it.pixProof || "")}"></div>
-          <div class="field"><label class="lb">Seu contato <small>(WhatsApp ou e-mail — só a administração vê)</small></label>
-            <input class="in" name="contact" maxlength="200" value="${esc(it.contact || state.user.email)}"></div>
-          <button class="btn" type="submit" style="width:100%;padding:15px">Enviar comprovante para conferência</button>
-          <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao enviar, o pedido fica <b>Aguardando pagamento / conferência</b> manual do Pix pela administração. Seu projeto continua publicado normalmente e o destaque só ativa depois da confirmação.</p>
-        </form>` : ""}
-      </div>`; }).join("")
-      : `<div class="empty">Você ainda não tem projeto aprovado para impulsionar.<br>Cadastre um jogo ou app, aguarde a aprovação da administração e volte aqui.</div>`}
+    <form class="featured-request-form" data-project-id="${sel ? sel.id : ""}">
+      <div id="featured-err-${sel ? sel.id : ""}"></div>
+      ${sel ? uploadWidgetHtml("proof:" + sel.id, "proof") : ""}
+      <div class="field"><label class="lb">Ou cole o link/ID do comprovante <small>(só a administração vê)</small></label>
+        <input class="in" name="pixProof" maxlength="500" placeholder="Link ou ID do comprovante" value="${esc(sel ? sel.pixProof || "" : "")}"></div>
+      <div class="field"><label class="lb">Seu contato <small>(WhatsApp ou e-mail — só a administração vê)</small></label>
+        <input class="in" name="contact" maxlength="200" value="${esc((sel && sel.contact) || state.user.email)}"></div>
+      <button class="btn" type="submit" style="width:100%;padding:15px">Salvar pedido — Aguardando aprovação manual</button>
+      ${waUrl
+        ? `<a class="btn boost-wa" href="${esc(waUrl)}" target="_blank" rel="noopener">Enviar comprovante no WhatsApp</a>`
+        : `<p style="color:var(--mut);font-size:13.5px;line-height:1.5">WhatsApp da administração ainda não configurado: salve o pedido aqui com o comprovante, que ele aparece no painel para conferência manual.</p>`}
+      <p style="color:var(--mut);font-size:13.5px;line-height:1.5">Ao salvar, o pedido fica <b>Aguardando aprovação manual</b> no painel da administração. Seu projeto continua publicado normalmente e o destaque só ativa depois da aprovação.</p>
+    </form>`
+    : `<div class="empty">Você ainda não tem projeto aprovado para impulsionar.<br>Cadastre um jogo ou app, aguarde a aprovação da administração e volte aqui.</div>`}
     ${state.myProjects.some((i) => i.status !== "approved" || i.paused) ? `
       <h2 class="sec">Projetos ainda não publicados</h2>
       ${state.myProjects.filter((i) => i.status !== "approved" || i.paused).map((it) => `
@@ -2308,10 +2337,15 @@ function bindPortal() {
     }
     renderPortal();
   });
-  document.querySelectorAll("[data-featured-open]").forEach((b) => b.onclick = () => {
-    state.featuredFor = state.featuredFor === b.dataset.featuredOpen ? null : b.dataset.featuredOpen;
+  document.querySelectorAll("[data-boost-plan]").forEach((b) => b.onclick = () => {
+    state.boostPlan = b.dataset.boostPlan;
     renderPortal();
   });
+  const boostProject = document.getElementById("boost-project");
+  if (boostProject) boostProject.onchange = () => {
+    state.boostProjectId = boostProject.value;
+    renderPortal();
+  };
   document.querySelectorAll(".featured-request-form").forEach((form) => form.onsubmit = async (e) => {
     e.preventDefault();
     const id = form.dataset.projectId;
@@ -2325,18 +2359,17 @@ function bindPortal() {
       return;
     }
     if (!String(fd.get("pixProof") || "").trim() && !(proofEntry && proofEntry.url)) {
-      if (errBox) errBox.innerHTML = `<div class="err">Envie o comprovante do Pix (imagem da galeria ou link/ID) para a administração conferir.</div>`;
+      if (errBox) errBox.innerHTML = `<div class="err">Anexe o comprovante do Pix (imagem, PDF ou link/ID) para a administração conferir.</div>`;
       btn.disabled = false;
       return;
     }
     try {
       await api("/api/dev/project/featured-request", { method: "POST", body: JSON.stringify({
-        id, plan: fd.get("plan"), contact: fd.get("contact"), pixProof: fd.get("pixProof"),
+        id, plan: state.boostPlan, contact: fd.get("contact"), pixProof: fd.get("pixProof"),
         pixProofImage: proofEntry ? proofEntry.url : "",
       }) });
-      state.featuredFor = null;
       await loadMyProjects().catch(() => {});
-      toast("Comprovante enviado! Aguardando conferência manual do Pix pela administração.");
+      toast("Pedido salvo! Aguardando aprovação manual da administração.");
       renderPortal();
     } catch (err) {
       if (errBox) errBox.innerHTML = `<div class="err">${esc(err.message)}</div>`;
@@ -2456,7 +2489,7 @@ function bindPortal() {
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
     state.user = null; state.myProjects = []; state.dashboard = null; state.performance = null; state.notifications = []; state.unread = 0; state.creatorTab = "projetos"; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.submittedClaim = null; state.creatorFormOpen = false;
     state.myProfile = null; state.profileFormOpen = false;
-    if (state.data && state.data.settings) delete state.data.settings.pixKey;
+    if (state.data && state.data.settings) delete state.data.settings.pixKey; delete state.data.settings.whatsapp;
     // Sessão encerrada no servidor: o Voltar do celular não reabre o formulário.
     history.replaceState({ mundo: "creator-gate" }, "", "/");
     if (toLogin) { state.authMode = "login"; state.view = "conta"; }
@@ -3051,7 +3084,9 @@ function pixProofHtml(it) {
   const parts = [];
   if (it.pixProof) parts.push(/^https?:\/\//.test(it.pixProof)
     ? `<a href="${esc(it.pixProof)}" target="_blank" rel="noopener">${esc(it.pixProof)}</a>` : esc(it.pixProof));
-  if (it.pixProofImage) parts.push(`<a href="${esc(it.pixProofImage)}" target="_blank" rel="noopener"><img src="${esc(it.pixProofImage)}" alt="Comprovante do Pix" style="display:block;max-width:220px;width:100%;border-radius:12px;margin-top:8px;border:1px solid var(--line)"></a>`);
+  if (it.pixProofImage) parts.push(/\.pdf($|\?)/i.test(it.pixProofImage)
+    ? `<a href="${esc(it.pixProofImage)}" target="_blank" rel="noopener">📄 Abrir comprovante em PDF</a>`
+    : `<a href="${esc(it.pixProofImage)}" target="_blank" rel="noopener"><img src="${esc(it.pixProofImage)}" alt="Comprovante do Pix" style="display:block;max-width:220px;width:100%;border-radius:12px;margin-top:8px;border:1px solid var(--line)"></a>`);
   return parts.length ? parts.join("<br>") : "—";
 }
 function admCard(it) {
@@ -3069,6 +3104,7 @@ function admCard(it) {
       ${it.desc ? `<br><span>Descrição:</span> ${esc(it.desc)}` : ""}
       ${it.ownerName ? `<br><span>Desenvolvedor dono:</span> ${esc(it.ownerName)}${it.ownerEmail ? " · " + esc(it.ownerEmail) : ""}` : ""}
       ${it.contact ? `<br><span>Contato do criador:</span> ${esc(it.contact)}` : ""}
+      ${it.featuredRequest && it.featuredRequest.status === "aguardando_confirmacao_pix" ? `<br><span>Pedido de destaque:</span> <b>Aguardando aprovação manual</b> · Destaque ${it.featuredRequest.plan === "d30" ? "30" : "7"} dias · ${it.featuredRequest.price ? "R$ " + esc(it.featuredRequest.price) : "valor a combinar"}` : ""}
       ${(it.pixProof || it.pixProofImage) ? `<br><span>Comprovante Pix (só você vê):</span> ${pixProofHtml(it)}` : ""}
       <br><span>Versão:</span> ${esc(it.version || "1.0.0")} · <span>Visualizações:</span> ${it.stats ? it.stats.views : 0} · <span>Cliques:</span> ${it.stats ? it.stats.clicks : 0}
       <br><span>Enviado em:</span> ${fmtDate(it.createdAt)}
@@ -3572,6 +3608,8 @@ function renderAdm() {
           <input class="in" name="price30" value="${esc(s.price30)}" inputmode="decimal" placeholder="Ex.: 49,90"></div>
         <div class="field"><label class="lb">Chave PIX para o criador pagar o destaque</label>
           <input class="in" name="pixKey" value="${esc(s.pixKey)}" placeholder="Chave que aparece em Impulsione seu projeto"></div>
+        <div class="field"><label class="lb">Número do WhatsApp (com DDD)</label>
+          <input class="in" name="whatsapp" value="${esc(s.whatsapp || "")}" inputmode="tel" placeholder="Ex.: 11 99999-9999 — botão do criador em Impulsione"></div>
         <div class="field"><label class="lb">Instrução de conferência manual</label>
           <textarea class="in" name="pixInstruction" maxlength="500" placeholder="Ex.: Pague, envie o comprovante em Impulsione e aguarde a conferência. O destaque só ativa depois da confirmação.">${esc(s.pixInstruction || "")}</textarea></div>
         <div class="field"><label class="lb">Vagas do Radar de Destaque</label>
@@ -3853,7 +3891,7 @@ function renderAdm() {
     const fd = new FormData(sf);
     try {
       await api("/api/admin/settings", { method: "POST", body: JSON.stringify({
-        price7: fd.get("price7"), price30: fd.get("price30"), pixKey: fd.get("pixKey"), pixInstruction: fd.get("pixInstruction"), vagas: fd.get("vagas"),
+        price7: fd.get("price7"), price30: fd.get("price30"), pixKey: fd.get("pixKey"), pixInstruction: fd.get("pixInstruction"), whatsapp: fd.get("whatsapp"), vagas: fd.get("vagas"),
       }) });
       toast("Ajustes salvos!");
       await loadAdm();
