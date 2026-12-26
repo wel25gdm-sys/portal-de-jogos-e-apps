@@ -1578,7 +1578,8 @@ function catalogVersion(now) {
   const items = allItems().filter((i) => i.status === "approved" && !i.paused)
     .map((i) => publicItem(i, now));
   return crypto.createHash("sha1").update(JSON.stringify({
-    items, settings: { price7: data.settings.price7,
+    items, appRating: appRatingSummary(),
+    settings: { price7: data.settings.price7,
       price30: data.settings.price30, vagas: data.settings.vagas } }))
     .digest("hex").slice(0, 16);
 }
@@ -1779,7 +1780,7 @@ const server = http.createServer(async (req, res) => {
       // Etapa 8: versão leve do catálogo para a vitrine perceber projeto novo
       // aprovado sem baixar o catálogo inteiro a cada poucos segundos.
       return sendJson(res, 200, { version: catalogVersion(now) },
-        { cache: "public, max-age=10, stale-while-revalidate=30" });
+        { cache: "public, max-age=5, stale-while-revalidate=10" });
     }
     if (p === "/api/catalog" && req.method === "GET") {
       checkFeaturedExpiry(false).catch(() => {});
@@ -1799,7 +1800,8 @@ const server = http.createServer(async (req, res) => {
           vagas: data.settings.vagas,
         },
         radar: { vagas: data.settings.vagas, ocupadas, livres: Math.max(0, data.settings.vagas - ocupadas) },
-      }, { cache: "public, max-age=15, stale-while-revalidate=60" });
+        appRating: appRatingSummary(),
+      }, { cache: "public, max-age=5, stale-while-revalidate=15" });
     }
 
 

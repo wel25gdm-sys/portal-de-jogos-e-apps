@@ -4,6 +4,12 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- Comentários aprovados visíveis (v61): ficha do jogo mostra média,
+  total, distribuição e comentários aprovados com atalho "ver comentários"
+  no topo; cards mostram nota com contagem; avaliações aprovadas do app
+  aparecem no menu (contagem) e no topo de Avaliar o app. Aprovar no ADM
+  publica na hora (catálogo/versão incluem nota do app, cache curto);
+  pendente/recusado/oculto continua fora. Cache app.js?v=61.
 - Impulsione: seção final limpa — anexar comprovante (imagem ou PDF),
   frase curta de orientação e um único botão verde grande Enviar
   comprovante no WhatsApp (sem botão azul de salvar nem texto repetitivo;

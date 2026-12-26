@@ -813,7 +813,7 @@ function storeRow(it) {
     <img class="store-ic ${hasIcon ? "has-icon" : "is-cover"}" src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.src='/icon-192.png'">
     <div class="store-tt"><b>${esc(it.name)}</b>
       ${desc ? `<p>${esc(desc)}</p>` : ""}
-      <span class="store-meta"><span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : "sem nota"}</span><em class="store-seal">${esc(seal)}</em></span>
+      <span class="store-meta"><span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") + " (" + it.rating.count + ")" : "sem nota"}</span><em class="store-seal">${esc(seal)}</em></span>
     </div>
   </div>`;
 }
@@ -1044,7 +1044,10 @@ function dotsMenuHtml() {
             `<span class="menu-switch${dark ? " on" : ""}" aria-hidden="true"></span>`)}
         `)}
         ${group("Comunidade", `
-          ${item("rate", MENU_ICONS.star, "Avaliar o app", "Aprovada após revisão")}
+          ${(() => { const ar = (state.appReviews && state.appReviews.rating) || (state.data && state.data.appRating) || { avg: null, count: 0 };
+            return item("rate", MENU_ICONS.star, "Avaliar o app",
+              ar.count ? "★ " + String(ar.avg).replace(".", ",") + " · " + ar.count + (ar.count === 1 ? " avaliação aprovada" : " avaliações aprovadas") : "Aprovada após revisão",
+              ar.count ? `<span class="menu-pill on">★ ${ar.count}</span>` : ""); })()}
           ${item("push", MENU_ICONS.bell, "Notificações", pushSub,
             `<span class="menu-pill${pushOn ? " on" : ""}">${pushPill}</span>`)}
         `)}
@@ -1131,6 +1134,13 @@ function renderModal() {
       <p>${rating.count
         ? `Nota de quem já avaliou: <b>${String(rating.avg).replace(".", ",")} de 5</b> (${rating.count} ${rating.count === 1 ? "avaliação aprovada" : "avaliações aprovadas"}).`
         : "Ainda não há avaliações aprovadas do app. A sua pode ser a primeira!"}</p>
+      ${data && data.reviews && data.reviews.length ? `<h3 style="margin:16px 0 12px;font-size:16px">💬 O que estão dizendo (${data.reviews.length})</h3>
+        ${data.reviews.map((r) => `<article class="app-review">
+            <b>${esc(r.name)}</b> ${starsRow(r.stars)}
+            ${r.comment ? `<p>${esc(r.comment)}</p>` : ""}
+            <small>${fmtDate(r.createdAt)}${r.edited ? " · editada" : ""}</small>
+          </article>`).join("")}
+        <h3 style="margin:20px 0 4px;font-size:16px">Avalie você também</h3>` : ""}
       <div id="app-review-err"></div>
       ${statusText ? `<div class="note" style="margin-bottom:14px">${statusText}</div>` : ""}
       <form id="app-review-form">
@@ -1147,14 +1157,7 @@ function renderModal() {
         <p>Sua avaliação entra <b>Pendente</b> e só aparece para o público depois da aprovação manual do Daniel. Uma por aparelho; editar volta para análise.</p>
       </form>
       ${mine ? `<button class="btn gray" id="app-review-delete">Excluir minha avaliação</button>` : ""}
-      <h3 style="margin:20px 0 12px;font-size:16px">Avaliações aprovadas</h3>
-      ${data && data.reviews && data.reviews.length
-        ? data.reviews.map((r) => `<article class="app-review">
-            <b>${esc(r.name)}</b> ${starsRow(r.stars)}
-            ${r.comment ? `<p>${esc(r.comment)}</p>` : ""}
-            <small>${fmtDate(r.createdAt)}${r.edited ? " · editada" : ""}</small>
-          </article>`).join("")
-        : `<div class="empty">Nenhuma avaliação aprovada ainda.</div>`}`);
+      `);
   }
   return "";
 }
@@ -1214,7 +1217,7 @@ function renderPortal() {
             </div>
             <div class="feat-info">
               <b>${esc(it.name)}</b>
-              <span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") : "⭐ Destaque"}</span>
+              <span>${esc(catLabel(it.category))} · ${it.rating && it.rating.count ? "★ " + String(it.rating.avg).replace(".", ",") + " (" + it.rating.count + ")" : "⭐ Destaque"}</span>
             </div>
           </div>`).join("")}</div>
         ${featured.length > 1 ? `<div class="feat-dots" id="feat-dots" aria-hidden="true">${featured.map((_, i) => `<span class="${i === 0 ? "on" : ""}"></span>`).join("")}</div>` : ""}
@@ -1935,7 +1938,7 @@ function renderReviewsSection(it) {
       </form>` : ""}
     </article>`).join("")
     : `<div class="empty">${rv ? "Ainda não há avaliações aqui. Seja o primeiro a avaliar — sem conta!" : "Carregando comentários..."}</div>`;
-  return `<h2 class="sec proj-sec">Avaliações e comentários</h2>
+  return `<h2 class="sec proj-sec" id="reviews-sec">Avaliações e comentários${rv && rv.commentsTotal ? ` (${rv.commentsTotal})` : ""}</h2>
     ${state.recoveryCode ? `<div class="note" style="margin-bottom:14px"><b>Guarde seu código de recuperação:</b>
       <div class="code-box" style="margin:10px 0">${esc(state.recoveryCode)}</div>
       Ele aparece só agora. Anote ou tire um print — é com ele que você cria uma senha nova se esquecer.
@@ -1984,7 +1987,7 @@ function renderDetail(it) {
         <img class="proj-icon ${it.icon ? "has-icon" : "is-cover"}" src="${esc(it.icon || thumbSrc(it))}" alt="" onerror="this.src='/icon-192.png'">
         <div class="proj-title">
           <h1>${esc(it.name)}</h1>
-          <p>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</p>
+          <p>${creatorLink(it)} · ${esc(catLabel(it.category))} · ${ratingText(it)}${it.rating && it.rating.count ? ` · <button type="button" class="link-btn" id="goto-reviews" style="font-weight:800">💬 ver comentários</button>` : ""}</p>
           ${badges(it)}
         </div>
       </div>
@@ -2114,7 +2117,11 @@ function bindPortal() {
   if (dotsBtn) dotsBtn.onclick = async (e) => {
     e.stopPropagation();
     state.menuOpen = !state.menuOpen;
-    if (state.menuOpen) await refreshPushState().catch(() => {});
+    if (state.menuOpen) {
+      await refreshPushState().catch(() => {});
+      // Contagem de avaliações aprovadas do app sempre fresca no menu.
+      loadAppReviews().then(() => { if (state.menuOpen) rerenderKeepScroll(); }).catch(() => {});
+    }
     rerenderKeepScroll();
   };
   document.body.classList.toggle("menu-lock", !!state.menuOpen);
@@ -2750,6 +2757,11 @@ function bindPortal() {
   };
   const close = $("#detail-close");
   if (close) close.onclick = () => closeProject();
+  const gotoReviews = $("#goto-reviews");
+  if (gotoReviews) gotoReviews.onclick = () => {
+    const sec = $("#reviews-sec");
+    if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const unavBack = $("#unavailable-back");
   if (unavBack) unavBack.onclick = () => closeProject();
   document.querySelectorAll("[data-lightbox]").forEach((img) => img.onclick = () => {
