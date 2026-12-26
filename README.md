@@ -4,6 +4,14 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- Perfil do criador refinado (v64): capa limpa sem borda amarela grossa,
+  avatar encaixado na borda inferior esquerda da capa, selo discreto, bio
+  sem avisos de perfil vazio, ícones SVG de redes só dos links preenchidos
+  (Instagram/YouTube/TikTok/X/Site), Compartilhar, métricas e projetos
+  aprovados. Editor só com foto, capa, nome/estúdio, apresentação, bloco
+  compacto Links/Redes, Salvar e prévia igual ao público (ADM coerente).
+  Associar projeto sem conta e Trocar senha foram para a aba separada
+  Conta e Segurança. Cache app.js?v=64.
 - Perfil do criador redesenhado (v63): /dev/<slug> com capa separada
   (degradê azul/amarelo sem capa), avatar sem sobrepor texto (foto ou
   inicial), selo de criador, data de entrada, bio curta (vazia some para

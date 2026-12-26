@@ -995,6 +995,23 @@ const SOCIAL_META = [
   ["instagram", "Instagram"], ["youtube", "YouTube"], ["tiktok", "TikTok"],
   ["x", "X (Twitter)"], ["site", "Site"],
 ];
+const SOCIAL_ICONS = {
+  instagram: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1" fill="currentColor" stroke="none"/>',
+  youtube: '<rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" stroke="none"/>',
+  tiktok: '<path d="M9 12a4 4 0 1 0 4 4V4c.6 2.5 2.4 4.4 5 5"/>',
+  x: '<path d="M4 4l16 16M20 4L4 20"/>',
+  site: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/>',
+};
+function socialIconSvg(k) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SOCIAL_ICONS[k] || SOCIAL_ICONS.site}</svg>`;
+}
+function socialIconsHtml(links, preview) {
+  const filled = SOCIAL_META.filter(([k]) => links && String(links[k] || "").trim());
+  if (!filled.length) return preview ? "" : "";
+  return `<div class="dev-socials">${filled.map(([k, label]) => preview
+    ? `<span class="dev-social" title="${label}" aria-label="${label}">${socialIconSvg(k)}</span>`
+    : `<button type="button" class="dev-social" data-social="${esc(links[k])}" data-social-name="${label}" title="${label}" aria-label="Abrir ${label}">${socialIconSvg(k)}</button>`).join("")}</div>`;
+}
 function profileAvatar(p, cls) {
   const img = p.photo || p.logo;
   if (img) return `<img class="${cls}" src="${esc(img)}" alt="Foto de ${esc(p.name)}" onerror="this.src='/icon-192.png'">`;
@@ -1012,7 +1029,6 @@ function renderDevUnavailable() {
   </div>`;
 }
 function renderDevProfile(p) {
-  const links = SOCIAL_META.filter(([k]) => p.links && p.links[k]);
   const fmtNum = (n) => Number(n || 0).toLocaleString("pt-BR");
   const stat = (label, value) => `<div class="dev-metric"><b>${fmtNum(value)}</b><span>${label}</span></div>`;
   const editBtn = p.isMe
@@ -1021,23 +1037,22 @@ function renderDevProfile(p) {
     <div class="back"><button id="dev-close" aria-label="Voltar">←</button><b>${esc(p.name)}</b>
       <span style="margin-left:auto;color:var(--mut);font-size:13px;font-weight:700">MUNDO APP</span></div>
     <div class="proj-wrap">
-      ${p.banner
-        ? `<div class="dev-banner"><img src="${esc(p.banner)}" alt="Capa de ${esc(p.name)}" onerror="this.parentElement.classList.add('dev-banner-default');this.remove()"></div>`
-        : `<div class="dev-banner dev-banner-default" aria-hidden="true"></div>`}
-      ${p.hidden ? `<div class="note" style="margin-top:14px">Este perfil está <b>oculto</b> pela moderação e não aparece para os visitantes. Só você e a administração veem esta prévia.</div>` : ""}
-      <div class="dev-head">
+      <div class="dev-cover-wrap">
+        ${p.banner
+          ? `<div class="dev-banner"><img src="${esc(p.banner)}" alt="Capa de ${esc(p.name)}" onerror="this.parentElement.classList.add('dev-banner-default');this.remove()"></div>`
+          : `<div class="dev-banner dev-banner-default" aria-hidden="true"></div>`}
         ${profileAvatar(p, "dev-avatar")}
+      </div>
+      ${p.hidden ? `<div class="note" style="margin-top:54px">Este perfil está <b>oculto</b> pela moderação e não aparece para os visitantes. Só você e a administração veem esta prévia.</div>` : ""}
+      <div class="dev-head${p.hidden ? " dev-head-hidden-note" : ""}">
         <div class="dev-title">
           <h1>${esc(p.name)}</h1>
-          <p><span class="dev-badge">✓ ${p.isAdminProfile ? "Criador do MUNDO APP" : "Criador"}</span></p>
-          ${p.memberSince ? `<p class="dev-since">No MUNDO APP desde ${fmtDate(p.memberSince)}</p>` : ""}
+          <p class="dev-sub"><span class="dev-badge">✓ ${p.isAdminProfile ? "Criador do MUNDO APP" : "Criador"}</span>${p.memberSince ? `<span class="dev-since">No MUNDO APP desde ${fmtDate(p.memberSince)}</span>` : ""}</p>
           ${p.logo && p.photo ? `<img class="dev-logo" src="${esc(p.logo)}" alt="Logotipo de ${esc(p.name)}" onerror="this.style.display='none'">` : ""}
         </div>
       </div>
-      ${p.bio ? `<p class="desc dev-bio">${esc(p.bio)}</p>`
-        : p.isMe ? `<p class="desc dev-bio" style="color:var(--mut)">Você ainda não escreveu sua apresentação. Toque em Editar meu perfil para contar quem você é.</p>` : ""}
-      ${links.length ? `<div class="dev-links">${links.map(([k, label]) =>
-        `<button type="button" class="chip-btn" data-social="${esc(p.links[k])}" data-social-name="${label}">${label} ↗</button>`).join("")}</div>` : ""}
+      ${p.bio ? `<p class="desc dev-bio">${esc(p.bio)}</p>` : ""}
+      ${socialIconsHtml(p.links)}
       <div class="actions proj-actions">
         <button class="btn" id="dev-share">Compartilhar perfil</button>
         ${editBtn}
@@ -1074,13 +1089,16 @@ function profileFormHtml(formId, p, errId) {
   return `<div id="${errId}"></div>
   <form id="${formId}" style="margin-top:6px">
     <div class="dev-preview" data-profile-preview>
-      ${bannerSrc ? `<img class="dev-preview-banner" data-preview-banner src="${esc(bannerSrc)}" alt="">`
-        : `<div class="dev-preview-banner dev-banner-default" data-preview-banner></div>`}
-      <div class="dev-preview-head">
+      <div class="dev-cover-wrap preview">
+        ${bannerSrc ? `<img class="dev-preview-banner" data-preview-banner src="${esc(bannerSrc)}" alt="">`
+          : `<div class="dev-preview-banner dev-banner-default" data-preview-banner></div>`}
         ${avatarSrc ? `<img class="dev-avatar small" data-preview-avatar src="${esc(avatarSrc)}" alt="">`
           : `<span class="dev-avatar small avatar-initial" data-preview-avatar aria-hidden="true">${esc((v.displayName || v.name || "?").trim().charAt(0).toUpperCase() || "?")}</span>`}
+      </div>
+      <div class="dev-preview-head">
         <div><b data-preview-name>${esc(v.displayName || v.name || "")}</b>
-        <span data-preview-bio>${esc(v.bio || "Sua apresentação aparece aqui.")}</span></div>
+        <span data-preview-bio>${esc(v.bio || "")}</span>
+        <div data-preview-socials>${socialIconsHtml(links, true)}</div></div>
       </div>
     </div>
     ${uploadWidgetHtml(scope, "avatar")}
@@ -1090,9 +1108,12 @@ function profileFormHtml(formId, p, errId) {
     <div class="field"><label class="lb">Apresentação curta <small>(até 600 caracteres)</small></label>
       <textarea class="in" name="bio" maxlength="600" placeholder="Conte quem você é, o que cria e o que vem por aí...">${esc(v.bio || "")}</textarea></div>
     <input type="hidden" name="logo" value="${esc(v.logo || "")}">
-    <p style="color:var(--mut);font-size:13.5px;line-height:1.5;margin:0 0 14px">Redes sociais: cole o link completo ou só o @usuário. Deixe vazio o que não tiver. Seu e-mail e contato <b>nunca</b> aparecem no perfil público.</p>
-    ${SOCIAL_META.map(([k, label]) => field(label, "link_" + k, links[k],
-      k === "site" ? "https://seusite.com.br" : "@seuusuario ou https://...")).join("")}
+    <div class="links-block">
+      <b>Links / Redes</b>
+      <p>Cole o link completo ou só o @usuário. Vazio não aparece no perfil. Seu e-mail nunca aparece.</p>
+      ${SOCIAL_META.map(([k, label]) => field(label, "link_" + k, links[k],
+        k === "site" ? "https://seusite.com.br" : "@seuusuario ou https://...")).join("")}
+    </div>
     <button class="btn" type="submit" style="width:100%;padding:15px">Salvar perfil público</button>
   </form>`;
 }
@@ -1114,10 +1135,16 @@ function bindProfilePreview(form) {
   if (!form) return;
   const nameEl = form.querySelector("[data-preview-name]");
   const bioEl = form.querySelector("[data-preview-bio]");
+  const socialsEl = form.querySelector("[data-preview-socials]");
   form.addEventListener("input", () => {
     const fd = new FormData(form);
     if (nameEl) nameEl.textContent = String(fd.get("displayName") || "").trim() || "Seu nome";
-    if (bioEl) bioEl.textContent = String(fd.get("bio") || "").trim() || "Sua apresentação aparece aqui.";
+    if (bioEl) bioEl.textContent = String(fd.get("bio") || "").trim();
+    if (socialsEl) {
+      const links = {};
+      for (const [k] of SOCIAL_META) links[k] = fd.get("link_" + k);
+      socialsEl.innerHTML = socialIconsHtml(links, true);
+    }
   });
 }
 
@@ -1428,6 +1455,7 @@ function creatorTabsHtml() {
     ["planos", "🚀 Impulsione seu projeto"],
     ["desempenho", "Desempenho e Avaliações"],
     ["perfil", "Perfil público"],
+    ["conta", "Conta e Segurança"],
     ["avisos", `Avisos${state.unread ? ` (${state.unread})` : ""}`],
   ];
   return `<div class="creator-tabs" role="tablist" aria-label="Painel do criador">${tabs.map(([k, label]) =>
@@ -1660,6 +1688,9 @@ function renderConta() {
         </div>
         ${state.profileFormOpen && state.myProfile ? profileFormHtml("profile-form", state.myProfile, "profile-err") : ""}
       </div>
+      </div>
+      <div data-creator-section="conta" class="${state.creatorTab === "conta" ? "" : "hidden"}">
+      <h2 class="sec">Conta e Segurança</h2>
       <div class="disc-card" style="margin-bottom:18px">
         <b>🔗 Associar projeto enviado sem conta</b>
         <p>Enviou um projeto antes de criar a conta? Cole o <b>código de associação</b> que apareceu no envio e ele passa a ser seu aqui na Área do criador.</p>
