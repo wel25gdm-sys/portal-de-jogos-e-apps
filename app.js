@@ -213,7 +213,7 @@ function trackEvent(it, kind) {
 
 /* ================= PORTAL PÚBLICO ================= */
 const state = { devProfile: null, devProfileSlug: null, devUnavailable: false, myProfile: null, profileFormOpen: false, discoverId: null, discoverSeen: [], view: "vitrine", filter: "tudo", category: "Em alta", search: "", data: null, detail: null, detailUnavailable: false, lightbox: null, savedScroll: 0, user: null, authMode: "login", myProjects: [], dashboard: null, notifications: [], unread: 0, notifOpen: false, notifPrefs: null, notifPrefsOpen: false, historyFor: null, editing: null, recoveryCode: null, submittedClaim: null, pendingClaimCode: "", trackResult: null, trackError: "", trackCode: "", reviews: null, reviewsFor: null, reviewStars: 0, reportFor: null, creatorTab: "projetos", performance: null, featuredFor: null, replyFor: null,
-  menuOpen: false, modal: null, appReviews: null, appReviewStars: 0, pushOn: null, formImages: null, proofImages: {}, creatorTabsScroll: 0, mediaIndex: 0 };
+  menuOpen: false, modal: null, appReviews: null, appReviewStars: 0, pushOn: null, formImages: null, proofImages: {}, creatorTabsScroll: 0, mediaIndex: 0, creatorFormOpen: false };
 // Etapa 5: página individual de cada projeto aprovado, com endereço próprio
 // /projeto/<id> (o link antigo /?item=<id> continua abrindo a mesma página).
 function projectPath(id) { return "/projeto/" + encodeURIComponent(id); }
@@ -542,6 +542,25 @@ function uploadsBusy(store) {
     .some((e) => e && e.busy);
 }
 
+// Rota inicial da Área do criador: login, cadastro, recuperação, menu
+// Sou criador e aba Enviar (já logado) abrem sempre Meus Projetos — dados
+// da conta, botão + Cadastrar Jogo ou App e Resumo dos meus projetos.
+// O formulário só abre por toque explícito no botão + Cadastrar Jogo ou
+// App, na aba Cadastrar Jogo ou App ou em Editar/Corrigir um projeto.
+function openCreatorHome() {
+  state.editing = null;
+  state.submittedClaim = null;
+  state.creatorFormOpen = false;
+  state.creatorTab = "projetos";
+  state.view = "conta";
+  window.scrollTo(0, 0);
+  renderPortal();
+  // Atualiza projetos/resumo sem travar a abertura do painel.
+  loadMyProjects().then(() => {
+    if (state.user && state.view === "conta" && state.creatorTab === "projetos" && !state.recoveryCode)
+      renderPortal();
+  }).catch(() => {});
+}
 // Navegação do formulário do criador: abrir empilha um estado próprio para
 // o botão Voltar do celular fechar o cadastro e voltar ao painel, sem sair
 // do app nem ficar preso no envio.
@@ -550,6 +569,7 @@ function openCreatorForm(editing) {
   state.formImages = null;
   ensureFormImages(state.editing);
   state.submittedClaim = null;
+  state.creatorFormOpen = true;
   state.view = "enviar";
   history.pushState({ mundo: "creator-form" }, "", "/");
   window.scrollTo(0, 0);
@@ -558,6 +578,7 @@ function openCreatorForm(editing) {
 function closeCreatorForm(tab) {
   state.editing = null;
   state.submittedClaim = null;
+  state.creatorFormOpen = false;
   state.creatorTab = tab || "projetos";
   state.view = "conta";
   window.scrollTo(0, 0);
@@ -571,13 +592,18 @@ function backFromCreatorForm(tab) {
 window.addEventListener("popstate", (e) => {
   if (IS_ADM || !state.data) return;
   if (e.state && e.state.mundo === "creator-form") {
-    if (state.user) { state.view = "enviar"; renderPortal(); }
+    // Avançar no histórico nunca reabre o formulário sozinho: fora dele,
+    // cai em Meus Projetos e o estado vira o do painel.
+    if (state.user && !(state.view === "enviar" && state.creatorFormOpen)) {
+      history.replaceState({ mundo: "creator-panel" }, "", "/");
+      openCreatorHome();
+    }
     return;
   }
   if (state.view === "enviar" && state.user) {
-    // Inclui a confirmação pós-envio: Voltar fecha para o painel e nunca
-    // reabre o formulário já enviado.
-    closeCreatorForm(state.creatorTab === "cadastrar" ? "projetos" : state.creatorTab);
+    // Inclui a confirmação pós-envio: Voltar fecha para Meus Projetos e
+    // nunca reabre o formulário já enviado.
+    closeCreatorForm("projetos");
     return;
   }
   const slug = routeDevSlug();
@@ -1223,7 +1249,7 @@ function renderPortal() {
   <nav class="bottom">
     <button data-view="vitrine" class="${state.view === "vitrine" ? "on" : ""}">${ICONS.grid}Vitrine</button>
     <button data-view="explorar" class="${state.view === "explorar" ? "on" : ""}">${ICONS.compass}Explorar</button>
-    <button data-view="enviar" class="${state.view === "enviar" ? "on" : ""}">${ICONS.plus}Enviar</button>
+    <button data-view="enviar" class="${state.view === "enviar" || state.view === "conta" ? "on" : ""}">${ICONS.plus}Enviar</button>
   </nav>
   ${state.devProfile ? renderDevProfile(state.devProfile) : state.devUnavailable ? renderDevUnavailable() : ""}
   ${state.detail ? renderDetail(state.detail) : state.detailUnavailable ? renderUnavailable() : ""}
@@ -1611,6 +1637,12 @@ async function loadMyProjects() {
 }
 
 function renderEnviar() {
+  // Logado sem toque explícito no cadastro: a rota é Meus Projetos, nunca
+  // o formulário aberto sozinho (trava defensiva de qualquer caminho).
+  if (state.user && !state.submittedClaim && !state.creatorFormOpen) {
+    state.creatorTab = "projetos";
+    return renderConta();
+  }
   // Porta de entrada do criador: visitante não vê formulário aberto.
   // O cadastro de jogo/app só existe dentro da conta do criador.
   if (!state.user && !state.editing) {
@@ -2015,10 +2047,20 @@ function bindPortal() {
   bindFeatCarousel();
   const goCreator = async () => {
     state.menuOpen = false; state.modal = null;
-    state.view = state.user ? "conta" : "enviar"; state.detail = null; state.devProfile = null; state.devUnavailable = false;
+    state.detail = null; state.devProfile = null; state.devUnavailable = false;
     if (location.pathname !== "/") history.pushState({}, "", "/");
+    if (state.user) {
+      // Sou criador logado abre Meus Projetos, não o formulário nem a
+      // última aba usada.
+      state.editing = null; state.submittedClaim = null; state.creatorFormOpen = false;
+      state.creatorTab = "projetos"; state.view = "conta";
+      window.scrollTo(0, 0);
+      try { await loadMyProjects(); await loadNotifications(); } catch (e) {}
+      renderPortal();
+      return;
+    }
+    state.view = "enviar";
     window.scrollTo(0, 0);
-    if (state.user) { try { await loadMyProjects(); await loadNotifications(); } catch (e) {} }
     renderPortal();
   };
   const dotsBtn = $("#dots-btn");
@@ -2346,6 +2388,8 @@ function bindPortal() {
     try {
       const r = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify(payload) });
       state.user = r.user;
+      // Login, cadastro novo e recuperação caem em Meus Projetos.
+      state.editing = null; state.submittedClaim = null; state.creatorFormOpen = false;
       state.creatorTab = "projetos";
       state.view = "conta";
       await afterAuth();
@@ -2364,7 +2408,11 @@ function bindPortal() {
     catch (e) { toast(state.recoveryCode); }
   };
   const codeSaved = $("#code-saved");
-  if (codeSaved) codeSaved.onclick = () => { state.recoveryCode = null; state.view = "conta"; renderPortal(); };
+  if (codeSaved) codeSaved.onclick = () => {
+    state.recoveryCode = null; state.editing = null; state.submittedClaim = null;
+    state.creatorFormOpen = false; state.creatorTab = "projetos"; state.view = "conta";
+    window.scrollTo(0, 0); renderPortal();
+  };
   const trackForm = $("#track-form");
   if (trackForm) trackForm.onsubmit = async (e) => {
     e.preventDefault();
@@ -2406,7 +2454,7 @@ function bindPortal() {
     if (sub) await api("/api/push/unbind", { method: "POST",
       body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
     await api("/api/auth/logout", { method: "POST", body: "{}" }).catch(() => {});
-    state.user = null; state.myProjects = []; state.dashboard = null; state.performance = null; state.notifications = []; state.unread = 0; state.creatorTab = "projetos"; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.submittedClaim = null;
+    state.user = null; state.myProjects = []; state.dashboard = null; state.performance = null; state.notifications = []; state.unread = 0; state.creatorTab = "projetos"; state.notifOpen = false; state.notifPrefs = null; state.historyFor = null; state.editing = null; state.submittedClaim = null; state.creatorFormOpen = false;
     state.myProfile = null; state.profileFormOpen = false;
     if (state.data && state.data.settings) delete state.data.settings.pixKey;
     // Sessão encerrada no servidor: o Voltar do celular não reabre o formulário.
@@ -2518,10 +2566,15 @@ function bindPortal() {
   document.querySelectorAll("[data-chip]").forEach((b) => b.onclick = () => { state.category = b.dataset.chip; renderPortal(); });
   document.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => {
     state.menuOpen = false; state.modal = null; state.detail = null; state.detailUnavailable = false; state.devProfile = null; state.devUnavailable = false;
-    if (b.dataset.view === "enviar" && state.user && !state.submittedClaim) { openCreatorForm(null); return; }
-    state.view = b.dataset.view;
     if (location.pathname !== "/") history.pushState({}, "", "/");
-    if (state.view === "enviar") state.editing = null;
+    if (b.dataset.view === "enviar" && state.user) {
+      // Enviar já logado abre Meus Projetos; o formulário só pelo botão
+      // + Cadastrar Jogo ou App ou pela aba Cadastrar Jogo ou App.
+      openCreatorHome();
+      return;
+    }
+    state.view = b.dataset.view;
+    if (state.view === "enviar") { state.editing = null; state.creatorFormOpen = false; }
     window.scrollTo(0, 0); renderPortal();
   });
   document.querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { state.category = b.dataset.cat; state.view = "vitrine"; window.scrollTo(0, 0); renderPortal(); });
@@ -2850,6 +2903,7 @@ function bindPortal() {
         const r = await api(editId ? "/api/dev/project/update" : "/api/submit",
           { method: "POST", body: JSON.stringify(editId ? { ...payload, id: editId } : payload) });
         state.editing = null;
+        state.creatorFormOpen = false;
         await loadMyProjects().catch(() => {});
         await loadCatalog().catch(() => {});
         // O formulário enviado sai do histórico: Voltar do celular não o reabre.

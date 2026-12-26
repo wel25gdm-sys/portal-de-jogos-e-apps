@@ -4,6 +4,13 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- Rota inicial da Área do criador: login, cadastro, recuperação, menu
+  Sou criador e aba Enviar (já logado) abrem sempre Meus Projetos (dados
+  da conta, botão + Cadastrar Jogo ou App e Resumo dos meus projetos).
+  O formulário Cadastrar Jogo ou App só abre por toque explícito nesse
+  botão ou na aba Cadastrar Jogo ou App; visitante vê a porta do criador
+  e o Voltar do celular nunca reabre o formulário sozinho.
+
 - Fichas da Raposa Aventureira e do Coroa de Ouro com imagem e vídeo de
   apresentação enviados pelo Daniel (25/12/2026), otimizados e servidos
   pelo próprio MUNDO APP no carrossel Mídia adaptativo (quadro na
