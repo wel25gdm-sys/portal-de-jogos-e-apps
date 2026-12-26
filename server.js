@@ -717,6 +717,8 @@ function publicItem(it, now) {
     gallery: Array.isArray(it.gallery) ? it.gallery : [],
     priceType: it.priceType, price: it.price, link: it.link,
     linkType: it.linkType, orientation: it.orientation,
+    downloadable: !!(it.downloadable && it.downloadLink),
+    downloadLink: it.downloadable && /^https:\/\/[^\s]+\.[^\s]+/i.test(it.downloadLink || "") ? it.downloadLink : "",
     requirements: it.requirements, plan: it.plan,
     status: it.status, paused: !!it.paused,
     featured: !!it.featured, sponsored: !!it.sponsored,
@@ -2334,6 +2336,10 @@ const server = http.createServer(async (req, res) => {
       priceType: "gratis", price: "", plan: "base", pixProof: "", pixProofImage: "",
       link: clean(b.link, 500),
       linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
+      // Baixável/instalável (26/12/2026): Sim guarda o link de download
+      // opcional; Não limpa e ignora qualquer link enviado.
+      downloadable: b.downloadable === true || b.downloadable === "sim",
+      downloadLink: (b.downloadable === true || b.downloadable === "sim") ? clean(b.downloadLink, 500) : "",
       orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
       version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || "1.0.0",
       video: clean(b.video, 500), videoUpload: clean(b.videoUpload, 200),
@@ -2354,6 +2360,8 @@ const server = http.createServer(async (req, res) => {
       if (f.videoUpload && !videoRefAllowed(f.videoUpload, user, admin, current))
         return "O vídeo precisa ser enviado da galeria do celular (MP4 ou MOV, até 60 segundos). Envie de novo ou remova o vídeo.";
       if (f.video && !videoEmbed(f.video)) return VIDEO_ERROR;
+      if (f.downloadable && f.downloadLink && !/^https:\/\/[^\s]+\.[^\s]+/i.test(f.downloadLink))
+        return "O link de download precisa ser um endereço completo e seguro, começando com https:// — ou deixe o campo vazio.";
       return null;
     };
 
@@ -3147,6 +3155,8 @@ const server = http.createServer(async (req, res) => {
             priceType: b.priceType === "pago" ? "pago" : "gratis",
             price: clean(b.price, 30), link: clean(b.link, 500),
             linkType: ["web", "apk", "externo"].includes(b.linkType) ? b.linkType : "web",
+            downloadable: b.downloadable === true || b.downloadable === "sim",
+            downloadLink: (b.downloadable === true || b.downloadable === "sim") ? clean(b.downloadLink, 500) : "",
             orientation: clean(b.orientation, 40), requirements: clean(b.requirements, 200),
             plan: ["base", "d7", "d30"].includes(b.plan) ? b.plan : "base",
             version: clean(b.version, 20).replace(/[^0-9A-Za-z.\-+]/g, "") || it.version || "1.0.0",
@@ -3168,6 +3178,8 @@ const server = http.createServer(async (req, res) => {
           if (f.videoUpload && !videoRefAllowed(f.videoUpload, null, true, current))
             return sendJson(res, 400, { error: "O vídeo enviado não é válido. Remova ou envie de novo pela galeria." });
           if (f.video && !videoEmbed(f.video)) return sendJson(res, 400, { error: VIDEO_ERROR });
+          if (f.downloadable && f.downloadLink && !/^https:\/\/[^\s]+\.[^\s]+/i.test(f.downloadLink))
+            return sendJson(res, 400, { error: "O link de download precisa ser um endereço completo e seguro, começando com https:// — ou deixe o campo vazio." });
           if (!f.gallery.length) f.gallery = [f.cover];
           if (current.status === "approved" && !current.paused &&
               f.version !== (current.version || "1.0.0")) {

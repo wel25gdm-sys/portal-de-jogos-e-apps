@@ -773,3 +773,14 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   app, contadores pelo que é mostrado. Estatísticas, Pedidos
   Pix, configurações, dados e segurança intactos.
   Cache app.js?v=60 / SW mundo-app-v60.
+- Projeto baixável (26/12, v69): envio/edição do criador e do ADM
+  perguntam "Este projeto é baixável ou instalável no celular?"
+  (Sim/Não); Sim exibe link de download opcional (https validado no
+  cliente e no servidor), Não oculta e limpa o link. Botão Baixar
+  só na ficha interna, quando Sim + link configurado, com aviso de
+  saída igual Jogar/Abrir e os três botões compactos numa linha;
+  Vitrine/listas sem botão de baixar. Publicados atuais seguem sem
+  download (padrão Não); edição de aprovado volta a Pendente como
+  antes; análise do ADM mostra a opção e o link. Arquivo de
+  download não é hospedado — só link externo.
+  Cache app.js?v=69 / SW mundo-app-v69.

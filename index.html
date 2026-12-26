@@ -6,7 +6,7 @@
 <title>MUNDO APP — Descubra. Jogue. Explore.</title>
 <meta name="description" content="🎮📱 Descubra jogos grátis e apps úteis direto no celular! Vitrine rápida, lançamentos e destaques em um só lugar. ✨🚀">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="/app.js?v=68" as="script">
+<link rel="preload" href="/app.js?v=69" as="script">
 <link rel="preload" href="/logo-mundo-app.png?v=4" as="image">
 <link rel="preload" href="/capas/raposa-aventureira.jpg?v=1" as="image" fetchpriority="high">
 <link rel="preload" href="/capas/coroa-de-ouro.jpg?v=1" as="image">
@@ -187,6 +187,13 @@
   .proj-title p{margin:6px 0 0;color:var(--mut);font-size:15px;line-height:1.45}
   .proj-actions{margin:20px 0 4px}
   .proj-actions .btn:first-child{flex:2;background:linear-gradient(135deg,var(--blue),var(--sky));box-shadow:0 8px 20px rgba(11,94,215,.35)}
+  /* Baixável (26/12/2026): Jogar/Abrir + Baixar + Compartilhar numa
+     linha só, compactos e harmônicos até 320px, sem estourar. */
+  .proj-actions.has-download{flex-wrap:nowrap;gap:8px}
+  .proj-actions.has-download .btn{min-width:0;padding:14px 4px;font-size:13.5px;white-space:nowrap}
+  .proj-actions.has-download .btn:first-child{flex:1.25}
+  .proj-actions.has-download .btn.dl{flex:.85;background:linear-gradient(135deg,#0a7d42,#12b76a);color:#fff;box-shadow:0 8px 20px rgba(10,125,66,.30)}
+  .proj-actions.has-download .btn.ghost{flex:1.2}
   .proj-layout{display:block}
   .proj-sec{margin:26px 0 12px;font-size:19px}
   .proj-gal{padding:2px 2px 8px;max-width:none;margin:0;scroll-snap-type:x mandatory}
@@ -775,6 +782,6 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=68"></script>
+<script src="/app.js?v=69"></script>
 </body>
 </html>
