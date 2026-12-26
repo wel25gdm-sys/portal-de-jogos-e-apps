@@ -3100,7 +3100,7 @@ async function bootPortal() {
 
 /* ================= ADM PORTAL ================= */
 const adm = { tab: "inicio", data: null, recovery: null, search: "", editing: null, images: null, ratingsFor: null, analyzing: null, manageFor: null, profileFormOpen: false,
-  statsPeriod: "30", statsGranularity: "day", statsData: null, statsLoading: false, statsError: "", statsBucket: null };
+  statsPeriod: "30", statsGranularity: "day", statsData: null, statsLoading: false, statsError: "", statsBucket: null, tabsScroll: 0, tabsCenter: true };
 const ADM_TABS = [
   ["inicio", "Início"], ["estatisticas", "Estatísticas"], ["pendente", "Pendente"], ["correcao", "Em correção"], ["aprovado", "Aprovado"], ["destaque", "Destaque Ativo"],
   ["pausado", "Pausado"], ["rejeitados", "Rejeitados"], ["todos", "Todos"], ["pedidos-pix", "Pedidos Pix"],
@@ -3123,6 +3123,19 @@ function statusBadge(it) {
   if (it.status === "rejected") return '<span class="status rejected">Recusado</span>';
   if (it.paused) return '<span class="status paused">Pausado</span>';
   return '<span class="status approved">Aprovado</span>';
+}
+function fmtDateShort(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+}
+function featuredBadge(it) {
+  if (!it.sponsored) return '<span class="status featured-editorial">⭐ Destaque Editorial</span>';
+  const plan = (it.featuredRequest && it.featuredRequest.plan) || it.plan;
+  const dias = plan === "d30" ? 30 : plan === "d7" ? 7 : null;
+  const partes = ["⭐ Destaque Pago"];
+  if (dias) partes.push(dias + " dias");
+  if (it.featuredUntil) partes.push("até " + fmtDateShort(it.featuredUntil));
+  return `<span class="status featured-paid">${partes.join(" · ")}</span>`;
 }
 function fmtDate(iso) {
   if (!iso) return "";
@@ -3162,7 +3175,7 @@ function admCard(it) {
     <div class="rowcard">
       ${thumbImg(it)}
       <div class="tt"><b>${esc(it.name)}</b><span>${esc(it.creator)} · ${esc(catLabel(it.category))} · ${ratingText(it)}</span>${badges(it)}</div>
-      ${statusBadge(it)}
+      ${adm.tab === "destaque" && it.featuredActive ? featuredBadge(it) : statusBadge(it)}
     </div>
     <div class="adm-meta">
       ${it.ownerName ? `<span>👤 ${esc(it.ownerName)}</span>` : ""}
@@ -3170,7 +3183,8 @@ function admCard(it) {
       <span>👁 ${it.stats ? it.stats.views : 0}</span>
       <span>🖱 ${it.stats ? it.stats.clicks : 0}</span>
       <span>${fmtDate(it.createdAt)}</span>
-      ${it.featuredActive ? `<span class="ck-badge paid">⭐ ${it.sponsored ? "Patrocinado até " + fmtDate(it.featuredUntil) : "Destaque editorial"}</span>` : ""}
+      ${it.featuredActive && adm.tab !== "destaque" ? `<span class="ck-badge paid">⭐ ${it.sponsored ? "Patrocinado até " + fmtDate(it.featuredUntil) : "Destaque editorial"}</span>` : ""}
+      ${adm.tab === "destaque" && it.sponsored && it.featuredUntil ? `<span>Validade até ${fmtDate(it.featuredUntil)} · faltam ${Math.max(0, Math.ceil((new Date(it.featuredUntil) - Date.now()) / 86400000))} dia(s)</span>` : ""}
       ${pixPendente ? `<span class="ck-badge wait">⏳ Pedido Pix ${esc(it.featuredRequest.orderId || "")} aguardando</span>` : ""}
     </div>
     ${it.decision && it.decision.reason && (it.status === "changes_requested" || it.status === "rejected")
@@ -3586,6 +3600,8 @@ async function loadAdm() {
 }
 function renderAdm() {
   const d = adm.data;
+  const oldTabs = document.querySelector(".tabs");
+  if (oldTabs) adm.tabsScroll = oldTabs.scrollLeft;
   const pend = d.items.filter((i) => i.status === "pending").length;
   const corr = d.items.filter((i) => i.status === "changes_requested").length;
   const reps = d.reports.filter((r) => r.status === "aberto").length;
@@ -3617,17 +3633,24 @@ function renderAdm() {
       </div>`).join("")
       : `<div class="empty">Nenhum reporte. Quando alguém reportar um link quebrado, aparece aqui.</div>`;
   } else if (adm.tab === "comentarios") {
-    const reviews = d.reviewsDetail || [];
+    const seenReview = new Set();
+    const reviews = (d.reviewsDetail || []).filter((r) => !seenReview.has(r.id) && seenReview.add(r.id));
     const pendentes = reviews.filter((r) => r.status === "pending");
-    const denunciados = reviews.filter((r) => (r.reports.length && r.status !== "hidden" && r.status !== "pending") || (r.reply && r.reply.reports && r.reply.reports.length && r.reply.status !== "hidden"));
+    const shownReview = new Set(pendentes.map((r) => r.id));
+    const denunciados = reviews.filter((r) => !shownReview.has(r.id) &&
+      ((r.reports.length && r.status !== "hidden" && r.status !== "pending") || (r.reply && r.reply.reports && r.reply.reports.length && r.reply.status !== "hidden")));
+    denunciados.forEach((r) => shownReview.add(r.id));
+    const restantes = reviews.filter((r) => !shownReview.has(r.id));
     main = `<div class="adm-card"><b>Avaliações e comentários dos projetos</b>
       <div class="info">Avaliação nova entra <b>Pendente</b> e só aparece na ficha e na média depois que você <b>aprovar</b> aqui. <b>Recusar</b> não publica. <b>Ocultar</b> tira da página e da média. <b>Remover</b> apaga de vez. Só você modera.</div></div>`
       + (pendentes.length ? `<h2 class="sec">⏳ Aguardando aprovação (${pendentes.length})</h2>` + pendentes.map((r) => admReviewCard(r, true)).join("") : "")
       + (denunciados.length ? `<h2 class="sec">Denunciados (${denunciados.length})</h2>` + denunciados.map((r) => admReviewCard(r, true)).join("") : "")
-      + (reviews.length ? `<h2 class="sec">Todas as avaliações (${reviews.length})</h2>` + reviews.map((r) => admReviewCard(r, true)).join("")
+      + (restantes.length ? `<h2 class="sec">${shownReview.size ? "Outras avaliações" : "Todas as avaliações"} (${restantes.length})</h2>` + restantes.map((r) => admReviewCard(r, true)).join("")
+        : reviews.length ? ""
         : `<div class="empty">Nenhuma avaliação ainda. Quando avaliarem os projetos (sem conta), os comentários aparecem aqui para moderação.</div>`);
   } else if (adm.tab === "avaliacoes-app") {
-    const list = d.appReviewsDetail || [];
+    const seenApp = new Set();
+    const list = (d.appReviewsDetail || []).filter((r) => !seenApp.has(r.id) && seenApp.add(r.id));
     const rating = d.appRating || { avg: null, count: 0 };
     const statusLabel = { pending: ["Pendente", "pending"], approved: ["Aprovada", "approved"],
       rejected: ["Recusada", "rejected"], hidden: ["Oculta", "paused"] };
@@ -3761,11 +3784,25 @@ function renderAdm() {
     </div>
   </div></div>
   <div class="tabs">${ADM_TABS.map(([k, label]) =>
-    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}${k === "avaliacoes-app" && appPend ? `<span class="n">${appPend}</span>` : ""}${k === "pedidos-pix" && pixPend ? `<span class="n">${pixPend}</span>` : ""}</button>`).join("")}</div>
+    `<button data-tab="${k}" class="${adm.tab === k ? "on" : ""}" aria-selected="${adm.tab === k}">${label}${k === "pendente" && pend ? `<span class="n">${pend}</span>` : ""}${k === "correcao" && corr ? `<span class="n">${corr}</span>` : ""}${k === "reportes" && reps ? `<span class="n">${reps}</span>` : ""}${k === "comentarios" && den ? `<span class="n">${den}</span>` : ""}${k === "avaliacoes-app" && appPend ? `<span class="n">${appPend}</span>` : ""}${k === "pedidos-pix" && pixPend ? `<span class="n">${pixPend}</span>` : ""}</button>`).join("")}</div>
   <main><section><div class="wrap">${main}</div></section></main>`;
 
-  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; adm.analyzing = null; renderAdm(); if (adm.tab === "estatisticas") loadAdmStats(); });
-  document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.goto; adm.editing = null; adm.analyzing = null; window.scrollTo(0, 0); renderAdm(); if (adm.tab === "estatisticas") loadAdmStats(); });
+  const admTabs = document.querySelector(".tabs");
+  if (admTabs) {
+    admTabs.scrollLeft = adm.tabsScroll || 0;
+    admTabs.onscroll = () => { adm.tabsScroll = admTabs.scrollLeft; };
+    const activeTab = admTabs.querySelector("button.on");
+    if (activeTab) {
+      const target = Math.max(0, activeTab.offsetLeft - (admTabs.clientWidth - activeTab.offsetWidth) / 2);
+      const fullyVisible = activeTab.offsetLeft >= admTabs.scrollLeft &&
+        activeTab.offsetLeft + activeTab.offsetWidth <= admTabs.scrollLeft + admTabs.clientWidth;
+      if ((adm.tabsCenter || !fullyVisible) && Math.abs(admTabs.scrollLeft - target) > 4)
+        admTabs.scrollTo({ left: target, behavior: "smooth" });
+    }
+    adm.tabsCenter = false;
+  }
+  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.tab; adm.editing = null; adm.analyzing = null; adm.tabsCenter = true; renderAdm(); if (adm.tab === "estatisticas") loadAdmStats(); });
+  document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { adm.tab = b.dataset.goto; adm.editing = null; adm.analyzing = null; adm.tabsCenter = true; window.scrollTo(0, 0); renderAdm(); if (adm.tab === "estatisticas") loadAdmStats(); });
   document.querySelectorAll("[data-stats-period]").forEach((b) => b.onclick = () => { adm.statsPeriod = b.dataset.statsPeriod; adm.statsBucket = null; loadAdmStats(); renderAdm(); });
   document.querySelectorAll("[data-stats-granularity]").forEach((b) => b.onclick = () => { adm.statsGranularity = b.dataset.statsGranularity; adm.statsBucket = null; loadAdmStats(); renderAdm(); });
   document.querySelectorAll("[data-stats-bucket]").forEach((b) => b.onclick = () => { adm.statsBucket = adm.statsBucket === b.dataset.statsBucket ? null : b.dataset.statsBucket; renderAdm(); });

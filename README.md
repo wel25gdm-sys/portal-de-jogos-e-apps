@@ -692,3 +692,14 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   o WhatsApp) e aviso curto de ativação manual mantidos; lógica,
   segurança e dados intactos. Claro/escuro grafite.
   Cache app.js?v=58 / SW mundo-app-v58.
+- ADM abas/destaque/avaliações (25/12 noite, v60): barra de abas
+  superior preserva a rolagem entre renders, aba selecionada azul
+  bem marcada e centraliza suavemente ao tocar (sem pular ao
+  início nem cortar rótulos). Aba Destaque Ativo mostra selo
+  "⭐ Destaque Editorial" ou "⭐ Destaque Pago · X dias · até
+  DD/MM" (+ validade/dias restantes no card), sem repetir no
+  meta. Avaliações ADM sem card repetido: dedupe por id entre
+  Aguardando aprovação/Denunciados/Outras e nas avaliações do
+  app, contadores pelo que é mostrado. Estatísticas, Pedidos
+  Pix, configurações, dados e segurança intactos.
+  Cache app.js?v=60 / SW mundo-app-v60.
