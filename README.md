@@ -4,6 +4,13 @@ Loja web de jogos e aplicativos estilo Play Store, criada por Daniel.
 Descubra. Jogue. Explore. Um universo de jogos e aplicativos para você se divertir!
 Mora no endereço próprio: https://portal-de-jogos-e-apps.onrender.com
 
+- BarberMaster Pro cadastrado (26/12/2026): app do Daniel no Lovable
+  (https://barbermasterpro.lovable.app), tipo App, Utilidades, plano Base,
+  aprovado e vinculado à conta de criador dele pelo mesmo mecanismo dos
+  seeds. Capa composta da 1ª imagem vertical que ele mandou (arte inteira,
+  fundo da própria arte), 2ª imagem na galeria e vídeo de apresentação
+  vertical de 31s otimizado (37MB → 3,1MB, 720x1280) servido pelo app.
+  Ficha /projeto/barbermaster-pro; com 3 aprovados, Novos na Loja aparece.
 - Perfil do criador refinado (v64): capa limpa sem borda amarela grossa,
   avatar encaixado na borda inferior esquerda da capa, selo discreto, bio
   sem avisos de perfil vazio, ícones SVG de redes só dos links preenchidos

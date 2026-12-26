@@ -17,6 +17,7 @@ const logoBase64 = require("./logo");
 const seedCovers = require("./seed-covers");
 const raposaMedia = require("./raposa-media");
 const coroaMedia = require("./coroa-media");
+const barberMedia = require("./barber-media");
 let webpush = null;
 try { webpush = require("web-push"); } catch (e) { webpush = null; }
 
@@ -49,6 +50,7 @@ const admIcon512 = Buffer.from(admIcons.admIcon512, "base64");
 const seedCoverBuffers = {
   "/capas/raposa-aventureira.jpg": Buffer.from(seedCovers.raposaAventureira, "base64"),
   "/capas/coroa-de-ouro.jpg": Buffer.from(seedCovers.coroaDeOuro, "base64"),
+  "/capas/barbermaster-pro.jpg": Buffer.from(barberMedia.cover, "base64"),
 };
 const LOCAL_SEED_COVER = {
   "https://jogo-raposinha.onrender.com/og-cover.jpg": "/capas/raposa-aventureira.jpg?v=1",
@@ -66,6 +68,12 @@ const COROA_GALLERY_IMAGE = "/midia/coroa-de-ouro-rei-jogue-agora-20261225.jpg?v
 const COROA_VIDEO = "/vid/coroa-de-ouro-apresentacao-20261225.mp4";
 const coroaGalleryBuffer = Buffer.from(coroaMedia.image, "base64");
 const coroaVideoBuffer = Buffer.from(coroaMedia.video, "base64");
+// BarberMaster Pro: app do Daniel no Lovable cadastrado em 26/12/2026 com
+// as imagens que ele mandou (1ª na capa composta, 2ª na galeria da ficha).
+const BARBER_GALLERY_IMAGE = "/midia/barbermaster-pro-moderna-lucrativa-20261226.jpg?v=1";
+const BARBER_VIDEO = "/vid/barbermaster-pro-apresentacao-20261226.mp4";
+const barberGalleryBuffer = Buffer.from(barberMedia.gallery, "base64");
+const barberVideoBuffer = Buffer.from(barberMedia.video, "base64");
 
 // ---------- Catálogo inicial real (permanente) ----------
 const SEED = [
@@ -132,6 +140,37 @@ const SEED = [
     pixConfirmed: true,
     tested: true,
     createdAt: "2026-12-23T00:00:00.000Z",
+  },
+  {
+    id: "barbermaster-pro",
+    type: "app",
+    name: "BarberMaster Pro",
+    creator: "Daniel",
+    ownerId: "admin",
+    category: "Utilidades",
+    desc: "Sistema completo para barbearias: agenda online, fila digital, gerenciamento de clientes, controle financeiro e fidelidade, direto no celular.",
+    cover: "/capas/barbermaster-pro.jpg?v=1",
+    icon: "",
+    gallery: ["/capas/barbermaster-pro.jpg?v=1", BARBER_GALLERY_IMAGE],
+    videoUpload: BARBER_VIDEO,
+    priceType: "gratis",
+    price: "",
+    link: "https://barbermasterpro.lovable.app",
+    linkType: "web",
+    orientation: "Em pé",
+    requirements: "Celular com navegador e internet",
+    plan: "base",
+    version: "1.0.0",
+    publishedVersion: "1.0.0",
+    everPublished: true,
+    status: "approved",
+    paused: false,
+    featured: false,
+    featuredUntil: null,
+    sponsored: false,
+    pixConfirmed: false,
+    tested: false,
+    createdAt: "2026-12-26T12:27:00.000Z",
   },
 ];
 
@@ -1555,6 +1594,8 @@ function parseUploadedVideo(dataUrl) {
 function videoRefAllowed(ref, user, admin, current) {
   if (ref === RAPOSA_VIDEO)
     return !!(admin || (current && current.id === "raposa-aventureira" && current.videoUpload === ref));
+  if (ref === BARBER_VIDEO)
+    return !!(admin || (current && current.id === "barbermaster-pro" && current.videoUpload === ref));
   const id = videoUploadIdOf(ref);
   if (!id) return !ref;
   const up = (data.uploads || {})[id];
@@ -1648,6 +1689,9 @@ const server = http.createServer(async (req, res) => {
         { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
     if (p === "/midia/coroa-de-ouro-rei-jogue-agora-20261225.jpg")
       return send(res, 200, coroaGalleryBuffer, "image/jpeg",
+        { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
+    if (p === "/midia/barbermaster-pro-moderna-lucrativa-20261226.jpg")
+      return send(res, 200, barberGalleryBuffer, "image/jpeg",
         { cache: url.searchParams.has("v") ? LONG_CACHE : DAY_CACHE });
     if (p === "/icon-192.png" || p === "/icon-512.png")
       return send(res, 200, p.includes("192") ? icon192 : icon512, "image/png", { cache: DAY_CACHE });
@@ -1749,8 +1793,8 @@ const server = http.createServer(async (req, res) => {
 
     // Vídeo da galeria: público só com projeto aprovado e ativo; antes
     // disso só o dono ou a administração. Range para o seek não travar.
-    if ((p === RAPOSA_VIDEO || p === COROA_VIDEO) && (req.method === "GET" || req.method === "HEAD")) {
-      const buf = p === COROA_VIDEO ? coroaVideoBuffer : raposaVideoBuffer;
+    if ((p === RAPOSA_VIDEO || p === COROA_VIDEO || p === BARBER_VIDEO) && (req.method === "GET" || req.method === "HEAD")) {
+      const buf = p === COROA_VIDEO ? coroaVideoBuffer : p === BARBER_VIDEO ? barberVideoBuffer : raposaVideoBuffer;
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Accept-Ranges", "bytes");
       res.setHeader("Content-Type", "video/mp4");
