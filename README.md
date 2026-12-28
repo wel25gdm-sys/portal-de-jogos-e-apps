@@ -853,3 +853,8 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   (ADM Mundo), mesmo servidor/banco/dados. PUBLIC_HOSTS inclui o
   domínio Railway. Demonstração aprovada por Daniel antes.
   Cache app.js?v=75 / SW mundo-app-v75 / ADM SW adm-mundo-app-v75.
+- Um só botão de instalar o ADM (28/12, v76): removidos os botões
+  Instalar painel ADM repetidos do topo e do cartão Controle total;
+  fica só o do cartão "Instalar o painel ADM separado" (e o de
+  Ajustes, em outra aba). Demonstração aprovada por Daniel antes.
+  Cache app.js?v=76 / SW mundo-app-v76 / ADM SW adm-mundo-app-v76.

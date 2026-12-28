@@ -1,8 +1,8 @@
 // ADM MUNDO APP — service worker próprio do painel (scope /adm/).
 // Separado do app principal: o painel instala como aplicativo próprio,
 // sem depender do MUNDO APP já instalado.
-const CACHE = "adm-mundo-app-v75";
-const SHELL = ["/adm/", "/app.js?v=75", "/logo-mundo-app.png?v=4",
+const CACHE = "adm-mundo-app-v76";
+const SHELL = ["/adm/", "/app.js?v=76", "/logo-mundo-app.png?v=4",
   "/adm/icon-192.png", "/adm/icon-512.png", "/favicon.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

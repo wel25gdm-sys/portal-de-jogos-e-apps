@@ -3870,7 +3870,6 @@ function admDashboard() {
     <b style="font-size:17px">Controle total do MUNDO APP</b>
     <div class="info" style="color:#dbeafe">Só você, Daniel, acessa este painel. Aqui você aprova, edita, destaca, pausa e exclui qualquer projeto, gerencia desenvolvedores, avaliações, reportes, preços e Pix.</div>
     <div class="adm-btns">
-      <button class="btn small" id="install-adm-top" data-install-adm style="background:var(--yellow);color:#4a3200">Instalar painel ADM</button>
       <button class="btn small ghost" data-goto="pendente">Ver pendentes (${st.pendentes || 0})</button>
     </div>
     <div class="info" style="color:#bfdbfe;font-size:13px">O painel instala como aplicativo separado do MUNDO APP, com ícone próprio e os mesmos dados em tempo real.</div>
@@ -4147,7 +4146,6 @@ function renderAdm() {
         <h1>ADM MUNDO APP</h1>
         <p>Controle total · só você acessa · Radar: ${d.radar.livres} de ${d.radar.vagas} vagas livres</p>
       </div>
-      <button class="btn small" id="install-adm-head" data-install-adm style="background:var(--yellow);color:#4a3200;flex:none">Instalar painel ADM</button>
     </div>
   </div></div>
   <div class="tabs">${ADM_TABS.map(([k, label]) =>
