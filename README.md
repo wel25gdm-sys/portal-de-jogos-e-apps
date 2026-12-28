@@ -840,3 +840,10 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   direita no último card equivalente ao início da faixa, para não
   ficar espremido ao deslizar até o fim (demonstração aprovada).
   Nada mais alterado. Cache app.js?v=74 / SW mundo-app-v74.
+- Links Railway nas fichas (28/12): Render suspensa (cota grátis
+  esgotada); MUNDO APP, Raposa e Coroa migrados para Railway Free
+  (mundo-app-production.up.railway.app). Migração segura no servidor
+  troca só o link antigo da Render das fichas Raposa/Coroa pelos
+  endereços Railway, preservando status/dono/métricas/avaliações/
+  destaque, idempotente; seeds já com links novos. Demonstração
+  aprovada por Daniel antes. Sem mudança visual; cache v74 mantido.

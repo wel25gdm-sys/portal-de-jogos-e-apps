@@ -109,7 +109,7 @@ const SEED = [
     raposaMedia20261225: true,
     priceType: "gratis",
     price: "",
-    link: "https://jogo-raposinha.onrender.com/",
+    link: "https://raposa-aventureira-production.up.railway.app/",
     linkType: "web",
     orientation: "Deitado ou em pé",
     requirements: "Celular com navegador e internet",
@@ -141,7 +141,7 @@ const SEED = [
     coroaMedia20261225: true,
     priceType: "gratis",
     price: "",
-    link: "https://coroa-de-ouro.onrender.com/",
+    link: "https://coroa-de-ouro-production.up.railway.app/jogo/",
     linkType: "web",
     orientation: "Em pé",
     requirements: "Celular com navegador e internet",
@@ -376,6 +376,35 @@ function migrateBarberCoverIn(state) {
   item.barberCover20261226v2 = true;
   return true;
 }
+// Links novos da Railway (28/12/2026, aprovado por Daniel após
+// demonstração): Render suspensa (cota grátis esgotada), jogos migrados.
+// Troca SÓ o link das fichas Raposa/Coroa quando ainda é o endereço
+// antigo da Render, preservando status/dono/métricas/avaliações/destaque
+// (editar pela interface voltaria para Pendente). Idempotente: link já
+// novo ou alterado no painel não é tocado.
+const RAILWAY_LINKS_20261228 = {
+  "raposa-aventureira": {
+    oldHost: "jogo-raposinha.onrender.com",
+    link: "https://raposa-aventureira-production.up.railway.app/",
+  },
+  "coroa-de-ouro": {
+    oldHost: "coroa-de-ouro.onrender.com",
+    link: "https://coroa-de-ouro-production.up.railway.app/jogo/",
+  },
+};
+function migrateRailwayLinksIn(state) {
+  let changed = false;
+  for (const [id, target] of Object.entries(RAILWAY_LINKS_20261228)) {
+    const item = (state.items || []).find((i) => i && i.id === id);
+    if (!item || typeof item.link !== "string") continue;
+    let host = "";
+    try { host = new URL(item.link).hostname.toLowerCase(); } catch (e) { continue; }
+    if (host !== target.oldHost) continue;
+    item.link = target.link;
+    changed = true;
+  }
+  return changed;
+}
 function normalizeData(raw) {
   const base = defaultData();
   const out = Object.assign(base, raw && typeof raw === "object" ? raw : {});
@@ -449,6 +478,7 @@ function normalizeData(raw) {
   if (migrateRaposaMediaIn(out)) danielClaimNeedsSave = true;
   if (migrateCoroaMediaIn(out)) danielClaimNeedsSave = true;
   if (migrateBarberCoverIn(out)) danielClaimNeedsSave = true;
+  if (migrateRailwayLinksIn(out)) danielClaimNeedsSave = true;
   // Sem baixar/instalar de projeto (26/12): apaga a escolha e o link
   // de download gravados (banco ou backup antigo) de TODOS os
   // projetos, sem tocar métricas, avaliações ou o restante.
