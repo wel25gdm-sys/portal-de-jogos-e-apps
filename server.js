@@ -31,7 +31,7 @@ const DATABASE_URL = process.env.DATABASE_URL || "";
 // Endereços públicos oficiais: o atual e o curto. Atrás do endereço curto,
 // o proxy manda x-forwarded-host; só hosts desta lista viram OG/canonical,
 // para ninguém forjar a prévia com um host qualquer.
-const PUBLIC_HOSTS = ["portal-de-jogos-e-apps.onrender.com", "mundo-app.onrender.com"];
+const PUBLIC_HOSTS = ["mundo-app-production.up.railway.app", "portal-de-jogos-e-apps.onrender.com", "mundo-app.onrender.com"];
 function publicOrigin(req) {
   const clean = (v) => String(v || "").split(",")[0].trim().toLowerCase().split(":")[0];
   const forwarded = clean(req.headers["x-forwarded-host"]);

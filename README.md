@@ -847,3 +847,9 @@ npm install && npm start   # Node >= 18; DATABASE_URL opcional no uso local
   endereços Railway, preservando status/dono/métricas/avaliações/
   destaque, idempotente; seeds já com links novos. Demonstração
   aprovada por Daniel antes. Sem mudança visual; cache v74 mantido.
+- Instalação ADM no endereço novo (28/12, v75): botão Instalar painel
+  ADM não desvia mais para a Render suspensa; instala no endereço
+  atual em /adm/?instalar=1, manifesto/ícone/SW/escopo /adm/ próprios
+  (ADM Mundo), mesmo servidor/banco/dados. PUBLIC_HOSTS inclui o
+  domínio Railway. Demonstração aprovada por Daniel antes.
+  Cache app.js?v=75 / SW mundo-app-v75 / ADM SW adm-mundo-app-v75.

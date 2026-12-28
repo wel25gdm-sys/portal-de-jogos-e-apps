@@ -67,14 +67,11 @@ async function tryInstall(fallbackMsg) {
   return false;
 }
 // ---- Instalação separada do painel ADM ----
-// O app principal instalado ocupa o escopo raiz de mundo-app.onrender.com,
-// então o Chrome não oferece instalar o ADM no mesmo endereço. A instalação
-// do painel acontece no segundo endereço (mesmo servidor, mesmo banco,
-// mesmos dados em tempo real) — lá o ADM é um aplicativo próprio, com
-// ícone e escopo /adm/ separados, sem desinstalar nada.
-const ADM_INSTALL_HOST = "portal-de-jogos-e-apps.onrender.com";
-const ON_ADM_INSTALL_HOST = location.hostname === ADM_INSTALL_HOST ||
-  location.hostname === "localhost" || location.hostname === "127.0.0.1";
+// O painel tem manifesto, ícone, service worker e escopo /adm/ próprios,
+// então instala como aplicativo separado (ADM Mundo) no mesmo endereço
+// atual, com o mesmo servidor, banco e dados em tempo real do app.
+// (28/12: removido o desvio para o endereço antigo da Render, suspenso.)
+const ON_ADM_INSTALL_HOST = true;
 function admInstallStatusText() {
   if (IS_ADM && isStandalone()) return "Painel ADM já instalado neste aparelho ✓";
   if (!ON_ADM_INSTALL_HOST)
@@ -95,9 +92,9 @@ async function installAdm() {
     toast("O painel ADM já está instalado neste aparelho ✓");
     return;
   }
-  if (!ON_ADM_INSTALL_HOST) {
+  if (!location.pathname.startsWith("/adm/")) {
     toast("Abrindo a instalação separada do painel…");
-    location.href = "https://" + ADM_INSTALL_HOST + "/adm/?instalar=1";
+    location.href = "/adm/?instalar=1";
     return;
   }
   if (installPrompt) {
